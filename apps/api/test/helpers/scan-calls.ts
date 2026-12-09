@@ -50,6 +50,14 @@ export function scanCalls(app: INestApplication) {
     tripScan(driver: Caller, tripId: string, body: TripScanBody & Record<string, unknown>): TestRequest {
       return send(api.post(`${API}/trips/${tripId}/scans`), driver, { scanId: randomUUID(), entryMethod: 'QR', ...body });
     },
+    /**
+     * b1208 (change 2b): `POST /trips/:tripId/scans` with `action: 'UNDO_HANDOVER'`: the driver's Undo of a hand-over
+     * at an open visit, a real read of the cylinder (QR unless `entryMethod` says TYPED, U-12.3). `scanId` is new
+     * unless passed.
+     */
+    undo(driver: Caller, tripId: string, body: Omit<TripScanBody, 'action' | 'returnState'> & Record<string, unknown>): TestRequest {
+      return send(api.post(`${API}/trips/${tripId}/scans`), driver, { scanId: randomUUID(), entryMethod: 'QR', action: 'UNDO_HANDOVER', ...body });
+    },
     /** `POST /store/scans` (the shop): the store's receive (STORE_RECEIVE, SCAN_IN). */
     storeScan(shop: Caller, body: StoreScanBody & Record<string, unknown>): TestRequest {
       return send(api.post(`${API}/store/scans`), shop, { scanId: randomUUID(), entryMethod: 'QR', ...body });

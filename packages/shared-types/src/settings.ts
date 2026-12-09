@@ -33,6 +33,8 @@ export const SETTING_KEYS = [
   'topup.checkingHours',
   'topup.account',
   'topup.secondApproval',
+  // b1208
+  'topup.proofRequired',
   'refill.maxCylinders',
   'refill.deliveryCost',
   'support.phone',
@@ -44,6 +46,11 @@ export const SETTING_KEYS = [
   'confirmation.enabled',
   'confirmation.linkTtlHours',
   'confirmation.caseOnAnswers',
+  // b1208
+  'confirmation.driverSendLimit',
+  'confirmation.autoSms',
+  'confirmation.smsReplies.enabled',
+  'confirmation.noAnswerAtTripEnd',
   'messaging.testMode',
   'messaging.allowlist',
   'custody.typedEntry.enabled',
@@ -52,6 +59,8 @@ export const SETTING_KEYS = [
   'walkIn.counterSwap.enabled',
   // Inc 3
   'dayEnd.enabled',
+  // b1208
+  'cylinders.shopRegistration.enabled',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -108,6 +117,11 @@ export interface SettingValueMap {
   /** Set only by the settings CLI; null until configured (`TOPUP_ACCOUNT_NOT_CONFIGURED`). */
   'topup.account': TopupAccount | null;
   'topup.secondApproval': TopupSecondApproval;
+  /**
+   * b1208: set only by the settings CLI: off lets the office approve a top-up without its screenshot (storage
+   * outage). On is the owner's rule.
+   */
+  'topup.proofRequired': boolean;
   /** 1–30. */
   'refill.maxCylinders': number;
   'refill.deliveryCost': RefillDeliveryCost;
@@ -122,6 +136,14 @@ export interface SettingValueMap {
   /** 24–168. */
   'confirmation.linkTtlHours': number;
   'confirmation.caseOnAnswers': ConfirmationResponse[];
+  /** b1208: the driver's sends per order, 1–20. */
+  'confirmation.driverSendLimit': number;
+  /** b1208: text the main number when a visit ends (off by default). */
+  'confirmation.autoSms': boolean;
+  /** b1208: offer numbered text replies (needs a provider that takes replies). */
+  'confirmation.smsReplies.enabled': boolean;
+  /** b1208: owner question Q1: off = only "Finish without answer" opens a no-answer problem. */
+  'confirmation.noAnswerAtTripEnd': boolean;
   'messaging.testMode': boolean;
   /** E.164 numbers that test mode may message. */
   'messaging.allowlist': string[];
@@ -130,6 +152,8 @@ export interface SettingValueMap {
   'trip.allowFinishWithLeftovers': boolean;
   'walkIn.counterSwap.enabled': boolean;
   'dayEnd.enabled': boolean;
+  /** b1208: shops add new cylinders by scanning in the app (`features.addCylinders`). */
+  'cylinders.shopRegistration.enabled': boolean;
 }
 
 export type SettingValue<K extends SettingKey> = SettingValueMap[K];
@@ -201,6 +225,10 @@ export interface PublicAppConfig {
     dayEnd: boolean;
     typedCylinderNumber: boolean;
     languageSwitch: false;
+    /** b1208: true from the b1208 release, a capability flag for the visit's "Done delivering" and Undo. */
+    partialDelivery: boolean;
+    /** b1208: `cylinders.shopRegistration.enabled` (shipped and on). */
+    addCylinders: boolean;
   };
   topup: { minPaisa: Paisa; maxPaisa: Paisa; quickAmountsPaisa: Paisa[]; checkingHours: CheckingHours };
   wallet: { lowBalancePaisa: Paisa; capPaisa: Paisa | null };

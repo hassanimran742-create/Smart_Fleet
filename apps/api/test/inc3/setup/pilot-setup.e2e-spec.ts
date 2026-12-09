@@ -1,5 +1,6 @@
 /**
- * The pilot setup CLI (API_CONTRACT §10.3, settled points G10-01 and G10-04): SET-003 … SET-008.
+ * The pilot setup CLI (API_CONTRACT §10.3, settled points G10-01 and G10-04): SET-003 … SET-008, and b1208's
+ * SET-015 (the makers and the stock listed cylinder by cylinder, cylinders.md §5.8).
  *
  * No HTTP: each case runs the CLI's entry point (`runPilotSetupCli`, what `npm run pilot:setup` calls)
  * against this suite's test database, then checks the result through the API and the database. The sample
@@ -15,7 +16,7 @@ import { createTestApp, forgetSettings } from '../../helpers/app';
 import { authHeader } from '../../helpers/auth';
 import { API_DIR, getTestPrisma, resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
-import { createDistributor, createZone } from '../../helpers/factories';
+import { createDistributor, createMaker, createZone } from '../../helpers/factories';
 import { http } from '../../helpers/http';
 import { login, secretsIn, useMemoryRateLimits } from '../../security/security-helpers';
 import {
@@ -263,13 +264,20 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
       expect(await counts()).toEqual(nothing);
     }
 
-    // Step 6: opening balances without --test are refused.
+    // Step 6: opening balances without --test are refused. b1208 (SET-015): so is stock by count (old-style labels),
+    // which comes first in the file; without it, the opening balances.
     await resetDb();
     const live = await setup(SAMPLE_FILE);
     expect(live.code).toBe(1);
-    expect(live.lines[0]).toBe("Refused at openingBalances[0] (AG): VALIDATION_FAILED: Some details need fixing.");
-    expect(live.text).toContain("NOT_ALLOWED: This can't be sent here.");
-    expect(live.text).toContain('Opening balances are for a test server: run with --test.');
+    expect(live.lines[0]).toBe('Refused at stock[0].count (AG STD_11_8KG): VALIDATION_FAILED: Some details need fixing.');
+    expect(live.text).toContain('Stock by count makes old-style labels. List each cylinder, or add them in the shop app.');
+    const listedOnly = sampleJson();
+    listedOnly.stock = listedOnly.stock.filter((row: { cylinders?: unknown }) => row.cylinders);
+    const balances = await setup(writeSetupFile(dir, 'listed-only.json', listedOnly));
+    expect(balances.code).toBe(1);
+    expect(balances.lines[0]).toBe("Refused at openingBalances[0] (AG): VALIDATION_FAILED: Some details need fixing.");
+    expect(balances.text).toContain("NOT_ALLOWED: This can't be sent here.");
+    expect(balances.text).toContain('Opening balances are for a test server: run with --test.');
     expect(await counts()).toEqual(nothing);
   });
 
@@ -366,30 +374,35 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
       expect(run.lines.filter((line) => line.includes(password))).toHaveLength(1);
     }
     expect(new Set([...passwords.values()].map((entry) => entry.password)).size).toBe(6);
-    // The labels CSV: 35 rows with their QR values.
+    // The labels CSV: 35 old labels with their QR values, then (b1208) the 3 listed by maker + serial with their stamps.
     const csv = readFileSync(labelsFile, 'utf8').trimEnd().split('\r\n');
-    expect(csv[0]).toBe('Cylinder number,QR value,Size,State,Shop code,Shop');
+    expect(csv[0]).toBe('Cylinder number,QR value,Size,State,Shop code,Shop,Maker,Serial,Test date,Tare kg');
     const rows = csv.slice(1).map((line) => line.split(','));
-    expect(rows).toHaveLength(35);
+    expect(rows).toHaveLength(38);
     const expectedSize = (n: number) => (n <= 20 ? '11.8 kg' : n <= 30 ? '15 kg' : '45.4 kg');
-    rows.forEach((row, index) => {
+    rows.slice(0, 35).forEach((row, index) => {
       const n = index + 1;
-      expect(row).toEqual([`AG-C${String(n).padStart(4, '0')}`, expect.any(String), expectedSize(n), 'Full', 'AG', 'Ahmed Gas']);
+      expect(row).toEqual([`AG-C${String(n).padStart(4, '0')}`, expect.any(String), expectedSize(n), 'Full', 'AG', 'Ahmed Gas', '', '', '', '']);
     });
+    expect(rows.slice(35)).toEqual([
+      ['ALP 240225', '240225', '11.8 kg', 'Full', 'AG', 'Ahmed Gas', 'Alpha Cylinders', '240225', '12.25', '13.5'],
+      ['ALP 240226', '240226', '11.8 kg', 'Full', 'AG', 'Ahmed Gas', 'Alpha Cylinders', '240226', '12.25', '13.6'],
+      ['BET 240225', '240225', '11.8 kg', 'Full', 'AG', 'Ahmed Gas', 'Beta Cylinders', '240225', '12.25', '13.8'],
+    ]);
     const people = await setupPeople();
-    const stored = await db().cylinder.findMany({ select: { shortNo: true, qrCode: true }, orderBy: { shortNo: 'asc' } });
-    expect(rows.map((row) => row[1])).toEqual(stored.map((cylinder) => cylinder.qrCode));
-    expect(run.text).toContain(`Labels: 35 cylinders written to ${labelsFile}.`);
+    const stored = await db().cylinder.findMany({ where: { shortNo: { not: null } }, select: { shortNo: true, qrCode: true }, orderBy: { shortNo: 'asc' } });
+    expect(rows.slice(0, 35).map((row) => row[1])).toEqual(stored.map((cylinder) => cylinder.qrCode));
+    expect(run.text).toContain(`Labels: 38 cylinders written to ${labelsFile}.`);
 
-    // Step 2: 35 full cylinders in Ahmed Gas Store, each with one REGISTERED move.
+    // Step 2: 38 full cylinders in Ahmed Gas Store, each with one REGISTERED move.
     const stock = await api().get(`${API}/store/stock`).set(authHeader(people.DA)).expect(200);
-    expect(stock.body.total).toBe(35);
+    expect(stock.body.total).toBe(38);
     const bySize = Object.fromEntries((stock.body.sizes as Array<{ sizeLabel: string; total: number; byState: Record<string, number> }>).map((size) => [size.sizeLabel, size]));
-    expect(bySize['11.8 kg']).toMatchObject({ total: 20, byState: { FULL: 20 } });
+    expect(bySize['11.8 kg']).toMatchObject({ total: 23, byState: { FULL: 23 } });
     expect(bySize['15 kg']).toMatchObject({ total: 10, byState: { FULL: 10 } });
     expect(bySize['45.4 kg']).toMatchObject({ total: 5, byState: { FULL: 5 } });
     const list = await api().get(`${API}/cylinders`).set(authHeader(people.SA1)).expect(200);
-    expect(list.body).toHaveLength(35);
+    expect(list.body).toHaveLength(38);
     const history = await api().get(`${API}/cylinders/AG-C0001/history`).set(authHeader(people.SA1)).expect(200);
     expect(history.body.cylinder).toMatchObject({ shortCode: 'AG-C0001', state: CylinderState.FULL, size: { label: '11.8 kg' } });
     expect(history.body.holder).toMatchObject({ type: CustodyType.STORE, label: 'Ahmed Gas Store' });
@@ -401,6 +414,11 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
       expect(cylinder.events.map((event) => event.eventType)).toEqual([CylinderEventType.REGISTERED]);
       expect(cylinder.lastEventId).toBe(cylinder.events[0].id);
     }
+
+    // b1208: a listed cylinder is found by its label, with its stamps; registered without a scan (REGISTRATION).
+    const stamped = await api().get(`${API}/cylinders/${encodeURIComponent('BET 240225')}/history`).set(authHeader(people.SA1)).expect(200);
+    expect(stamped.body.cylinder).toMatchObject({ shortCode: 'BET 240225', code: '240225', shortNo: null, stamps: { serial: '240225', testDate: '2025-12', tareKg: 13.8, needsStamps: false } });
+    expect(stamped.body.events).toEqual([expect.objectContaining({ action: CylinderEventType.REGISTERED, source: 'REGISTRATION' })]);
 
     // Step 3: the next label number is 36, and one pilot.setup row says SYSTEM.
     const shop = await db().distributor.findUniqueOrThrow({ where: { code: 'AG' }, select: { nextCylinderNo: true } });
@@ -430,7 +448,8 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
     expect(dry.code).toBe(0);
     expect(dry.lines[0]).toBe(`Dry run of ${relativeSampleDir()}pilot-setup.sample.json (--test): every check passed and nothing was written. A run would:`);
     expect(dry.text).toContain('shops            2 to create (AG, BG)');
-    expect(dry.text).toContain('cylinders        35 to register (AG-C0001–AG-C0035)');
+    expect(dry.text).toContain('cylinders        38 to register (AG-C0001–AG-C0035, ALP 240225, ALP 240226, BET 240225)');
+    expect(dry.text).toContain('cylinder makers  2 to create (ALP, BET)');
     expect(dry.text).not.toContain('New logins');
     // Step 2: no rows at all, no pilot.setup row, and no labels file.
     expect(await tableCounts()).toEqual(empty);
@@ -450,7 +469,7 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
       vans: afterFirst.vehicles,
       cylinders: afterFirst.cylinders,
       customers: afterFirst.clients,
-    }).toEqual({ distributors: 2, stores: 2, prices: 3, drivers: 2, vans: 2, cylinders: 35, customers: 3 });
+    }).toEqual({ distributors: 2, stores: 2, prices: 3, drivers: 2, vans: 2, cylinders: 38, customers: 3 });
 
     // Step 4: the same file again: the same counts (only one more pilot.setup row), no new password.
     const second = await setup(SAMPLE_FILE, '--test');
@@ -507,7 +526,8 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
     const smaller = await setup(writeSetupFile(dir, 'fewer.json', fewer), '--test');
     expect(smaller.code).toBe(0);
     expect(smaller.text).toContain('stock is never removed');
-    expect(await db().cylinder.count({ where: { distributor: { code: 'AG' } } })).toBe(37);
+    // 35 + 2 old labels, and the 3 listed cylinders (the count is of old labels only).
+    expect(await db().cylinder.count({ where: { distributor: { code: 'AG' } } })).toBe(40);
   });
 
   it('SET-008 a run with --test touches only test rows, and a run without it only live rows', async () => {
@@ -527,6 +547,8 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
     expect((await setup(SAMPLE_FILE, '--test')).code).toBe(0);
     const live = sampleJson();
     live.openingBalances = [];
+    // b1208: stock by count needs --test too; the listed cylinders don't.
+    live.stock = live.stock.filter((row: { cylinders?: unknown }) => row.cylinders);
     const afterTest = await tableCounts();
     const plain = await setup(writeSetupFile(dir, 'live.json', live));
     expect(plain.code).toBe(1);
@@ -568,6 +590,120 @@ describeDb('pilot setup CLI (SET-003 to SET-008)', () => {
     expect(strict.lines[0]).toBe('Refused at zones[1] (South): VALIDATION_FAILED: Some details need fixing.');
     expect(strict.text).toContain('Unknown key "actve"');
     expect(await counts()).toEqual(nothing);
+  });
+
+  it('SET-015 the setup file adds makers and registers listed cylinders with their stamps; a re-run changes nothing', async () => {
+    // Step 1: the sample (--test): the makers ALP and BET, then ALP 240225, BET 240225 and ALP 240226 in Ahmed Gas Store.
+    const run = await setup(SAMPLE_FILE, '--test');
+    expect(run.code).toBe(0);
+    expect(run.text).toContain('cylinder makers  2 created (ALP, BET)');
+    expect(await db().cylinderMaker.findMany({ orderBy: { shortName: 'asc' }, select: { name: true, nameKey: true, shortName: true, isActive: true } })).toEqual([
+      { name: 'Alpha Cylinders', nameKey: 'alphacylinders', shortName: 'ALP', isActive: true },
+      { name: 'Beta Cylinders', nameKey: 'betacylinders', shortName: 'BET', isActive: true },
+    ]);
+    const makerAudits = await db().auditLog.findMany({ where: { action: 'cylinder_maker.create' }, orderBy: { createdAt: 'asc' } });
+    expect(makerAudits.map((row) => [row.actorKind, row.actorLabel, (row.diff as { shortName: string }).shortName])).toEqual([
+      ['SYSTEM', 'cli:pilot-setup', 'ALP'],
+      ['SYSTEM', 'cli:pilot-setup', 'BET'],
+    ]);
+    const people = await setupPeople();
+    const listed = await db().cylinder.findMany({
+      where: { makerId: { not: null } },
+      orderBy: [{ serialNorm: 'asc' }, { tareKg: 'asc' }],
+      select: { serial: true, serialNorm: true, testDate: true, tareKg: true, qrCode: true, shortNo: true, state: true, custodyType: true, custodyId: true, maker: { select: { shortName: true } }, events: true },
+    });
+    expect(listed.map((row) => [row.maker?.shortName, row.serial, Number(row.tareKg)])).toEqual([
+      ['ALP', '240225', 13.5],
+      ['BET', '240225', 13.8],
+      ['ALP', '240226', 13.6],
+    ]);
+    for (const row of listed) {
+      expect(row).toMatchObject({ testDate: new Date('2025-12-01T00:00:00.000Z'), qrCode: null, shortNo: null, state: CylinderState.FULL, custodyType: CustodyType.STORE, custodyId: people.DA.homeStoreId });
+      expect(row.events).toEqual([expect.objectContaining({ eventType: CylinderEventType.REGISTERED, source: 'REGISTRATION', actorUserId: people.SA1.userId })]);
+    }
+    // One cylinders.bulk_register row per maker (one batch each), actor SYSTEM, with the labels it added.
+    const batches = await db().auditLog.findMany({ where: { action: 'cylinders.bulk_register' }, orderBy: { createdAt: 'asc' } });
+    const listedBatches = batches.filter((row) => (row.diff as { makerId?: string }).makerId);
+    expect(listedBatches.map((row) => [row.actorLabel, (row.diff as { maker: string; labels: string[] }).maker, (row.diff as { labels: string[] }).labels])).toEqual([
+      ['cli:pilot-setup', 'Alpha Cylinders', ['ALP 240225', 'ALP 240226']],
+      ['cli:pilot-setup', 'Beta Cylinders', ['BET 240225']],
+    ]);
+
+    // Step 2: the same file again changes nothing, also after the shop added the stamps of an old label (AG-C0001 keeps
+    // its old number, so the count form's 20 × 11.8 kg are still there and nothing is topped up).
+    const alp = await db().cylinderMaker.findUniqueOrThrow({ where: { shortName: 'ALP' }, select: { id: true } });
+    const ag1 = await db().cylinder.findFirstOrThrow({ where: { distributor: { code: 'AG' }, shortNo: 1 }, select: { id: true } });
+    await api()
+      .patch(`${API}/cylinders/${ag1.id}/stamps`)
+      .set(authHeader(people.DA))
+      .send({ makerId: alp.id, serial: '770001', testDate: '2025-11', tareKg: 14 })
+      .expect(200);
+    const counts = async () => ({ makers: await db().cylinderMaker.count(), cylinders: await db().cylinder.count(), events: await db().cylinderEvent.count() });
+    const before = await counts();
+    const again = await setup(SAMPLE_FILE, '--test');
+    expect(again.code).toBe(0);
+    expect(again.text).toContain('cylinder makers  2 already as in the file');
+    expect(again.text).toContain('Labels: no new cylinders, so no labels file.');
+    expect(await counts()).toEqual(before);
+
+    // Step 3: a maker's changed name is updated (by its short name); a listed cylinder with other stamps refuses the run.
+    const renamed = sampleJson();
+    renamed.makers[0].name = 'Alpha Cylinders Ltd';
+    const renameRun = await setup(writeSetupFile(dir, 'maker-renamed.json', renamed), '--test');
+    expect(renameRun.code).toBe(0);
+    expect(renameRun.text).toContain('cylinder makers  1 changed (ALP); 1 already as in the file');
+    expect((await db().cylinderMaker.findUniqueOrThrow({ where: { shortName: 'ALP' } })).name).toBe('Alpha Cylinders Ltd');
+    const restamped = sampleJson();
+    const listedIndex = restamped.stock.findIndex((row: { cylinders?: unknown }) => row.cylinders);
+    restamped.stock[listedIndex].cylinders[1].tareKg = 14.1;
+    const conflict = await setup(writeSetupFile(dir, 'restamped.json', restamped), '--test');
+    expect(conflict.code).toBe(1);
+    expect(conflict.lines[0]).toBe(`Refused at stock[${listedIndex}].cylinders[1] (BET 240225): CYLINDER_ALREADY_REGISTERED: BET 240225 is already added.`);
+    expect(await counts()).toEqual(before);
+
+    // Step 4: on a live server (no --test) the listed cylinders load: only stock by count and opening balances need --test.
+    await resetDb();
+    const live = sampleJson();
+    live.stock = live.stock.filter((row: { cylinders?: unknown }) => row.cylinders);
+    live.openingBalances = [];
+    const liveRun = await setup(writeSetupFile(dir, 'live-listed.json', live));
+    expect({ code: liveRun.code, first: liveRun.lines[0] }).toEqual({ code: 0, first: expect.stringContaining('done, in one transaction') });
+    expect(await db().cylinder.count()).toBe(3);
+    expect(await db().distributor.count({ where: { isTest: true } })).toBe(0);
+  });
+
+  it('SET-015 a shop code equal to a maker short name refuses the run (U-27.8), and so does a maker taking a shop code or a maker name', async () => {
+    // In the file: a maker BG beside the shop BG. Nothing is written.
+    const inFile = sampleJson();
+    inFile.makers.push({ name: 'Bilal Cylinder Works', shortName: 'BG' });
+    const first = await setup(writeSetupFile(dir, 'maker-bg.json', inFile), '--test');
+    expect(first.code).toBe(1);
+    expect(first.lines[0]).toBe('Refused at distributors[1].code (Bilal Gas): DISTRIBUTOR_CODE_IN_USE: Another shop already uses the code BG.');
+    expect(await counts()).toEqual(nothing);
+
+    // In the database: a maker BG the office already keeps. The shop BG is refused when the run creates it.
+    await createMaker(db(), { name: 'Bilal Cylinder Works', shortName: 'BG' });
+    const stored = await setup(SAMPLE_FILE, '--test');
+    expect(stored.code).toBe(1);
+    expect(stored.lines[0]).toBe('Refused at distributors[1] (Bilal Gas): DISTRIBUTOR_CODE_IN_USE: Another shop already uses the code BG.');
+    expect(await db().distributor.count()).toBe(0);
+    expect(await db().cylinderMaker.count()).toBe(1);
+
+    // A maker of the file whose short name is a stored shop's code, or whose name another maker has.
+    await resetDb();
+    const karachi = await db().city.create({ data: { name: 'Karachi' } });
+    const zone = await createZone({ city: karachi, name: 'Saddar', bbox: [67.0, 24.8, 67.05, 24.85] });
+    await createDistributor({ code: 'ZZ', businessName: 'Zed Gas', phone: '+923215550909', zone });
+    const takesCode = sampleJson();
+    takesCode.makers.push({ name: 'Zed Cylinders', shortName: 'ZZ' });
+    const shortTaken = await setup(writeSetupFile(dir, 'maker-zz.json', takesCode), '--test');
+    expect(shortTaken.code).toBe(1);
+    expect(shortTaken.lines[0]).toBe('Refused at makers[2] (ZZ): CYLINDER_MAKER_SHORT_TAKEN: ZZ is already used. Pick another short name.');
+    await createMaker(db(), { name: 'Alpha-Cylinders', shortName: 'ALX' });
+    const nameTaken = await setup(SAMPLE_FILE, '--test');
+    expect(nameTaken.code).toBe(1);
+    expect(nameTaken.lines[0]).toBe("Refused at makers[0] (ALP): CYLINDER_MAKER_NAME_TAKEN: There's already a maker called Alpha-Cylinders.");
+    expect(await db().cylinderMaker.findMany({ select: { shortName: true } })).toEqual([{ shortName: 'ALX' }]);
   });
 
   it('SET-008 the npm entry points (scripts/pilot-setup.ts and scripts/pilot-reset.ts) run the same CLIs and set the exit code', () => {

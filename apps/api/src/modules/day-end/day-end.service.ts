@@ -11,10 +11,10 @@ import {
 } from '@smartfleet/shared-types';
 import {
   appSaysWhere,
+  compareCylinders,
   daySheetStateWords,
   deriveDayCloseDiff,
   formatIsoDay,
-  formatNo,
   isIsoDate,
   type BusinessDayOptions,
 } from '@smartfleet/shared-utils';
@@ -29,12 +29,13 @@ import { decodeCursor, invalidCursor, toPage } from '../../common/pagination/cur
 import { PrismaService } from '../../prisma/prisma.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { CYLINDER_LABEL_SELECT, cylinderLabelOf } from '../custody/cylinder-codes';
 import { LOCKING_TX, type Db, type Tx } from '../orders/support/tx';
-import { compareSizes, sizeLabelOf, toCylinderSize } from '../pricing/size-label';
+import { sizeLabelOf } from '../pricing/size-label';
 import { DAY_RESOURCE_TYPE, DayEndCore, dbDate, isoDateOf, shopActionsOf, shopOfficeNote, stageOf, type DayRow } from './day-end-core';
 import { DayEndFiles } from './day-end-files';
 import { replaceDayLines } from './day-end-lines';
-import { appSideOf, applyRowRules, type DistributorCylinder, type SizeOption } from './day-end-rows';
+import { appSideOf, applyRowRules, type DistributorCylinder } from './day-end-rows';
 import { readDayUpload } from './day-end-upload-read';
 import { buildDaySheetWorkbook, type DaySheetRowOut } from './day-end-workbook';
 
@@ -133,12 +134,11 @@ export class DayEndService {
         assertSheetAllowed(day);
         // The sheet time is taken before the cylinders are read: a move written after it is "moved since the sheet".
         const sheetAt = new Date();
-        const [rows, sizes] = await Promise.all([this.sheetRows(tx, distributor), sizeOptions(tx)]);
+        const rows = await this.sheetRows(tx, distributor);
         const fileId = randomUUID();
         const bytes = await buildDaySheetWorkbook({
           about: { format: DAY_SHEET_FORMAT, distributorId, distributorCode: distributor.code, businessDate: date, sheetFileId: fileId },
           rows,
-          sizes: sizes.map((size) => size.label),
           createdAt: sheetAt,
         });
         const file = await this.files.store(tx, {
@@ -159,13 +159,13 @@ export class DayEndService {
     }
   }
 
-  /** One row per labelled cylinder of the distributor, by number, with "App says" as the app has it now. */
+  /**
+   * One row per cylinder of the distributor, with "App says" as the app has it now. b1208 (sheet format 2): every
+   * cylinder is listed, its "Cylinder" cell is its label ("FAS 240225" or "AG-C0042"), in the one list order
+   * (`compareCylinders`: old labels by number first, then by maker short name and serial).
+   */
   private async sheetRows(db: Db, distributor: { id: string; code: string }): Promise<DaySheetRowOut[]> {
-    const cylinders = await db.cylinder.findMany({
-      where: { distributorId: distributor.id, shortNo: { not: null } },
-      orderBy: [{ shortNo: 'asc' }],
-      select: { shortNo: true, state: true, custodyType: true, custodyId: true, cylinderType: { select: { name: true, weightKg: true } } },
-    });
+    const cylinders = await distributorCylinders(db, distributor.id, { withSize: true });
     const vanIds = [...new Set(cylinders.filter((c) => c.custodyType === 'VEHICLE').map((c) => c.custodyId))];
     const clientIds = [...new Set(cylinders.filter((c) => c.custodyType === 'CLIENT').map((c) => c.custodyId))];
     const [vans, clients] = await Promise.all([
@@ -177,7 +177,7 @@ export class DayEndService {
     return cylinders.map((cylinder) => {
       const app = appSideOf(cylinder);
       return {
-        number: formatNo(distributor.code, 'CYLINDER', cylinder.shortNo as number),
+        cylinder: cylinder.label,
         size: sizeLabelOf(cylinder.cylinderType),
         appWhere: appSaysWhere({
           place: app.place,
@@ -193,10 +193,10 @@ export class DayEndService {
 
   /**
    * `POST /day-end/:date/upload` (multipart `file`). The checks run in the contract's order and nothing is
-   * stored unless every one passes: size; the day; a real workbook with the "About" format; the shop; the
-   * date; the newest sheet; the two sheets and their headers; every row. Then, in one transaction: the file
-   * (DAY_END_UPLOAD), the day's lines replaced (one per cylinder plus one per extra row), and the version
-   * bumped. The holder data never changes here.
+   * stored unless every one passes: size; the day; a real workbook with the "About" format (b1208: format 2);
+   * the shop; the date; the newest sheet; the Cylinders sheet and its headers; every row. Then, in one
+   * transaction: the file (DAY_END_UPLOAD), the day's lines replaced (one per cylinder of the shop), and the
+   * version bumped. The holder data never changes here.
    */
   async upload(actor: UserActor, rawDate: unknown, file: DayEndUploadFile | undefined): Promise<DayEndUploadResult> {
     const distributorId = ownDistributorId(actor);
@@ -213,6 +213,7 @@ export class DayEndService {
 
     // 3. A real workbook: the ZIP signature, at most 20 MB unzipped, the sheet's shape (20,000 rows a sheet,
     // 200,000 cells…) checked before exceljs reads it, one file at a time, and "About" with the format.
+    // b1208: sheet format 2 only; a format-1 sheet (downloaded before the release) is refused here.
     const { about, rows: uploaded } = await readDayUpload(file.buffer);
     if (!about || about.format !== DAY_SHEET_FORMAT) throw new AppError('DAY_SHEET_UNREADABLE');
 
@@ -228,7 +229,7 @@ export class DayEndService {
     const sheetFileId = (about.sheetFileId ?? '').toLowerCase();
     if (!before?.sheetFileId || sheetFileId !== before.sheetFileId.toLowerCase()) throw new AppError('DAY_SHEET_OUTDATED');
 
-    // 7. The two sheets with their headers unchanged.
+    // 7. The Cylinders sheet with its headers unchanged (b1208: an Extra cylinders sheet is ignored).
     if (!uploaded) throw new AppError('DAY_SHEET_UNREADABLE');
 
     const distributor = await this.core.distributorOf(this.prisma, distributorId);
@@ -241,8 +242,8 @@ export class DayEndService {
         if (!day.sheetFileId || day.sheetFileId.toLowerCase() !== sheetFileId) throw new AppError('DAY_SHEET_OUTDATED');
 
         // 8. Every row reads. The cylinders are read once, for the rules and for the lines.
-        const [cylinders, sizes] = await Promise.all([distributorCylinders(tx, distributorId), sizeOptions(tx)]);
-        const rules = applyRowRules({ distributorCode: distributor.code, cylinders, sizes, sheet: uploaded });
+        const [cylinders, makerShortNames] = await Promise.all([distributorCylinders(tx, distributorId), allMakerShortNames(tx)]);
+        const rules = applyRowRules({ distributorCode: distributor.code, cylinders, makerShortNames, sheet: uploaded });
         if (rules.errors.length > 0) {
           throw new AppError('DAY_SHEET_ROW_ERRORS', { rows: rules.errors.slice(0, DAY_SHEET_LIMITS.maxListedRowErrors), total: rules.errors.length });
         }
@@ -267,7 +268,8 @@ export class DayEndService {
           return {
             dayCloseId: day.id,
             cylinderId: cylinder.id,
-            sheetKey: formatNo(distributor.code, 'CYLINDER', cylinder.shortNo),
+            // b1208 (sheet format 2): the label at upload, unique per day (labels are unique within a shop).
+            sheetKey: cylinder.label,
             cylinderTypeId: cylinder.cylinderTypeId,
             systemPlace: app.place,
             systemHolderId: cylinder.custodyId,
@@ -279,17 +281,6 @@ export class DayEndService {
             diff,
           };
         });
-        for (const extra of rules.extras) {
-          lines.push({
-            dayCloseId: day.id,
-            cylinderId: null,
-            sheetKey: extra.sheetKey,
-            cylinderTypeId: extra.cylinderTypeId,
-            reportedPlace: 'STORE',
-            reportedState: extra.state,
-            diff: 'UNKNOWN_CYLINDER',
-          });
-        }
         // The lines are replaced, keeping the links of fixes an earlier approval of this day applied.
         await replaceDayLines(tx, day.id, lines);
         const updated = await tx.dayClose.update({
@@ -427,39 +418,56 @@ function assertUploadAllowed(day: DayRow | null): void {
   assertSheetAllowed(day);
 }
 
-/** The caller's labelled cylinders as they are now, with their last move's time, by number. */
-async function distributorCylinders(db: Db, distributorId: string): Promise<Array<DistributorCylinder & { shortNo: number }>> {
+/**
+ * Every cylinder of the caller as it is now (b1208: format 2 lists them all, an old label or a maker + serial),
+ * with its label and its last move's time, in the one list order (`compareCylinders`).
+ */
+async function distributorCylinders(db: Db, distributorId: string): Promise<DistributorCylinder[]>;
+async function distributorCylinders(
+  db: Db,
+  distributorId: string,
+  opts: { withSize: true },
+): Promise<Array<DistributorCylinder & { cylinderType: { name: string; weightKg: Prisma.Decimal } }>>;
+async function distributorCylinders(
+  db: Db,
+  distributorId: string,
+  opts: { withSize?: boolean } = {},
+): Promise<Array<DistributorCylinder & { cylinderType?: { name: string; weightKg: Prisma.Decimal } }>> {
   const rows = await db.cylinder.findMany({
-    where: { distributorId, shortNo: { not: null } },
-    orderBy: [{ shortNo: 'asc' }],
+    where: { distributorId },
+    orderBy: [{ shortNo: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
-      shortNo: true,
+      ...CYLINDER_LABEL_SELECT,
+      serialNorm: true,
       cylinderTypeId: true,
       state: true,
       custodyType: true,
       custodyId: true,
       lastEventId: true,
       lastEvent: { select: { createdAt: true } },
+      cylinderType: { select: { name: true, weightKg: true } },
     },
   });
-  return rows.map((row) => ({
-    id: row.id,
-    shortNo: row.shortNo as number,
-    cylinderTypeId: row.cylinderTypeId,
-    state: row.state,
-    custodyType: row.custodyType,
-    custodyId: row.custodyId,
-    lastEventId: row.lastEventId,
-    lastEventAt: row.lastEvent?.createdAt ?? null,
-  }));
+  return rows
+    .map((row) => ({
+      id: row.id,
+      shortNo: row.shortNo,
+      makerShortName: row.maker?.shortName ?? null,
+      serialNorm: row.serialNorm,
+      label: cylinderLabelOf(row),
+      cylinderTypeId: row.cylinderTypeId,
+      state: row.state,
+      custodyType: row.custodyType,
+      custodyId: row.custodyId,
+      lastEventId: row.lastEventId,
+      lastEventAt: row.lastEvent?.createdAt ?? null,
+      ...(opts.withSize ? { cylinderType: row.cylinderType } : {}),
+    }))
+    .sort(compareCylinders);
 }
 
-/** Every cylinder size, lightest first: the Extra cylinders sheet's list. */
-async function sizeOptions(db: Db): Promise<SizeOption[]> {
-  const types = await db.cylinderType.findMany({ select: { id: true, code: true, name: true, weightKg: true } });
-  return types
-    .map((type) => ({ type, size: toCylinderSize(type) }))
-    .sort((a, b) => compareSizes(a.size, b.size))
-    .map(({ type, size }) => ({ cylinderTypeId: type.id, label: size.label, code: type.code, name: type.name, weightKg: size.weightKg }));
+/** Every maker's short name, active or archived (a "Cylinder" cell "FAS 240252" with a known maker is a label). */
+async function allMakerShortNames(db: Db): Promise<Set<string>> {
+  return new Set((await db.cylinderMaker.findMany({ select: { shortName: true } })).map((maker) => maker.shortName));
 }

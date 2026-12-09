@@ -8,8 +8,13 @@ import type { Tone } from './tokens';
  * status. An order that FAILED is NOT_DELIVERED (red); a stop or order CANCELLED is CANCELLED (grey).
  */
 export type DriverStepState = 'TO_DO' | 'NEXT' | 'IN_PROGRESS' | 'DONE' | 'NOT_DELIVERED' | 'CANCELLED';
-/** Customer answer chip [Inc 2]: the four answers plus the two waiting states. */
-export type AnswerChipState = 'YES' | 'PARTLY' | 'NO' | 'OTHER' | 'PENDING' | 'EXPIRED';
+/**
+ * Customer answer chip [Inc 2]: the four answers plus the two waiting states. b1208 (U-29): UNCONFIRMED, not answered
+ * with an open no-answer problem (`deriveAnswerChip`).
+ */
+export type AnswerChipState = 'YES' | 'PARTLY' | 'NO' | 'OTHER' | 'PENDING' | 'EXPIRED' | 'UNCONFIRMED';
+/** b1208 (U-29): a problem's own chip; CUSTOMER_PROBLEM rows show the answer chip instead. */
+export type ProblemChipKind = 'CUSTOMER_HAD_NONE' | 'CUSTOMER_NO_ANSWER';
 /** Refill stage (UX_MOBILE §8.1): the server's `RefillStage`, sent on every refill from Inc 1. */
 export type RefillChipStage = RefillStage;
 /** Day-end status [Inc 3] (UX_MOBILE §8.3): the server's `DayEndStage`. */
@@ -26,6 +31,7 @@ export interface StatusValues {
   fee: OrderFeeStatus;
   topup: PaymentStage;
   answer: AnswerChipState;
+  problem: ProblemChipKind;
   refill: RefillChipStage;
   dayEnd: DayEndChipStatus;
   step: DriverStepState;
@@ -93,8 +99,19 @@ const ANSWER: KindTable<AnswerChipState> = {
     OTHER: { tone: 'warning', icon: 'warn' },
     PENDING: { tone: 'warning', icon: 'checking' },
     EXPIRED: { tone: 'neutral', icon: null },
+    // b1208 (U-29): "Not confirmed", red.
+    UNCONFIRMED: { tone: 'danger', icon: 'error' },
   },
   label: (value, t) => t(`stages.answer.${value}`),
+};
+
+/** b1208 (U-29): "Customer had none" amber; a no-answer problem has the UNCONFIRMED look. */
+const PROBLEM: KindTable<ProblemChipKind> = {
+  looks: {
+    CUSTOMER_HAD_NONE: { tone: 'warning', icon: 'warn' },
+    CUSTOMER_NO_ANSWER: { tone: 'danger', icon: 'error' },
+  },
+  label: (value, t) => t(`stages.problem.${value}`),
 };
 
 const REFILL: KindTable<RefillChipStage> = {
@@ -142,6 +159,7 @@ const TABLES: { [K in StatusKind]: KindTable<StatusValues[K]> } = {
   fee: FEE,
   topup: TOPUP,
   answer: ANSWER,
+  problem: PROBLEM,
   refill: REFILL,
   dayEnd: DAY_END,
   step: STEP,

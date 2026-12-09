@@ -12,6 +12,7 @@ import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb, walletMismatches } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import { seedProofFile } from '../helpers/factories';
 import { http as client, type TestResponse } from '../helpers/http';
 import { createStandardData, x1OrderBody, type StandardData } from '../helpers/standard-data';
 import { balanceOf, insertOrder, key, minutesAgo, seedTopup, setCompanyAccount } from './money-fixtures';
@@ -41,6 +42,8 @@ function expectPaisaStrings(value: unknown, nullable: readonly string[] = [], pa
 describeDb('money: wallet routes', () => {
   let app: INestApplication;
   let std: StandardData;
+  /** b1208 (change 9): DA's screenshot, attached to every request DA sends here (approval needs it). */
+  let daProof: string;
   const db = () => getTestPrisma();
   const http = () => client(app);
 
@@ -53,6 +56,7 @@ describeDb('money: wallet routes', () => {
     await resetDb();
     app.get(SettingsService).invalidate();
     std = await createStandardData();
+    daProof = (await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id })).id;
   });
 
   afterAll(async () => {
@@ -75,7 +79,7 @@ describeDb('money: wallet routes', () => {
       .post('/api/v1/payments/topup-requests')
       .set(shop())
       .set('Idempotency-Key', idempotencyKey)
-      .send({ amountPaisa, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' });
+      .send({ amountPaisa, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: daProof });
   }
 
   /** X1's money without the orders lane: an order row and its deduction through WalletService. */

@@ -32,8 +32,8 @@ export type FieldControl =
   | { kind: 'money'; allowZero?: boolean }
   /** No limit, or a rupee amount: "No limit" / "Set a limit", then the amount (null is no limit). */
   | { kind: 'limit' }
-  /** A whole number with its unit after the box ("30 cylinders", "72 hours"). */
-  | { kind: 'integer'; unit: 'cylinders' | 'topups' | 'hours' }
+  /** A whole number with its unit after the box ("30 cylinders", "72 hours"; b1208 "5 sends"). */
+  | { kind: 'integer'; unit: 'cylinders' | 'topups' | 'hours' | 'sends' }
   | { kind: 'deliveryStartedAt' }
   | { kind: 'onAmountMismatch' }
   | { kind: 'switch'; module?: ModuleId }
@@ -107,8 +107,25 @@ export const FIELDS: readonly FieldDef[] = [
     description: 'descriptions.confirmation.enabled',
   },
   { key: 'confirmation.caseOnAnswers', section: 'messages', control: { kind: 'answers' } },
+  // b1208 (U-18): off by default, the owner's rule; only "Finish without answer" opens a no-answer problem then.
+  {
+    key: 'confirmation.noAnswerAtTripEnd',
+    section: 'messages',
+    control: { kind: 'switch' },
+    description: 'descriptions.confirmation.noAnswerAtTripEnd',
+  },
   { key: 'confirmation.linkTtlHours', section: 'messages', control: { kind: 'integer', unit: 'hours' } },
+  // b1208 (confirm §2.9): the driver's sends per order (1–20), and the automatic text at delivery (off).
+  { key: 'confirmation.driverSendLimit', section: 'messages', control: { kind: 'integer', unit: 'sends' } },
+  { key: 'confirmation.autoSms', section: 'messages', control: { kind: 'switch' }, description: 'descriptions.confirmation.autoSms' },
   { key: 'messaging.testMode', section: 'messages', control: { kind: 'switch' }, description: 'descriptions.messaging.testMode' },
+  // b1208 (contacts §2.16): customers answer a text with 1 to 4.
+  {
+    key: 'confirmation.smsReplies.enabled',
+    section: 'messages',
+    control: { kind: 'switch' },
+    description: 'descriptions.confirmation.smsReplies.enabled',
+  },
   { key: 'messaging.allowlist', section: 'messages', control: { kind: 'phoneList' } },
   // [Inc 2] Scans (UX_ADMIN §3.6); "Not scanned at the store" is a read-only block under them.
   {
@@ -141,6 +158,13 @@ export const FIELDS: readonly FieldDef[] = [
   },
   // [Inc 3] UX_ADMIN §4.4
   { key: 'dayEnd.enabled', section: 'modules', control: { kind: 'switch', module: 'dayEnd' }, description: 'descriptions.dayEnd.enabled' },
+  // b1208 (cylinders §8.4): shops add new cylinders in the app; the office always can (Cylinders & labels).
+  {
+    key: 'cylinders.shopRegistration.enabled',
+    section: 'modules',
+    control: { kind: 'switch', module: 'addCylinders' },
+    description: 'descriptions.cylinders.shopRegistration.enabled',
+  },
   // Support
   { key: 'support.phone', section: 'support', control: { kind: 'phone' }, description: 'descriptions.support.phone' },
   { key: 'support.whatsApp', section: 'support', control: { kind: 'phone' }, description: 'descriptions.support.whatsApp' },

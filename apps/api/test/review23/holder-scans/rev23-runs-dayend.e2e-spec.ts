@@ -8,14 +8,16 @@
  *   no longer keeps the van loaded: the next run finishes, the 03:00 check is clean, the van can change
  *   driver, and the shop isn't told it is coming back. A lost cylinder that is found and taken back counts.
  * - holder-scans-07: after a reopen, re-sending the sheet keeps every applied fix's link and adds a found
- *   extra cylinder once.
+ *   extra cylinder once (b1208: an extra number is a format-1 day's, inserted as that upload stored it).
  *
  * Nothing here moves money.
  */
 import type { INestApplication } from '@nestjs/common';
+import { CylinderState } from '@prisma/client';
+import { DAY_SHEET_CYLINDER_HEADERS, DAY_SHEET_FORMAT_1 } from '@smartfleet/shared-types';
 import { VanCheckJob } from '../../../src/modules/custody/van-check.job';
 import { authHeader } from '../../helpers/auth';
-import { dayCloseLines, dayCloseOf } from '../../helpers/day-end';
+import { buildDaySheet, dayCloseLines, dayCloseOf, daySheetAbout } from '../../helpers/day-end';
 import { describeDb } from '../../helpers/describe-db';
 import { http } from '../../helpers/http';
 import { createOrder, createTrip, placeWithCustomer, setCylinderState } from '../../helpers/runs';
@@ -24,6 +26,7 @@ import {
   BOOT_TIMEOUT_MS,
   CASE_TIMEOUT_MS,
   D21,
+  addFormat1Extra,
   approve,
   createDayEndApp,
   download,
@@ -154,44 +157,58 @@ describeDb('review23 fixes (api-runs): day-end fixes and the runs', () => {
     const { std, calls } = w;
     const cylinders = () => w.db.cylinder.count({ where: { distributorId: std.DA.id } });
     const before = await cylinders();
-    const filled = await fill(await download(w), { 'AG-C0005': { where: 'In my store', state: 'Damaged', why: 'Valve leaking' } }, {
-      extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }],
-    });
+    // b1208 (sheet format 2): a format-1 day: AG-C0005 Damaged, and AG-C0099 found and put on Extra cylinders (its
+    // line inserted as that upload stored it; format 2 has no Extra sheet).
+    const filled = await fill(await download(w), { 'AG-C0005': { where: 'In my store', state: 'Damaged', why: 'Valve leaking' } });
     const first = await upload(w, filled);
     expect(first.status).toBe(200);
-    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const day = (await dayCloseOf(std.DA.id, D21))!;
+    await addFormat1Extra(w, day.id, { number: 'AG-C0099', size: 'kg11_8', state: CylinderState.EMPTY });
+    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const firstApproval = await approve(w, day.id, first.body.version);
     expect(firstApproval.body.registered.map((c: { shortCode: string }) => c.shortCode)).toEqual(['AG-C0036']);
     const linked = (await dayCloseLines(day.id)).filter((line) => line.appliedEventId);
     expect(linked.map((line) => line.sheetKey).sort()).toEqual(['AG-C0005', 'AG-C0099']);
 
-    // Reopened, and the same filled file sent again: the links move to the new lines.
+    // Reopened, and the same filled file sent again: the links move to the new lines. AG-C0099 is left off a
+    // format-2 sheet, so its REGISTER link passes to the new cylinder's own line, AG-C0036.
     await calls.reopen(std.SA1, day.id, { reason: 'Recount the 15 kg cylinders' }).expect(200);
     const again = await upload(w, filled);
     expect(again.status).toBe(200);
     const lines = await dayCloseLines(day.id);
     const byKey = new Map(lines.map((line) => [line.sheetKey, line]));
-    expect(byKey.get('AG-C0099')).toMatchObject({ diff: 'UNKNOWN_CYLINDER', appliedEventId: linked.find((l) => l.sheetKey === 'AG-C0099')?.appliedEventId });
+    expect(byKey.has('AG-C0099')).toBe(false);
+    expect(byKey.get('AG-C0036')).toMatchObject({ diff: 'MATCH', appliedEventId: linked.find((l) => l.sheetKey === 'AG-C0099')?.appliedEventId });
     // AG-C0005 is Damaged in the app now: its row matches, and keeps its fix's link.
     expect(byKey.get('AG-C0005')).toMatchObject({ diff: 'MATCH', appliedEventId: linked.find((l) => l.sheetKey === 'AG-C0005')?.appliedEventId });
     expect((await history('AG-C0036')).events.find((event) => event.action === 'REGISTERED')?.dayEnd).toEqual({ businessDate: D21 });
     expect((await history('AG-C0005')).events.find((event) => event.action === 'ADJUSTED')?.dayEnd).toEqual({ businessDate: D21 });
 
-    // The office review lists the extra number, but there is nothing to add any more.
+    // The office review has nothing to add or fix any more.
     await calls.submit(std.DA, D21, { version: again.body.version }).expect(200);
     const review = await calls.adminDay(std.SA1, day.id).expect(200);
-    expect(review.body.lines.map((line: { shortCode: string }) => line.shortCode)).toEqual(['AG-C0099']);
+    expect(review.body.lines).toEqual([]);
     expect(review.body.fixesToApply).toEqual([]);
     const secondApproval = await approve(w, day.id, again.body.version);
     expect(secondApproval.body.registered).toEqual([]);
     expect(await cylinders()).toBe(before + 1);
     const approved = await w.db.auditLog.findFirstOrThrow({ where: { action: 'day.approve', resourceId: day.id }, orderBy: { createdAt: 'desc' } });
-    expect(approved.diff).toMatchObject({ applied: 0, registered: 0, unchanged: 1, registeredCodes: [] });
+    expect(approved.diff).toMatchObject({ applied: 0, registered: 0, unchanged: 0, registeredCodes: [] });
 
-    // Reopened again, a fresh sheet (it lists AG-C0036 now) with AG-C0099 put on Extra once more: still once.
+    // Reopened again: the old format-1 file (with its Extra cylinders sheet) can't be sent any more, and a fresh
+    // sheet (it lists AG-C0036 now) adds nothing: still once.
     await calls.reopen(std.SA1, day.id, { reason: 'One more recount please' }).expect(200);
-    const fresh = await fill(await download(w), {}, { extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }] });
+    const formatOne = await buildDaySheet({
+      about: {
+        ...daySheetAbout({ distributorId: std.DA.id, distributorCode: 'AG', businessDate: D21, sheetFileId: (await dayCloseOf(std.DA.id, D21))!.sheetFileId as string }),
+        format: DAY_SHEET_FORMAT_1,
+      },
+      cylinderHeaders: ['Cylinder number', ...DAY_SHEET_CYLINDER_HEADERS.slice(1)],
+      cylinders: [],
+      extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }],
+    });
+    expect((await upload(w, formatOne)).body.code).toBe('DAY_SHEET_UNREADABLE');
+    const fresh = await fill(await download(w), {});
     const third = await upload(w, fresh);
     expect(third.status).toBe(200);
     await calls.submit(std.DA, D21, { version: third.body.version }).expect(200);

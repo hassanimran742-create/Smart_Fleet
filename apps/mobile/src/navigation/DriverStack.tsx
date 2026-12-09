@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { HamburgerButton, SideMenu } from '../components/SideMenu';
 import { useTodayTitle } from '../screens/driver/components';
+import { CustomerOkScreen } from '../screens/driver/customerOk/CustomerOkScreen';
 import { DriverHelpScreen } from '../screens/driver/HelpScreen';
 import { LoadScreen } from '../screens/driver/LoadScreen';
 import { useNewTripPush } from '../screens/driver/push';
@@ -22,7 +23,8 @@ import { HeaderCallOfficeButton, makeScreenOptions, useReduceMotion } from '../u
  * Unload, where the shop scans the cylinders in. Each scanning step holds its own camera, so there is no
  * scan screen. Refills is a list, and each refill runs on its own screen (pick up, fill, unload).
  * Profile is merged into Help. Fuel refill, Notifications, Transfers and Reconcile are not in the pilot
- * (UX_MOBILE Appendix A).
+ * (UX_MOBILE Appendix A). b1208 (confirm §2.7): CustomerOk, the customer's OK after a visit, replaces the
+ * finished Visit while customer confirmation is on; its back arrow goes to the trip.
  */
 export type DriverStackParams = {
   Home: undefined;
@@ -31,6 +33,8 @@ export type DriverStackParams = {
   Load: { tripId: string; stopId: string };
   /** One customer's visit. */
   Visit: { tripId: string; stopId: string };
+  /** b1208: the customer's OK after a visit: send the link, see the answer. */
+  CustomerOk: { tripId: string; stopId: string };
   /** The trip's last step: unload at the store. */
   Unload: { tripId: string };
   Refills: undefined;
@@ -80,6 +84,7 @@ export function DriverStack() {
         {/* The step screens set "Step 2 of 3" themselves, from the trip. */}
         <Stack.Screen name="Load" component={LoadScreen} options={{ title: '' }} />
         <Stack.Screen name="Visit" component={VisitScreen} options={{ title: '' }} />
+        <Stack.Screen name="CustomerOk" component={CustomerOkScreen} options={{ title: '' }} />
         <Stack.Screen name="Unload" component={UnloadScreen} options={{ title: '' }} />
         <Stack.Screen name="Refills" component={RefillsScreen} options={{ title: t('driver.menu.refills') }} />
         <Stack.Screen name="RefillRun" component={RefillRunScreen} options={{ title: t('driver.nav.refill') }} />

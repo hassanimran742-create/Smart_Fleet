@@ -2,6 +2,7 @@
  * The office's side of manual top-ups (API_CONTRACT §7.9, §8.2): the queue, approval against the bank
  * (credited once, a bank reference used once ever, the amount-mismatch setting, the cap), rejection,
  * and races between office users. TOP-013, TOP-015 to TOP-021, and the money sides of FEE-004 and FEE-024.
+ * b1208 (change 9): requests made here over HTTP carry their screenshot, which approval needs.
  */
 import type { INestApplication } from '@nestjs/common';
 import { userActor } from '../../src/common/auth/actor';
@@ -13,6 +14,7 @@ import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb, walletMismatches } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
 import { http as client } from '../helpers/http';
+import { seedProofFile } from '../helpers/factories';
 import { createStandardData, x1OrderBody, type StandardData } from '../helpers/standard-data';
 import { auditRows, balanceOf, expectRunningBalances, insertOrder, key, minutesAgo, seedTopup, setCompanyAccount } from './money-fixtures';
 
@@ -63,6 +65,11 @@ describeDb('money: top-up review by the office', () => {
 
   async function statusOf(paymentId: string) {
     return (await db().payment.findUniqueOrThrow({ where: { id: paymentId } })).status;
+  }
+
+  /** b1208: a screenshot DA uploaded, for a request sent over HTTP (approval needs it). */
+  async function proofFileId(): Promise<string> {
+    return (await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id })).id;
   }
 
   it('TOP-013 the office queue: tabs, counts, order, search and today’s total', async () => {
@@ -138,6 +145,14 @@ describeDb('money: top-up review by the office', () => {
     // Bad input.
     await http().get('/api/v1/admin/topups').query({ tab: 'later' }).set(office()).expect(400);
     await http().get('/api/v1/admin/topups').query({ q: 'x'.repeat(101) }).set(office()).expect(400);
+    // b1208: a request sent without its screenshot waits for the shop: the office can only reject it.
+    const noScreenshot = await seedTopup({ distributor: std.DB, amountPaisa: 70_000n, payerName: 'Bilal Khan', proof: false });
+    const waiting = (await list({ tab: 'to-check' })).body.items as Array<{ id: string; allowedActions: string[]; hasProof: boolean; needsProof: boolean }>;
+    expect(waiting.map((item) => item.id)).toEqual([waitingA.id, waitingB.id, waitingC.id, noScreenshot.id]);
+    expect(waiting.find((item) => item.id === noScreenshot.id)).toMatchObject({ allowedActions: ['REJECT'], hasProof: false, needsProof: true });
+    for (const item of waiting.filter((i) => i.id !== noScreenshot.id)) {
+      expect(item).toMatchObject({ allowedActions: ['APPROVE', 'REJECT'], hasProof: true, needsProof: false });
+    }
   }, 180_000);
 
   it('TOP-015 approving a top-up against the bank credits the wallet once, in one transaction', async () => {
@@ -145,7 +160,7 @@ describeDb('money: top-up review by the office', () => {
       .post('/api/v1/payments/topup-requests')
       .set(shop())
       .set('Idempotency-Key', nextKey())
-      .send({ amountPaisa: 500000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' })
+      .send({ amountPaisa: 500000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: await proofFileId() })
       .expect(201);
     const bankTime = minutesAgo(30);
     // Step 1.
@@ -407,7 +422,7 @@ describeDb('money: top-up review by the office', () => {
       .post('/api/v1/payments/topup-requests')
       .set(shop())
       .set('Idempotency-Key', nextKey())
-      .send({ amountPaisa: 200000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' })
+      .send({ amountPaisa: 200000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: await proofFileId() })
       .expect(201);
     // Step 2.
     await db().distributor.update({ where: { id: std.DA.id }, data: { status: 'SUSPENDED' } });

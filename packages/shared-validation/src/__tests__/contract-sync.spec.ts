@@ -10,6 +10,10 @@ import {
   adminDayEndListQuerySchema,
   cancelOrderSchema,
   casesQuerySchema,
+  confirmationRecipientSchema,
+  finishStopSchema,
+  myCasesQuerySchema,
+  sendConfirmationSchema,
   refillAdvanceSchema,
   refillScanSchema,
   customerAnswerSchema,
@@ -62,6 +66,13 @@ describe('internal codes match shared-types', () => {
     expect(codes.SCAN_ENTRY_METHODS).toEqual(types.SCAN_ENTRY_METHODS);
     expect(codes.DRIVER_SCAN_ACTIONS).toEqual(types.DRIVER_SCAN_ACTIONS);
     for (const action of codes.DRIVER_SCAN_ACTIONS) expect(types.SCAN_ACTIONS).toContain(action);
+    // b1208
+    expect(codes.DRIVER_SCAN_ACTIONS).toContain('UNDO_HANDOVER');
+    expect(codes.GIVE_SHORT_REASONS).toEqual(types.GIVE_SHORT_REASONS);
+    expect(codes.CASE_KINDS).toEqual(types.CASE_KINDS);
+    expect(codes.CASE_LIST_TYPES).toEqual(types.CASE_LIST_TYPES);
+    expect(codes.CONFIRM_SEND_CHANNELS).toEqual(types.CONFIRM_SEND_CHANNELS);
+    expect(codes.CONFIRMATION_RECIPIENT_KINDS).toEqual(types.CONFIRMATION_RECIPIENT_KINDS);
     // Inc 3
     expect(codes.REFILL_SCAN_PHASES).toEqual(types.REFILL_SCAN_PHASES);
     expect(codes.REFILL_ADVANCE_TARGETS).toEqual(types.REFILL_ADVANCE_TARGETS);
@@ -90,6 +101,13 @@ describe('internal codes match shared-types', () => {
       true as Equals<z.infer<typeof refillScanSchema>['entryMethod'], types.ScanEntryMethod>,
       true as Equals<z.infer<typeof refillAdvanceSchema>['to'], types.RefillAdvanceTarget>,
       true as Equals<NonNullable<z.output<typeof adminDayEndListQuerySchema>['status']>, types.DayCloseStatus>,
+      // b1208
+      true as Equals<NonNullable<z.output<typeof finishStopSchema>['giveShort']>['reasonCode'], types.GiveShortReason>,
+      true as Equals<NonNullable<z.output<typeof finishStopSchema>['takeBackShort']>['reasonCode'], types.TakeBackShortReason>,
+      true as Equals<z.output<typeof casesQuerySchema>['type'], types.CaseListType>,
+      true as Equals<NonNullable<z.output<typeof myCasesQuerySchema>['type']>, types.CaseListType>,
+      true as Equals<z.output<typeof sendConfirmationSchema>['channel'], types.ConfirmSendChannel>,
+      true as Equals<z.output<typeof confirmationRecipientSchema>, types.ConfirmationRecipientInput>,
     ];
     expect(checks.every(Boolean)).toBe(true);
   });

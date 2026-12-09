@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, ScanLine, X } from 'lucide-react';
-import type { ErrorDetails, OrderDto } from '@smartfleet/shared-types';
-import type { ManualDeliveryV2Input } from '@smartfleet/shared-validation';
+import { GIVE_SHORT_REASONS, type CylinderMakerRef, type ErrorDetails, type GiveShortReason, type OrderDto } from '@smartfleet/shared-types';
 import { useTranslation } from 'react-i18next';
 import { errorDetails, messageFor, toApiError } from '../../api/errors';
 import { resources } from '../../i18n';
@@ -24,28 +23,40 @@ import {
   useToast,
 } from '../../ui';
 import { fetchCylinderHistory } from '../cylinders/api';
-import { readCylinderNumber } from '../cylinders/code';
-import { useInvalidateOrder, useManualDelivery } from './api';
+import { lookupCodes, readCylinderNumber } from '../cylinders/code';
+import { sendFailure } from './answer/sendFailure';
+import { useInvalidateOrder, useManualDelivery, useOrderTrip } from './api';
 import {
   checkDelivered,
   checkTakenBack,
+  driverGivenNotNamed,
+  GIVE_SHORT_NOTE_MIN,
+  isFewer,
+  MANUAL_NOTE_MIN,
   MANUAL_RETURN_STATES,
+  manualBlock,
+  manualBody,
   markListedTwice,
   orderDistributorCode,
+  pickMakerChip,
   serverProblem,
   sizeProgress,
   withCountProblems,
+  withPickedMaker,
   type ChipProblem,
+  type DriverGiven,
   type ManualReturnState,
+  type ManualShort,
   type NamedCylinder,
 } from './manual';
+import { visitProgressOf } from './visitLines';
 
 /** The reasons a manual delivery can give; their English words are what is sent (each 10+ characters). */
 const REASONS = ['NOT_SCANNED', 'PHONE', 'OTHER'] as const;
 type ReasonCode = (typeof REASONS)[number];
 
 /** The reason note for Other: 10–300 characters (the API's `reason`). */
-const NOTE_MIN = 10;
+const NOTE_MIN = MANUAL_NOTE_MIN;
 const NOTE_MAX = 300;
 
 type ListId = 'delivered' | 'takenBack';
@@ -70,6 +81,8 @@ interface ChipListProps {
   list: ListId;
   chips: readonly NamedCylinder[];
   onRemove: (chip: NamedCylinder) => void;
+  /** b1208: a maker picked for a serial two makers share. */
+  onPickMaker: (chip: NamedCylinder, maker: CylinderMakerRef) => void;
 }
 
 /**
@@ -77,8 +90,8 @@ interface ChipListProps {
  * "AG-C0014 · with another customer" with a red mark, each with a remove button. The list is a polite
  * live region, so a screen reader hears each check land.
  */
-function ChipList({ list, chips, onRemove }: ChipListProps) {
-  const { t } = useTranslation('orders');
+function ChipList({ list, chips, onRemove, onPickMaker }: ChipListProps) {
+  const { t } = useTranslation(['orders', 'cylinders']);
   const detail = useChipDetail();
   if (chips.length === 0) return null;
   return (
@@ -99,6 +112,16 @@ function ChipList({ list, chips, onRemove }: ChipListProps) {
               </Chip>
             )}
             <IconButton icon={X} size="sm" label={t('manual.remove', { code: chip.label })} onClick={() => onRemove(chip)} />
+            {chip.problem?.kind === 'PICK_MAKER' && chip.problem.makers ? (
+              // b1208 (cylinders §8.3): one button per maker; a pick checks the chip again with its label.
+              <span className="sf-manual__makers">
+                {chip.problem.makers.map((maker) => (
+                  <Button key={maker.id} size="sm" onClick={() => onPickMaker(chip, maker)}>
+                    {t('cylinders:pick.choice', { name: maker.name, shortName: maker.shortName })}
+                  </Button>
+                ))}
+              </span>
+            ) : null}
           </li>
         );
       })}
@@ -159,17 +182,30 @@ function NumberBox({ value, onChange, onAdd, inputRef, disabled }: NumberBoxProp
  * (`X-Already-Applied`) shows the same toast; the drawer stays open on the delivered order.
  */
 export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onClose: () => void }) {
-  const { t } = useTranslation(['orders', 'common']);
+  const { t } = useTranslation(['orders', 'common', 'errors']);
   const toast = useToast();
   const queryClient = useQueryClient();
   const deliver = useManualDelivery(order.id);
   const invalidate = useInvalidateOrder(order.id);
   const distributorCode = useMemo(() => orderDistributorCode(order), [order]);
 
+  // b1208 (U-12.2): what the driver already delivered on the open visit counts without being named again.
+  const trip = useOrderTrip(order.id, order.trip?.id ?? null, true);
+  const driverGiven = useMemo<DriverGiven[]>(
+    () =>
+      (visitProgressOf(trip.data, order.id)?.give.items ?? []).map((item) => ({
+        label: item.shortCode ?? item.code,
+        cylinderTypeId: item.cylinderTypeId,
+        sizeLabel: item.sizeLabel,
+      })),
+    [trip.data, order.id],
+  );
+
   const deliveredInput = useRef<HTMLInputElement>(null);
   const takenInput = useRef<HTMLInputElement>(null);
   const reasonsRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
+  const shortNoteRef = useRef<HTMLTextAreaElement>(null);
 
   const [delivered, setDelivered] = useState<NamedCylinder[]>([]);
   const [takenBack, setTakenBack] = useState<NamedCylinder[]>([]);
@@ -178,37 +214,64 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
   const [nextState, setNextState] = useState<ManualReturnState>('EMPTY');
   const [reason, setReason] = useState<ReasonCode | null>(null);
   const [note, setNote] = useState('');
+  // b1208 (visit §2.8): "Or deliver fewer · why?", shown once the main button is pressed with sizes missing.
+  const [short, setShort] = useState<ManualShort>({ reasonCode: null, note: '' });
+  const [showShort, setShowShort] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const busy = deliver.isPending;
 
   // What the chips say once every rule is applied: one cylinder named twice, then the counts per size.
   const [deliveredOnce, takenBackView] = useMemo(() => markListedTwice(delivered, takenBack), [delivered, takenBack]);
-  const deliveredView = useMemo(() => withCountProblems(deliveredOnce, order), [deliveredOnce, order]);
-  const progress = useMemo(() => sizeProgress(deliveredOnce, order), [deliveredOnce, order]);
+  const deliveredView = useMemo(() => withCountProblems(deliveredOnce, order, driverGiven), [deliveredOnce, order, driverGiven]);
+  const progress = useMemo(() => sizeProgress(deliveredOnce, order, driverGiven), [deliveredOnce, order, driverGiven]);
   const missing = progress.filter((size) => size.named < size.needed);
+  const fromDriver = driverGivenNotNamed(driverGiven, deliveredOnce);
   const stillNeeded = missing.map((size) => t('format.cylinderLine', { n: size.needed - size.named, size: size.sizeLabel })).join(', ');
 
   const setList = (list: ListId) => (list === 'delivered' ? setDelivered : setTakenBack);
   const update = (list: ListId, key: string, patch: Partial<NamedCylinder>) =>
     setList(list)((chips) => chips.map((chip) => (chip.key === key ? { ...chip, ...patch } : chip)));
 
-  /** Looks the number up, then marks its chip usable or says what is wrong with it. */
+  /**
+   * Looks the cylinder up (as typed, then any other reading of it: `lookupCodes`), then marks its chip usable, with
+   * its label as the code it is sent by, or says what is wrong with it. b1208: a serial two makers share asks which.
+   */
   const check = async (list: ListId, chip: NamedCylinder) => {
-    try {
-      const history = await fetchCylinderHistory(queryClient, chip.code);
-      const problem =
-        list === 'delivered' ? checkDelivered(history, order, distributorCode) : checkTakenBack(history, order, distributorCode);
-      update(list, chip.key, {
-        status: problem ? 'problem' : 'ok',
-        problem,
-        cylinderId: history.cylinder.id,
-        size: history.cylinder.size,
-        label: history.cylinder.shortCode ?? chip.label,
-      });
-    } catch (error) {
-      update(list, chip.key, { status: 'problem', problem: { kind: toApiError(error).is('NOT_FOUND') ? 'UNKNOWN' : 'NOT_CHECKED' } });
+    const codes = [chip.code, ...(chip.fallbacks ?? [])];
+    for (const [index, code] of codes.entries()) {
+      try {
+        const history = await fetchCylinderHistory(queryClient, code);
+        const problem =
+          list === 'delivered' ? checkDelivered(history, order, distributorCode) : checkTakenBack(history, order, distributorCode);
+        const label = history.cylinder.shortCode ?? code;
+        update(list, chip.key, { status: problem ? 'problem' : 'ok', problem, cylinderId: history.cylinder.id, size: history.cylinder.size, label, code: label, fallbacks: [] });
+        return;
+      } catch (error) {
+        const pick = errorDetails(error, 'CYLINDER_PICK_MAKER');
+        if (pick) {
+          setList(list)((chips) => chips.map((item) => (item.key === chip.key ? pickMakerChip(item, pick.serial, pick.makers) : item)));
+          return;
+        }
+        const failure = toApiError(error);
+        if (failure.is('NOT_FOUND') && index < codes.length - 1) continue;
+        update(list, chip.key, { status: 'problem', problem: { kind: failure.is('NOT_FOUND') ? 'UNKNOWN' : 'NOT_CHECKED' } });
+        return;
+      }
     }
+  };
+
+  /** b1208: the maker picked for a shared serial; the chip is checked again under the label ("FAS 240225"). */
+  const pickMaker = (list: ListId, chip: NamedCylinder, maker: CylinderMakerRef) => {
+    const next = withPickedMaker(chip, maker);
+    setAlert(null);
+    // The label is already named (another chip): this one goes.
+    if ([...delivered, ...takenBack].some((item) => item.key === next.key && item.key !== chip.key)) {
+      setList(list)((chips) => chips.filter((item) => item.key !== chip.key));
+      return;
+    }
+    setList(list)((chips) => chips.map((item) => (item.key === chip.key ? next : item)));
+    void check(list, next);
   };
 
   const add = (list: ListId) => {
@@ -217,7 +280,10 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
     input.current?.focus();
     if (!text.trim() || busy) return;
     const typed = readCylinderNumber(text, distributorCode);
-    const key = typed.code.toUpperCase();
+    // b1208: a serial or a label is looked up as typed; a bare old number is written out (AG-C0042).
+    const codes = lookupCodes(text, distributorCode);
+    const first = codes[0] ?? typed.code;
+    const key = first.toUpperCase();
     (list === 'delivered' ? setDeliveredText : setTakenText)('');
     setAlert(null);
     // Named already (in either list): the chip is there; one cylinder can't be both given and taken back.
@@ -225,8 +291,9 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
     const otherShop = typed.written !== null && distributorCode !== null && typed.written !== distributorCode;
     const chip: NamedCylinder = {
       key,
-      code: typed.code,
-      label: typed.code,
+      code: first,
+      fallbacks: codes.slice(1),
+      label: first,
       status: otherShop ? 'problem' : 'checking',
       size: null,
       problem: otherShop ? { kind: 'WRONG_OWNER' } : null,
@@ -254,27 +321,34 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
     setTakenBack(mark);
   };
 
+  /** Marks the chip the server asked "which maker?" about (a chip sent before its check finished). */
+  const markPickMaker = (details: ErrorDetails<'CYLINDER_PICK_MAKER'>) => {
+    const key = (details.code ?? '').toUpperCase();
+    const mark = (chips: NamedCylinder[]) =>
+      chips.map((chip) => (chip.code.toUpperCase() === key ? pickMakerChip(chip, details.serial, details.makers) : chip));
+    setDelivered(mark);
+    setTakenBack(mark);
+  };
+
   const confirm = () => {
     if (busy) return;
-    const unusable = [...deliveredView, ...takenBackView].some((chip) => chip.status === 'problem');
-    const checking = [...delivered, ...takenBack].some((chip) => chip.status === 'checking');
-    const noteShort = reason === 'OTHER' && note.trim().length < NOTE_MIN;
-    if (unusable) setAlert(t('manual.mismatch'));
-    if (missing.length > 0 || unusable || checking || reason === null || noteShort) {
+    const state = { delivered: deliveredView, takenBack: takenBackView, progress, reason, note, short };
+    const block = manualBlock(state);
+    if (block) {
       setPressed(true);
-      if (missing.length > 0 || unusable || checking) deliveredInput.current?.focus();
-      else if (reason === null) reasonsRef.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+      if (block === 'CHIPS') setAlert(t('manual.mismatch'));
+      // Sizes missing: "Still needed" turns red and "Or deliver fewer · why?" shows (visit §2.8).
+      if (block === 'MISSING' || block === 'NOTHING') setShowShort(true);
+      if (block === 'NOTHING') setAlert(t('errors:DELIVERY_NONE_GIVEN'));
+      if (block === 'CHIPS' || block === 'CHECKING' || block === 'MISSING' || block === 'NOTHING') deliveredInput.current?.focus();
+      else if (block === 'SHORT_NOTE') shortNoteRef.current?.focus();
+      else if (block === 'REASON') reasonsRef.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
       else noteRef.current?.focus();
       return;
     }
     // The picked option's English words are the reason (UX_ADMIN §3.4), or the Other note.
-    const words = reason === 'OTHER' ? note.trim() : resources.en.orders.manual.reasons[reason];
-    const body: ManualDeliveryV2Input = {
-      reason: words,
-      cylinders: delivered.map((chip) => ({ code: chip.code })),
-      takenBack:
-        takenBack.length > 0 ? takenBack.map((chip) => ({ code: chip.code, returnState: chip.returnState ?? 'EMPTY' })) : undefined,
-    };
+    const words = reason === 'OTHER' ? note.trim() : resources.en.orders.manual.reasons[reason as Exclude<ReasonCode, 'OTHER'>];
+    const body = manualBody(state, words);
     setAlert(null);
     deliver.mutate(body, {
       onSuccess: (updated) => {
@@ -288,6 +362,19 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
         if (mismatch) {
           markRefused(mismatch);
           setAlert(t('manual.mismatch'));
+          return;
+        }
+        const pick = errorDetails(failure, 'CYLINDER_PICK_MAKER');
+        if (pick) {
+          markPickMaker(pick);
+          setAlert(t('manual.mismatch'));
+          return;
+        }
+        // b1208: fewer than ordered needs a reason; nothing at all is "Could not deliver".
+        if (failure.is('GIVE_SHORT', 'DELIVERY_NONE_GIVEN')) {
+          setShowShort(true);
+          setPressed(true);
+          setAlert(messageFor(failure));
           return;
         }
         const unknown = errorDetails(failure, 'SCAN_CYLINDER_UNKNOWN');
@@ -307,12 +394,15 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
           onClose();
           return;
         }
-        setAlert(messageFor(failure));
+        // Anything else: the catalogue's words; a lost connection reads "Not sent. Tap again.".
+        setAlert(sendFailure(failure));
       },
     });
   };
 
   const reasonOptions = REASONS.map((code) => ({ value: code, label: t(`manual.reasons.${code}`) }));
+  const shortOptions = GIVE_SHORT_REASONS.map((code) => ({ value: code, label: t(`manual.short.reasons.${code}`) }));
+  const fewer = isFewer(progress);
 
   return (
     <Modal
@@ -371,8 +461,48 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
             inputRef={deliveredInput}
             disabled={busy}
           />
-          <ChipList list="delivered" chips={deliveredView} onRemove={(chip) => remove('delivered', chip)} />
+          {fromDriver.length > 0 ? (
+            <p className="sf-order-dialog__note">
+              {t('manual.driverGave', {
+                list: fromDriver.map((item) => t('manual.chip', { code: item.label, detail: item.sizeLabel })).join(', '),
+              })}
+            </p>
+          ) : null}
+          <ChipList
+            list="delivered"
+            chips={deliveredView}
+            onRemove={(chip) => remove('delivered', chip)}
+            onPickMaker={(chip, maker) => pickMaker('delivered', chip, maker)}
+          />
         </section>
+
+        {showShort && fewer ? (
+          <>
+            <Field label={t('manual.short.label')}>
+              <RadioCards<GiveShortReason>
+                columns={2}
+                options={shortOptions}
+                value={short.reasonCode}
+                onChange={(reasonCode) => setShort((prev) => ({ ...prev, reasonCode }))}
+              />
+            </Field>
+            {short.reasonCode === 'OTHER' ? (
+              <Field
+                label={t('manual.short.note')}
+                error={pressed && short.note.trim().length < GIVE_SHORT_NOTE_MIN ? t('manual.short.needNote') : null}
+              >
+                <Textarea
+                  ref={shortNoteRef}
+                  value={short.note}
+                  rows={2}
+                  maxLength={NOTE_MAX}
+                  disabled={busy}
+                  onChange={(event) => setShort((prev) => ({ ...prev, note: event.target.value }))}
+                />
+              </Field>
+            ) : null}
+          </>
+        ) : null}
 
         <AddMore label={t('manual.addTakenBack')} defaultOpen={takenBack.length > 0}>
           <section className="sf-manual__section" aria-labelledby="manual-taken-back">
@@ -386,7 +516,12 @@ export function ManualDeliveryDialog({ order, onClose }: { order: OrderDto; onCl
               onChange={setNextState}
             />
             <NumberBox value={takenText} onChange={setTakenText} onAdd={() => add('takenBack')} inputRef={takenInput} disabled={busy} />
-            <ChipList list="takenBack" chips={takenBackView} onRemove={(chip) => remove('takenBack', chip)} />
+            <ChipList
+              list="takenBack"
+              chips={takenBackView}
+              onRemove={(chip) => remove('takenBack', chip)}
+              onPickMaker={(chip, maker) => pickMaker('takenBack', chip, maker)}
+            />
           </section>
         </AddMore>
 

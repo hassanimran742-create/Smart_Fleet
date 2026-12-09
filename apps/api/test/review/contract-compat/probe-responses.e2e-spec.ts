@@ -1,10 +1,15 @@
 /**
  * REVIEW (contract-compat): captures real responses of the Inc 1 routes with the standard data, so their
- * shapes can be compared with API_CONTRACT §6-§7 and the shared-types DTOs. Writes one JSON file to the
- * review scratchpad (REVIEW_PROBE_OUT); asserts only that every probe answered.
+ * shapes can be compared with API_CONTRACT §6-§7 and the shared-types DTOs. Writes one JSON file, by default
+ * <os temp dir>/smartfleet-review/contract-compat/probes.json (REVIEW_PROBE_OUT overrides it); asserts only
+ * that every probe answered. b1208 (change 8): the cylinder-identity routes and a maker cylinder's scan answers;
+ * the driver's trip scans by serial need S1's resolver, so their captured shapes are checked at G1.
  */
+import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { FilesService } from '../../../src/modules/files/files.service';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { createTestApp } from '../../helpers/app';
@@ -12,14 +17,17 @@ import { authHeader } from '../../helpers/auth';
 import { getTestPrisma } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
 import { http } from '../../helpers/http';
+import { createRefill } from '../../helpers/refills';
+import { createOrder, createTrip } from '../../helpers/runs';
 import { createStandardData, x1OrderBody, type StandardData } from '../../helpers/standard-data';
 import { setCompanyAccount } from '../../money/money-fixtures';
 
 jest.setTimeout(120_000);
 const API = '/api/v1';
+// A portable default (it pointed into one review session's scratchpad, which no longer exists).
 const OUT =
   process.env.REVIEW_PROBE_OUT ??
-  'C:/Users/Experts/AppData/Local/Temp/claude/d--smart-fleet/57654f05-d43e-46ff-b258-2d1d56cada85/scratchpad/review/contract-compat/probes.json';
+  path.join(os.tmpdir(), 'smartfleet-review', 'contract-compat', 'probes.json');
 
 describeDb('REVIEW contract-compat: response probes', () => {
   let app: INestApplication;
@@ -36,8 +44,14 @@ describeDb('REVIEW contract-compat: response probes', () => {
   });
 
   afterAll(async () => {
-    fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
-    await app?.close();
+    try {
+      // The folder may not exist yet (a missing one made this throw ENOENT and fail the suite).
+      fs.mkdirSync(path.dirname(OUT), { recursive: true });
+      fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
+    } finally {
+      // Close the app even if the write fails, so it doesn't stay alive for the later suites in this worker.
+      await app?.close();
+    }
   });
 
   async function probe(name: string, req: PromiseLike<{ status: number; body: unknown; headers: Record<string, string> }>) {
@@ -120,6 +134,43 @@ describeDb('REVIEW contract-compat: response probes', () => {
     await probe('health', http(app).get(`${API}/health`));
     await probe('health-live', http(app).get(`${API}/health/live`));
     await probe('admin-topups-cursor-from-orders', http(app).get(`${API}/admin/topups?tab=all&cursor=${Buffer.from(JSON.stringify(['2026-10-01T00:00:00.000Z', '00000000-0000-4000-8000-000000000000'])).toString('base64url')}`).set(SA));
+    // b1208 (change 8): makers, registration, the office list, the history by label or maker, and the scan answers
+    // of a cylinder added by maker + serial (ALP 310001 Full and BET 310001 Empty: one serial, two makers).
+    const register = (makerId: string, serial: string, state: 'FULL' | 'EMPTY') =>
+      http(app)
+        .post(`${API}/cylinders/register`)
+        .set(DA)
+        .send({ makerId, cylinderTypeId: std.sizes.kg11_8, testDate: '2025-12', state, cylinders: [{ serial, tareKg: 13.5, entryMethod: 'TYPED' }] });
+    await probe('cylinder-makers-shop', http(app).get(`${API}/cylinder-makers`).set(DA));
+    await probe('cylinder-makers-office', http(app).get(`${API}/cylinder-makers?includeArchived=true`).set(SA));
+    await probe('cylinder-register', register(std.makers.ALP.id, '310001', 'FULL'));
+    await probe('cylinder-register-again', register(std.makers.ALP.id, '310001', 'FULL'));
+    await probe('cylinder-register-second-maker', register(std.makers.BET.id, '310001', 'EMPTY'));
+    await probe('admin-cylinders', http(app).get(`${API}/admin/cylinders?distributorId=${std.DA.id}`).set(SA));
+    await probe('cylinder-history-label', http(app).get(`${API}/cylinders/${encodeURIComponent('ALP 310001')}/history`).set(DA));
+    await probe('cylinder-history-pick-maker', http(app).get(`${API}/cylinders/310001/history`).set(DA));
+    await probe('cylinder-history-maker', http(app).get(`${API}/cylinders/310001/history?makerId=${std.makers.BET.id}`).set(SA));
+    const alp = await getTestPrisma().cylinder.findFirstOrThrow({ where: { makerId: std.makers.ALP.id, serialNorm: '310001' }, select: { id: true } });
+    await probe(
+      'cylinder-stamps-unchanged',
+      http(app).patch(`${API}/cylinders/${alp.id}/stamps`).set(DA).send({ makerId: std.makers.ALP.id, serial: '310001', testDate: '2025-12', tareKg: 13.5 }),
+    );
+    // The refill pickup (S3's route): the question, then the maker picked.
+    const refill = await createRefill({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, requestedCount: 1, assignTo: std.DR1 });
+    const refillScan = (body: Record<string, unknown>) =>
+      http(app).post(`${API}/filling-orders/${refill.id}/scans`).set(DR).send({ scanId: randomUUID(), phase: 'PICKUP', entryMethod: 'QR', ...body });
+    await probe('refill-scan-pick-maker', refillScan({ code: '310001' }));
+    await probe('refill-scan-maker', refillScan({ code: '310001', makerId: std.makers.BET.id }));
+    // The driver's LOAD (S1's resolver): the question, the maker picked, and the label typed again.
+    const order = await createOrder({ distributor: std.DA, client: std.C1, lines: [{ cylinderTypeId: std.sizes.kg11_8, fullCount: 1 }] });
+    const trip = await createTrip({ driver: std.DR2, distributor: std.DA, orders: [order] });
+    const DR2 = authHeader(std.DR2.actor);
+    const tripScan = (body: Record<string, unknown>) =>
+      http(app).post(`${API}/trips/${trip.id}/scans`).set(DR2).send({ scanId: randomUUID(), stopId: trip.pickupStopId, action: 'LOAD', entryMethod: 'QR', ...body });
+    await probe('trip-scan-pick-maker', tripScan({ code: '310001' }));
+    await probe('trip-scan-maker', tripScan({ code: '310001', makerId: std.makers.ALP.id }));
+    await probe('trip-scan-label-typed', tripScan({ code: 'ALP 310001', entryMethod: 'TYPED' }));
+    await probe('trip-driver-maker-cylinder', http(app).get(`${API}/trips/${trip.id}`).set(DR2));
     expect(Object.keys(out).length).toBeGreaterThan(50);
     void getTestPrisma;
   });

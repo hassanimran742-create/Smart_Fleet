@@ -1,7 +1,7 @@
 /**
  * Customers and zones (API_CONTRACT §7.2, §7.4): adding a customer with its delivery price, phone
  * rules, retries, the one zone-lookup rule, archived zones, other shops' customers, and the office's
- * zone routes.
+ * zone routes. b1208 (change 7): every customer answer carries `secondPhone`, and a retry compares it.
  */
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -53,15 +53,18 @@ describeDb('api-orders: customers and zones', () => {
       .set('Idempotency-Key', newKey())
       .send({ name: 'Sana', phone: '0300 1234567', area: 'Model Town', address: { label: 'House 14, Street 5', ...northPin } })
       .expect(201);
-    expect(res.body.client).toMatchObject({ name: 'Sana', phone: '+923001234567', area: 'Model Town' });
+    expect(res.body.client).toMatchObject({ name: 'Sana', phone: '+923001234567', area: 'Model Town', secondPhone: null });
     expect(res.body.address).toMatchObject({ label: 'House 14, Street 5', zone: { name: 'North' } });
     // The delivery cost per order there: Rs 250, whatever cylinders an order holds (ADR-08).
     expect(res.body.price).toEqual({ zone: { id: std.zones.North.id, name: 'North' }, basePaisa: '25000', updatedAt: expect.any(String) });
     // Step 2.
     const list = await f.as(std.DA).get('/clients').expect(200);
     expect(Array.isArray(list.body)).toBe(true);
-    const sana = (list.body as Array<{ id: string; addresses: Array<{ zone: { name: string }; priceStatus: string }> }>).find((c) => c.id === res.body.client.id);
+    const sana = (list.body as Array<{ id: string; secondPhone: string | null; addresses: Array<{ zone: { name: string }; priceStatus: string }> }>).find(
+      (c) => c.id === res.body.client.id,
+    );
     expect(sana?.addresses[0]).toMatchObject({ zone: { name: 'North' }, priceStatus: 'SET' });
+    expect(sana?.secondPhone).toBeNull();
     // Step 3.
     expect((await db.clientAddress.findUniqueOrThrow({ where: { id: res.body.address.id } })).zoneId).toBe(std.zones.North.id);
     expect(await db.auditLog.count()).toBe(auditsBefore);
@@ -101,20 +104,24 @@ describeDb('api-orders: customers and zones', () => {
   it('CUS-003 retrying Add customer with the same Idempotency-Key does not create a second customer', async () => {
     const { std } = f;
     const K1 = newKey();
-    const body = { name: 'Test Retry', phone: '0321 4445556', address: { label: 'House 3', ...northPin } };
+    const body = { name: 'Test Retry', phone: '0321 4445556', address: { label: 'House 3', ...northPin }, secondPhone: '0321 4445557' };
     // Step 1.
     const first = await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send(body).expect(201);
     // Step 2.
     const again = await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send(body).expect(200);
     expect(again.headers['idempotent-replay']).toBe('true');
     expect(again.body.client.id).toBe(first.body.client.id);
+    expect(again.body.client.secondPhone).toBe('+923214445557');
     // Step 3.
     const list = (await f.as(std.DA).get('/clients').expect(200)).body as Array<{ name: string; addresses: unknown[] }>;
     const retries = list.filter((c) => c.name === 'Test Retry');
     expect(retries).toHaveLength(1);
     expect(retries[0].addresses).toHaveLength(1);
-    // Step 4.
+    // Step 4 (b1208: the second number is a key field too, normalised; absent is not the number sent first).
     expect((await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send({ ...body, name: 'Other Name' }).expect(409)).body.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect((await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send({ ...body, secondPhone: '0321 4445558' }).expect(409)).body.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect((await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send({ ...body, secondPhone: undefined }).expect(409)).body.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect((await f.as(std.DA).post('/clients').set('Idempotency-Key', K1).send({ ...body, secondPhone: '+92 321 444 5557' }).expect(200)).headers['idempotent-replay']).toBe('true');
     expect(((await f.as(std.DA).get('/clients').expect(200)).body as Array<{ name: string }>).filter((c) => c.name === 'Test Retry')).toHaveLength(1);
   });
 

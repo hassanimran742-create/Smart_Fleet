@@ -1,6 +1,8 @@
 import { TripStopStatus, TripStopType } from '@prisma/client';
 import type { ReturnState, StopProgress, StopProgressLine } from '@smartfleet/shared-types';
 import type { Db } from '../orders/support/tx';
+import { LOADED_ON_RUN_SQL } from './custody-moves';
+import { CYLINDER_LABEL_SELECT, cylinderLabelOf } from './cylinder-codes';
 import { sizeLabels } from './holders';
 
 /** The STORE_PICKUP half of {@link StopProgress}. */
@@ -32,10 +34,13 @@ function byWeight(a: { weightKg: number; code: string }, b: { weightKg: number; 
 
 /**
  * The loads the trip's orders still need, per size (API_CONTRACT §9.3): `needed` is Σ fullCount of the
- * trip's orders that aren't CANCELLED or FAILED; `done` counts the cylinders whose latest LOAD is on this
- * trip and that haven't gone back into a store since: on the trip's van with that LOAD as their last
- * move, or handed over on this trip. LOAD events themselves aren't counted, so a cylinder the store took
- * back off the van no longer counts, and spares never exceed what is needed in `doneCount`.
+ * trip's orders that aren't CANCELLED or FAILED, except that a DELIVERED order needs what it was given on this
+ * trip (b1208 R7: a short delivery's undelivered full rides back and never blocks a still-open load); `done`
+ * counts the cylinders whose latest LOAD is on this trip and that haven't gone back into a store since: on the
+ * trip's van with that LOAD (or this run's undo of a hand-over, U-15) as their last move, or handed over on
+ * this trip. LOAD events themselves aren't counted, so a cylinder the store took back off the van no longer
+ * counts, and spares never exceed what is needed in `doneCount`. An undo doesn't move `done`: the cylinder
+ * goes from "handed over" back to "on the van".
  *
  * "Handed over on this trip" is every GIVEN row of the trip's visits, whichever holder the cylinder left:
  * after a forgotten IN the office's manual delivery may hand a cylinder straight from the home store
@@ -45,15 +50,21 @@ function byWeight(a: { weightKg: number; code: string }, b: { weightKg: number; 
 export async function pickupProgress(db: Db, trip: ProgressTrip): Promise<PickupProgress> {
   const [needed, onVan, handedOver] = await Promise.all([
     db.$queryRaw<Array<{ type_id: string; n: number }>>`
-      SELECT ol.cylinder_type_id AS type_id, SUM(ol.full_count)::int AS n
+      SELECT ol.cylinder_type_id AS type_id,
+             SUM(CASE WHEN o.status = 'DELIVERED' THEN COALESCE(g.n, 0) ELSE ol.full_count END)::int AS n
       FROM order_lines ol JOIN orders o ON o.id = ol.order_id
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS n
+        FROM stop_cylinders sc JOIN trip_stops ts ON ts.id = sc.trip_stop_id
+        WHERE sc.order_id = o.id AND sc.cylinder_type_id = ol.cylinder_type_id AND sc.direction = 'GIVEN'
+          AND ts.trip_id = ${trip.id}::uuid) g ON TRUE
       WHERE o.trip_id = ${trip.id}::uuid AND o.status NOT IN ('CANCELLED', 'FAILED')
       GROUP BY ol.cylinder_type_id`,
     db.$queryRaw<Array<{ type_id: string; n: number }>>`
       SELECT c.cylinder_type_id AS type_id, count(*)::int AS n
       FROM cylinders c JOIN cylinder_events e ON e.id = c.last_event_id
       WHERE c.custody_type = 'VEHICLE' AND c.custody_id = ${trip.vehicleId}::uuid
-        AND e.event_type = 'SCAN_OUT' AND e.trip_id = ${trip.id}::uuid
+        AND e.event_type IN ${LOADED_ON_RUN_SQL} AND e.trip_id = ${trip.id}::uuid
       GROUP BY c.cylinder_type_id`,
     db.$queryRaw<Array<{ type_id: string; n: number }>>`
       SELECT sc.cylinder_type_id AS type_id, count(*)::int AS n
@@ -81,10 +92,24 @@ export async function pickupProgress(db: Db, trip: ProgressTrip): Promise<Pickup
 }
 
 /**
+ * b1208 (U-12.6): the take-back a size still expects once fewer fulls were given than ordered: a customer who
+ * didn't need the 3rd full keeps the 3rd empty. `max(0, expectedReturnCount − max(0, fullCount − given))`; a
+ * complete give leaves it unchanged, also when the order expects more empties than fulls.
+ */
+export function effectiveExpected(line: { fullCount: number; expectedReturnCount: number }, given: number): number {
+  return Math.max(0, line.expectedReturnCount - Math.max(0, line.fullCount - given));
+}
+
+/**
  * A visit's two lists (API_CONTRACT §9.3): what is given against the order's lines, and what was taken
  * back: labelled cylinders with the tapped state (`items[].state` is the tap, never the cylinder's own
- * state) plus the unlabelled counts. `canFinish` needs every size given and the visit still open; the
- * short take-back isn't a blocker, because "Finish visit" asks why instead.
+ * state) plus the unlabelled counts. The short take-back isn't a blocker, because "Finish visit" asks why
+ * instead. b1208:
+ * - `give.items` is the Delivered list (the hand-overs on this visit, oldest first), each undoable while open;
+ * - `canFinish` needs the visit open and at least one given (fewer than ordered asks why, change 2);
+ * - `blockers` is `DELIVERY_NONE_GIVEN {ordered}` while nothing is given;
+ * - `takeBack.expected` is the effective expected of U-12.6, so it follows every give and Undo;
+ * - every listed cylinder carries its label (`shortCode`) and its maker (`makerId`, change 8).
  */
 export async function deliveryProgress(db: Db, trip: ProgressTrip, stop: ProgressStop): Promise<DeliveryProgress> {
   const orderId = stop.orderId;
@@ -94,7 +119,8 @@ export async function deliveryProgress(db: Db, trip: ProgressTrip, stop: Progres
       : Promise.resolve([]),
     db.stopCylinder.findMany({
       where: { tripStopId: stop.id },
-      select: { cylinderTypeId: true, direction: true, returnState: true, cylinder: { select: { qrCode: true, shortNo: true } } },
+      // b1208: the label's columns (CYLINDER_LABEL_SELECT): the code a scan sends, the label and the maker.
+      select: { cylinderTypeId: true, direction: true, returnState: true, cylinder: { select: CYLINDER_LABEL_SELECT } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }),
     db.stopUnlabelledReturn.findMany({ where: { tripStopId: stop.id }, select: { cylinderTypeId: true, state: true, count: true } }),
@@ -111,14 +137,18 @@ export async function deliveryProgress(db: Db, trip: ProgressTrip, stop: Progres
   const doneCount = giveLines.reduce((sum, line) => sum + Math.min(line.done, line.needed), 0);
   const giveComplete = giveLines.every((line) => line.done >= line.needed);
 
+  const listed = (row: (typeof rows)[number]) => ({
+    // What a scan sends to name it: the old QR value, else the stamped serial (qr_code is nullable, change 8).
+    code: row.cylinder.qrCode ?? row.cylinder.serial,
+    shortNo: row.cylinder.shortNo,
+    shortCode: cylinderLabelOf(row.cylinder),
+    makerId: row.cylinder.maker?.id ?? null,
+    sizeLabel: label(row.cylinderTypeId),
+  });
+  const giveItems = rows.filter((row) => row.direction === 'GIVEN').map((row) => ({ ...listed(row), cylinderTypeId: row.cylinderTypeId }));
   const items = rows
     .filter((row) => row.direction === 'TAKEN_BACK')
-    .map((row) => ({
-      code: row.cylinder.qrCode,
-      shortNo: row.cylinder.shortNo,
-      sizeLabel: label(row.cylinderTypeId),
-      state: (row.returnState ?? 'EMPTY') as ReturnState,
-    }));
+    .map((row) => ({ ...listed(row), state: (row.returnState ?? 'EMPTY') as ReturnState }));
   const unlabelledRows = unlabelled.map((row) => ({
     cylinderTypeId: row.cylinderTypeId,
     sizeLabel: label(row.cylinderTypeId),
@@ -129,75 +159,123 @@ export async function deliveryProgress(db: Db, trip: ProgressTrip, stop: Progres
   for (const item of items) byState[item.state] += 1;
   for (const row of unlabelledRows) byState[row.state] += row.count;
   const count = items.length + unlabelledRows.reduce((sum, row) => sum + row.count, 0);
-  const expected = lines.reduce((sum, line) => sum + line.expectedReturnCount, 0);
+  // U-12.6: per size, lowered by the fulls not given (unchanged by a complete give).
+  const expected = lines.reduce((sum, line) => sum + effectiveExpected(line, given.get(line.cylinderTypeId) ?? 0), 0);
 
-  const missing = giveLines.filter((line) => line.done < line.needed).map((line) => ({ sizeLabel: line.sizeLabel, needed: line.needed, given: line.done }));
   const open = OPEN_STOP.includes(stop.status) && OPEN_TRIP.includes(trip.status);
   return {
     type: 'DELIVERY',
-    give: { lines: giveLines, doneCount, neededCount, complete: giveComplete },
+    give: { lines: giveLines, doneCount, neededCount, complete: giveComplete, items: giveItems },
     takeBack: { expected, count, byState, items, unlabelled: unlabelledRows },
-    canFinish: open && giveComplete,
-    blockers: missing.length ? [{ code: 'DELIVERY_SCANS_INCOMPLETE', details: { missing } }] : [],
+    canFinish: open && doneCount > 0,
+    blockers: doneCount === 0 ? [{ code: 'DELIVERY_NONE_GIVEN', details: { ordered: neededCount } }] : [],
   };
 }
 
+/** b1208: one size of an order, for {@link shareTripLoad}: what it needs on the load and what it was given on the trip. */
+export interface LoadShareLine {
+  cylinderTypeId: string;
+  /** R7: its full count; a DELIVERED order's own given count. */
+  need: number;
+  /** GIVEN rows of this order and size on the trip's visits. */
+  given: number;
+}
+
+/** b1208: an order of a trip, in visit order, for {@link shareTripLoad}. */
+export interface LoadShareOrder {
+  orderId: string;
+  /** Its visit's place on the trip (the lowest DELIVERY stop seq; missing sorts last). */
+  seq: number;
+  lines: readonly LoadShareLine[];
+}
+
 /**
- * [Inc 2] The load so far of several trips at once (`OrderDto.load`, the office board's "Loading · 3 of 5
- * loaded"): per trip, `done` and `total` are {@link pickupProgress}'s `doneCount` and `neededCount`, read
- * in three queries for every trip instead of three per trip.
+ * b1208 (change 1, trips §2.5.5): a trip's load shared out to its orders (`OrderDto.load`, "Loaded 2 of 3"). Pure.
+ * In visit order (seq, then order id), each line takes min(need, given) as its own, then up to the rest of its need
+ * from its size's on-van pool (the cylinders loaded on the run and still on its van). `total` is Σ need, `done` what
+ * the order got; spares beyond every need are left over.
  */
-export async function pickupCounts(db: Db, tripIds: readonly string[]): Promise<Map<string, { done: number; total: number }>> {
-  const ids = [...new Set(tripIds)];
+export function shareTripLoad(orders: readonly LoadShareOrder[], onVan: ReadonlyMap<string, number>): Map<string, { done: number; total: number }> {
+  const pool = new Map(onVan);
+  const out = new Map<string, { done: number; total: number }>();
+  const ordered = [...orders].sort((a, b) => a.seq - b.seq || (a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0));
+  for (const order of ordered) {
+    let done = 0;
+    let total = 0;
+    for (const line of order.lines) {
+      const need = Math.max(0, line.need);
+      const own = Math.min(need, Math.max(0, line.given));
+      const left = pool.get(line.cylinderTypeId) ?? 0;
+      const fromVan = Math.min(need - own, left);
+      if (fromVan > 0) pool.set(line.cylinderTypeId, left - fromVan);
+      total += need;
+      done += own + fromVan;
+    }
+    out.set(order.orderId, { done, total });
+  }
+  return out;
+}
+
+/**
+ * b1208 (change 1, trips §2.5.5): each order's own load so far (`OrderDto.load`, "Loading · 2 of 3 loaded"), for the
+ * orders that are on a trip, read in three queries for every trip at once: the trips' open orders with their need per
+ * size (R7) and their own GIVEN count on the trip, their visit order, and each trip's on-van pool (cylinders loaded on
+ * the run, U-15). Then {@link shareTripLoad}. Replaces the trip-wide `pickupCounts`.
+ */
+export async function orderLoadCounts(db: Db, orderIds: readonly string[]): Promise<Map<string, { done: number; total: number }>> {
+  const wanted = new Set(orderIds);
+  const ids = [...wanted];
   if (ids.length === 0) return new Map();
-  const [needed, onVan, handedOver] = await Promise.all([
-    db.$queryRaw<Array<{ trip_id: string; type_id: string; n: number }>>`
-      SELECT o.trip_id, ol.cylinder_type_id AS type_id, SUM(ol.full_count)::int AS n
-      FROM order_lines ol JOIN orders o ON o.id = ol.order_id
-      WHERE o.trip_id = ANY(${ids}::uuid[]) AND o.status NOT IN ('CANCELLED', 'FAILED')
-      GROUP BY o.trip_id, ol.cylinder_type_id`,
+  const trips = await db.order.findMany({ where: { id: { in: ids }, tripId: { not: null } }, select: { tripId: true } });
+  const tripIds = [...new Set(trips.map((row) => row.tripId as string))];
+  if (tripIds.length === 0) return new Map();
+  const [lines, seqs, onVan] = await Promise.all([
+    db.$queryRaw<Array<{ trip_id: string; order_id: string; type_id: string; need: number; given: number }>>`
+      SELECT o.trip_id, o.id AS order_id, ol.cylinder_type_id AS type_id,
+             (CASE WHEN o.status = 'DELIVERED' THEN COALESCE(g.n, 0) ELSE ol.full_count END)::int AS need,
+             COALESCE(g.n, 0)::int AS given
+      FROM orders o JOIN order_lines ol ON ol.order_id = o.id
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS n
+        FROM stop_cylinders sc JOIN trip_stops ts ON ts.id = sc.trip_stop_id
+        WHERE sc.order_id = o.id AND sc.cylinder_type_id = ol.cylinder_type_id AND sc.direction = 'GIVEN'
+          AND ts.trip_id = o.trip_id) g ON TRUE
+      WHERE o.trip_id = ANY(${tripIds}::uuid[]) AND o.status NOT IN ('CANCELLED', 'FAILED')`,
+    db.$queryRaw<Array<{ trip_id: string; order_id: string; seq: number }>>`
+      SELECT ts.trip_id, ts.order_id, min(ts.seq)::int AS seq
+      FROM trip_stops ts
+      WHERE ts.trip_id = ANY(${tripIds}::uuid[]) AND ts.stop_type = 'DELIVERY' AND ts.order_id IS NOT NULL
+      GROUP BY ts.trip_id, ts.order_id`,
     db.$queryRaw<Array<{ trip_id: string; type_id: string; n: number }>>`
       SELECT e.trip_id, c.cylinder_type_id AS type_id, count(*)::int AS n
       FROM cylinders c
       JOIN cylinder_events e ON e.id = c.last_event_id
       JOIN trips t ON t.id = e.trip_id
-      WHERE e.trip_id = ANY(${ids}::uuid[]) AND e.event_type = 'SCAN_OUT'
+      WHERE e.trip_id = ANY(${tripIds}::uuid[]) AND e.event_type IN ${LOADED_ON_RUN_SQL}
         AND c.custody_type = 'VEHICLE' AND c.custody_id = t.vehicle_id
       GROUP BY e.trip_id, c.cylinder_type_id`,
-    db.$queryRaw<Array<{ trip_id: string; type_id: string; n: number }>>`
-      SELECT ts.trip_id, sc.cylinder_type_id AS type_id, count(*)::int AS n
-      FROM stop_cylinders sc
-      JOIN trip_stops ts ON ts.id = sc.trip_stop_id
-      JOIN cylinder_events e ON e.id = sc.event_id
-      WHERE ts.trip_id = ANY(${ids}::uuid[]) AND sc.direction = 'GIVEN'
-        AND NOT EXISTS (
-          SELECT 1 FROM cylinder_events s
-          WHERE s.cylinder_id = sc.cylinder_id AND s.to_custody_type = 'STORE' AND s.created_at > e.created_at)
-      GROUP BY ts.trip_id, sc.cylinder_type_id`,
   ]);
-  const need = new Map<string, Map<string, number>>();
-  for (const row of needed) {
-    const byType = need.get(row.trip_id) ?? new Map<string, number>();
-    byType.set(row.type_id, (byType.get(row.type_id) ?? 0) + Number(row.n));
-    need.set(row.trip_id, byType);
-  }
-  const done = new Map<string, Map<string, number>>();
-  for (const row of [...onVan, ...handedOver]) {
-    const byType = done.get(row.trip_id) ?? new Map<string, number>();
-    byType.set(row.type_id, (byType.get(row.type_id) ?? 0) + Number(row.n));
-    done.set(row.trip_id, byType);
-  }
+  const seqOf = new Map(seqs.map((row) => [`${row.trip_id}:${row.order_id}`, Number(row.seq)]));
   const out = new Map<string, { done: number; total: number }>();
-  for (const tripId of ids) {
-    const needs = need.get(tripId) ?? new Map<string, number>();
-    const dones = done.get(tripId) ?? new Map<string, number>();
-    let total = 0;
-    let doneCount = 0;
-    for (const [typeId, n] of needs) {
-      total += n;
-      doneCount += Math.min(dones.get(typeId) ?? 0, n);
+  for (const tripId of tripIds) {
+    const byOrder = new Map<string, LoadShareLine[]>();
+    for (const row of lines) {
+      if (row.trip_id !== tripId) continue;
+      const list = byOrder.get(row.order_id) ?? [];
+      list.push({ cylinderTypeId: row.type_id, need: Number(row.need), given: Number(row.given) });
+      byOrder.set(row.order_id, list);
     }
-    out.set(tripId, { done: doneCount, total });
+    const pool = new Map<string, number>();
+    for (const row of onVan) if (row.trip_id === tripId) pool.set(row.type_id, (pool.get(row.type_id) ?? 0) + Number(row.n));
+    const shares = shareTripLoad(
+      [...byOrder.entries()].map(([orderId, orderLines]) => ({
+        orderId,
+        seq: seqOf.get(`${tripId}:${orderId}`) ?? Number.MAX_SAFE_INTEGER,
+        lines: orderLines,
+      })),
+      pool,
+    );
+    for (const [orderId, share] of shares) if (wanted.has(orderId)) out.set(orderId, share);
   }
   return out;
 }

@@ -24,8 +24,9 @@
   font-size: var(--fs-13);
 }
 
-/* The customer's note in quotes, 2 lines at most. */
-.sf-problems__note {
+/* The customer's note in quotes, 2 lines at most; b1208: the other kinds' details wrap the same way. */
+.sf-problems__note,
+.sf-problems__details {
   display: -webkit-box;
   max-inline-size: 36ch;
   overflow: hidden;

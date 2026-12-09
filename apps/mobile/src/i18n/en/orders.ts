@@ -79,6 +79,8 @@ export const orders = {
     itemsJoin: ', ',
     /** A cancelled order whose cost was kept (Done rows only). */
     noRefund: 'No refund',
+    /** b1208 (change 2, visit §2.7): a neutral chip on a delivered row when fewer were given than ordered. */
+    givenOf: '{{given}} of {{ordered}} given',
     emptyActive: 'No active orders.',
     emptyDone: 'No finished orders yet.',
     newOrder: 'New order',
@@ -135,6 +137,27 @@ export const orders = {
     /** When the total taken back differs from the order's take-back. */
     expected: '{{count}} expected',
     expected_plural: '{{count}} expected',
+    /**
+     * b1208 (changes 2–3, visit §2.7): the visit's reasons, from `visitResult`. Fewer given: "2 of 3 given ·
+     * Customer didn't need them" (or the note in quotes, or no reason); a short take-back: "3 expected ·
+     * Customer had none"; and while its problem is open, "The office will look into it.".
+     */
+    givenOf: '{{given}} of {{ordered}} given · {{reason}}',
+    givenOfNoReason: '{{given}} of {{ordered}} given',
+    giveReason: {
+      CUSTOMER_DID_NOT_NEED: "Customer didn't need them",
+      OTHER: 'Other',
+    },
+    /** A note written for "Other", in quotes. */
+    quoted: '“{{note}}”',
+    expectedWhy: '{{count}} expected · {{reason}}',
+    expectedWhy_plural: '{{count}} expected · {{reason}}',
+    takeBackReason: {
+      CUSTOMER_KEPT: 'Customer kept them',
+      CUSTOMER_HAD_NONE: 'Customer had none',
+      OTHER: 'Other',
+    },
+    officeLooking: 'The office will look into it.',
     /** A cylinder's state on the taken-back lines. */
     state: {
       EMPTY: 'Empty',

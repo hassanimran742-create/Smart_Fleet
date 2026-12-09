@@ -28,6 +28,12 @@ export interface SnapshotInput {
   takenBack: Array<SnapshotSize & { state: ReturnState }>;
   /** The stop's unlabelled returns, counted by size and state. */
   unlabelled: Array<SnapshotSize & { state: ReturnState; count: number }>;
+  /**
+   * b1208 (visit §2.5j): the order's lines (full count per size). With them, each delivered size carries `ordered`
+   * and a size ordered but given 0 is listed with `count: 0`, so the page reads "2 of 3 × 11.8 kg". Left out, the
+   * snapshot is as before b1208.
+   */
+  ordered?: Array<SnapshotSize & { count: number }>;
 }
 
 function weightOf(weight: Weight): number {
@@ -43,14 +49,25 @@ export function sizeLabel(weight: Weight): string {
 /**
  * Builds the snapshot: `delivered` groups the GIVEN list by size, ascending by weight; `takenBack`
  * groups the TAKEN_BACK list by size and state, plus the unlabelled counts, ascending by weight, then
- * Empty, Part-filled, Full, then labelled before unlabelled. Groups with nothing in them are left out.
+ * Empty, Part-filled, Full, then labelled before unlabelled. Groups with nothing in them are left out,
+ * except (b1208) a size the order names, which is listed with its `ordered` count even when none was given.
  */
 export function buildSnapshot(input: SnapshotInput): ConfirmationSnapshot {
-  const delivered = new Map<string, { cylinderTypeId: string; weight: number; count: number }>();
+  const delivered = new Map<string, { cylinderTypeId: string; weight: number; count: number; ordered?: number }>();
   for (const row of input.given) {
     const entry = delivered.get(row.cylinderTypeId) ?? { cylinderTypeId: row.cylinderTypeId, weight: weightOf(row.weightKg), count: 0 };
     entry.count += 1;
     delivered.set(row.cylinderTypeId, entry);
+  }
+  if (input.ordered) {
+    for (const line of input.ordered) {
+      if (line.count <= 0) continue;
+      const entry = delivered.get(line.cylinderTypeId) ?? { cylinderTypeId: line.cylinderTypeId, weight: weightOf(line.weightKg), count: 0 };
+      entry.ordered = (entry.ordered ?? 0) + line.count;
+      delivered.set(line.cylinderTypeId, entry);
+    }
+    // A size given but not on the order (an old app's extra): `ordered` 0, so the page shows the plain count.
+    for (const entry of delivered.values()) entry.ordered ??= 0;
   }
 
   type Back = { cylinderTypeId: string; weight: number; state: ReturnState; count: number; unlabelled: boolean };
@@ -75,7 +92,11 @@ export function buildSnapshot(input: SnapshotInput): ConfirmationSnapshot {
     deliveredAt: input.deliveredAt.toISOString(),
     delivered: [...delivered.values()]
       .sort(bySize)
-      .map((entry) => ({ cylinderTypeId: entry.cylinderTypeId, size: sizeLabel(entry.weight), count: entry.count })),
+      .map((entry) =>
+        entry.ordered === undefined
+          ? { cylinderTypeId: entry.cylinderTypeId, size: sizeLabel(entry.weight), count: entry.count }
+          : { cylinderTypeId: entry.cylinderTypeId, size: sizeLabel(entry.weight), count: entry.count, ordered: entry.ordered },
+      ),
     takenBack: [...back.values()]
       .sort((a, b) => bySize(a, b) || STATE_ORDER[a.state] - STATE_ORDER[b.state] || Number(a.unlabelled) - Number(b.unlabelled))
       .map((entry) => ({
@@ -85,6 +106,18 @@ export function buildSnapshot(input: SnapshotInput): ConfirmationSnapshot {
         count: entry.count,
         unlabelled: entry.unlabelled,
       })),
+  };
+}
+
+/**
+ * b1208: the snapshot's totals, given and ordered, when every delivered line knows what was ordered (a snapshot
+ * made before b1208 has no `ordered`: null). The v2 text's short form needs them.
+ */
+export function snapshotCounts(snapshot: ConfirmationSnapshot): { given: number; ordered: number } | null {
+  if (snapshot.delivered.length === 0 || snapshot.delivered.some((line) => typeof line.ordered !== 'number')) return null;
+  return {
+    given: snapshot.delivered.reduce((sum, line) => sum + line.count, 0),
+    ordered: snapshot.delivered.reduce((sum, line) => sum + (line.ordered ?? 0), 0),
   };
 }
 

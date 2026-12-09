@@ -79,6 +79,11 @@ describe('Inc 2 settings (API_CONTRACT §6, §9.1)', () => {
       'confirmation.enabled',
       'confirmation.linkTtlHours',
       'confirmation.caseOnAnswers',
+      // b1208 (U-06): four more confirmation keys, in SETTING_KEYS order.
+      'confirmation.driverSendLimit',
+      'confirmation.autoSms',
+      'confirmation.smsReplies.enabled',
+      'confirmation.noAnswerAtTripEnd',
       'messaging.testMode',
       'messaging.allowlist',
       'custody.typedEntry.enabled',
@@ -97,6 +102,11 @@ describe('Inc 2 settings (API_CONTRACT §6, §9.1)', () => {
       'confirmation.enabled',
       'confirmation.linkTtlHours',
       'confirmation.caseOnAnswers',
+      // b1208 (U-06)
+      'confirmation.driverSendLimit',
+      'confirmation.autoSms',
+      'confirmation.smsReplies.enabled',
+      'confirmation.noAnswerAtTripEnd',
       'messaging.testMode',
       'messaging.allowlist',
       'custody.typedEntry.enabled',
@@ -213,11 +223,9 @@ describe('Inc 2 request schemas (shared-validation)', () => {
     expect(parseRequest(finishTripSchema, { leftoverReason: 'Store closed' }).success).toBe(true);
   });
 
-  it('manual delivery v2 names 1–100 cylinders with a 10–300 character reason', () => {
-    expect(fields(parseRequest(manualDeliveryV2Schema, { reason: 'too short', cylinders: [] }))).toEqual([
-      'reason:TOO_SHORT',
-      'cylinders:TOO_FEW_ITEMS',
-    ]);
+  it('manual delivery v2 names up to 100 cylinders with a 10–300 character reason', () => {
+    // b1208 (U-12.2): an empty list parses (the driver's own hand-overs may cover the visit). Was also cylinders:TOO_FEW_ITEMS.
+    expect(fields(parseRequest(manualDeliveryV2Schema, { reason: 'too short', cylinders: [] }))).toEqual(['reason:TOO_SHORT']);
     expect(
       parseRequest(manualDeliveryV2Schema, {
         reason: 'Driver forgot the load scan',

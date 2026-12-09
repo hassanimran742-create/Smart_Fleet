@@ -6,6 +6,15 @@ export function channelWords(channel: PayerChannel | null | undefined): string |
   return channel ? i18n.t(`topups:channel.${channel}`) : null;
 }
 
+/**
+ * b1208 (uploads §2.7, TOP-038): a request being checked that waits for the shop's payment screenshot
+ * (`needsProof`): the row shows "No screenshot" instead of Review and never gets the late tint (the wait is the
+ * shop's), and the drawer can't approve it yet. An older server never sends `needsProof`: no request waits then.
+ */
+export function waitingForProof(row: Pick<PaymentDto, 'status' | 'needsProof'>): boolean {
+  return row.status === 'PENDING' && row.needsProof === true;
+}
+
 /** "Ali Raza · Easypaisa" (UX_ADMIN §2.2 "Paid from"): the payer and the channel, whichever are known. */
 export function paidFromWords(payment: Pick<PaymentDto, 'payerName' | 'payerChannel'>): string {
   const name = payment.payerName?.trim() || null;

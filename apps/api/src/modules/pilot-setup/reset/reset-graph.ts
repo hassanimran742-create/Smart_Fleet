@@ -50,6 +50,16 @@ export const OWNED_BY: readonly OwnedBy[] = [
   { table: 'outbound_messages', column: 'confirmation_id', parents: ['delivery_confirmations'] },
   { table: 'outbound_messages', column: 'order_id', parents: ['orders'] },
   { table: 'outbound_messages', column: 'distributor_id', parents: ['distributors'] },
+  // b1208 (change 7): a customer's other people, a link's recipients and the texts received (contacts §2.2.6).
+  { table: 'client_contacts', column: 'client_id', parents: ['clients'] },
+  { table: 'client_contacts', column: 'distributor_id', parents: ['distributors'] },
+  { table: 'confirmation_recipients', column: 'confirmation_id', parents: ['delivery_confirmations'] },
+  { table: 'confirmation_recipients', column: 'client_contact_id', parents: ['client_contacts'] },
+  { table: 'confirmation_recipients', column: 'distributor_id', parents: ['distributors'] },
+  { table: 'outbound_messages', column: 'recipient_id', parents: ['confirmation_recipients'] },
+  { table: 'inbound_messages', column: 'confirmation_id', parents: ['delivery_confirmations'] },
+  { table: 'inbound_messages', column: 'recipient_id', parents: ['confirmation_recipients'] },
+  { table: 'inbound_messages', column: 'distributor_id', parents: ['distributors'] },
   { table: 'payments', column: 'distributor_id', parents: ['distributors'] },
   { table: 'ledger_entries', column: 'distributor_id', parents: ['distributors'] },
   { table: 'cylinders', column: 'distributor_id', parents: ['distributors'] },
@@ -157,6 +167,10 @@ export const POINTS_AT: readonly PointsAt[] = [
   { table: 'expenses', column: 'recorded_by_user_id', targets: ['users'] },
   { table: 'expenses', column: 'voided_by_user_id', targets: ['users'] },
   { table: 'outbound_messages', column: 'created_by_user_id', targets: ['users'] },
+  // b1208 (change 7)
+  { table: 'client_contacts', column: 'added_by_user_id', targets: ['users'] },
+  { table: 'confirmation_recipients', column: 'created_by_user_id', targets: ['users'] },
+  { table: 'inbound_messages', column: 'simulated_by_user_id', targets: ['users'] },
   { table: 'distributor_zone_prices', column: 'updated_by_user_id', targets: ['users'] },
   { table: 'alerts', column: 'resolved_by_user_id', targets: ['users'] },
   { table: 'transfers', column: 'requested_by', targets: ['users'] },
@@ -173,6 +187,8 @@ export const NEVER_DELETED = [
   'accessories',
   'app_settings',
   'cities',
+  // b1208 (change 8): the makers are a shared catalogue, like the sizes.
+  'cylinder_makers',
   'cylinder_types',
   'expense_types',
   'filling_stations',
@@ -195,7 +211,9 @@ export const DELETE_ORDER = [
   'alerts',
   'alert_rules',
   'support_tickets',
+  'inbound_messages', // b1208
   'outbound_messages',
+  'confirmation_recipients', // b1208
   'delivery_confirmations',
   'day_close_lines',
   'day_closes',
@@ -219,6 +237,7 @@ export const DELETE_ORDER = [
   'driver_shifts',
   'reconciliations',
   'stored_files',
+  'client_contacts', // b1208
   'client_addresses',
   'clients',
   'distributor_zone_prices',

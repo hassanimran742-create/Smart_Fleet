@@ -1,5 +1,5 @@
-import type { CylinderHistoryDto, CylinderStateValue } from '@smartfleet/shared-types';
-import { localDate } from '@smartfleet/shared-utils';
+import type { CylinderHistoryDto, CylinderStampsDto, CylinderStateValue } from '@smartfleet/shared-types';
+import { formatTareKg, formatTestMonth, localDate } from '@smartfleet/shared-utils';
 import i18n from '../../i18n';
 import { formatCalendarDate, formatDay, formatTime } from '../../i18n/format';
 
@@ -9,6 +9,10 @@ type HistoryEvent = CylinderHistoryDto['events'][number];
  * The words of Find cylinder (UX_ADMIN §3.5): where a cylinder is now, and each move in plain words with
  * the website's four action words (Loaded · Delivered · Taken back · Unloaded). Never a code, a source
  * word or an id (STR-012).
+ *
+ * b1208: an undone hand-over reads "Delivery to Sana undone · back on LEA-101 · AG-0142" (HLD-027); a typed
+ * serial or number adds " · typed in"; the Stamps section (maker, S.NO, T.D, T.W) and the page's title come from
+ * the label (`cylinders §8.2`). Unit-tested in `__tests__/b1208-cylinders.spec.ts`.
  */
 
 /** A place the server named, or a dash when it couldn't (the holder id isn't checked to exist). */
@@ -63,6 +67,11 @@ function moveLine(event: HistoryEvent, earlier: readonly HistoryEvent[]): string
         ? t('cylinders:history.SCAN_IN_REFILL_FULL', { refill: refill.shortCode, store: place(event.to) })
         : t('cylinders:history.SCAN_IN_REFILL', { refill: refill.shortCode, store: place(event.to) });
     }
+    case 'HANDOVER_UNDONE':
+      // b1208 (change 2b): the driver undid a hand-over on the open visit: from the customer back onto the van.
+      return event.order
+        ? t('cylinders:history.HANDOVER_UNDONE', { customer: place(event.from), plate: place(event.to), order: event.order.shortCode })
+        : t('cylinders:history.HANDOVER_UNDONE_NO_ORDER', { customer: place(event.from), plate: place(event.to) });
     case 'ADJUSTED':
       return event.dayEnd
         ? t('cylinders:history.ADJUSTED_DAY', { day: formatCalendarDate(event.dayEnd.businessDate), name: event.actor.name })
@@ -73,7 +82,7 @@ function moveLine(event: HistoryEvent, earlier: readonly HistoryEvent[]): string
   }
 }
 
-/** One history line: the move, plus " · number typed" or " · by the office: …" when that is how it was recorded. */
+/** One history line: the move, plus " · typed in" or " · by the office: …" when that is how it was recorded. */
 export function historyLine(event: HistoryEvent, earlier: readonly HistoryEvent[]): string {
   const line = moveLine(event, earlier);
   if (event.source === 'TYPED') return i18n.t('cylinders:history.typed', { line });
@@ -110,4 +119,50 @@ export function holderLine(history: CylinderHistoryDto, now: number = Date.now()
     return holder.since ? t('cylinders:holder.VEHICLE', { name, since: sinceText(holder.since, now) }) : t('cylinders:holder.VEHICLE_NOW', { name });
   }
   return holder.since ? t('cylinders:holder.STORE', { name, since: sinceText(holder.since, now) }) : t('cylinders:holder.STORE_NOW', { name });
+}
+
+/** The page's title: "FAS 240225 · 11.8 kg" (the label; b1208), else what was searched. */
+export function cylinderTitle(history: CylinderHistoryDto, searched: string): string {
+  return i18n.t('cylinders:page.title', { no: history.cylinder.shortCode ?? searched, size: history.cylinder.size.label });
+}
+
+/** The owner line under the title (b1208: the cylinder's distributor); null from an older server. */
+export function ownerLine(history: CylinderHistoryDto): string | null {
+  const name = history.cylinder.distributor?.businessName?.trim();
+  return name ? i18n.t('cylinders:page.owner', { distributor: name }) : null;
+}
+
+/** One row of the Stamps section. */
+export interface StampsRow {
+  id: 'maker' | 'serial' | 'testDate' | 'tare';
+  label: string;
+  value: string;
+}
+
+/**
+ * The Stamps section (cylinders §8.2): Maker "Fast Gas (FAS)", Serial (S.NO), Test date (T.D) "12.25", Tare weight
+ * (T.W) "13.5 kg". An old cylinder without stamps has no rows (`stampsNone` says so); an older server sends no stamps.
+ */
+export function stampsRows(stamps: CylinderStampsDto | undefined): StampsRow[] {
+  if (!stamps || stamps.needsStamps || !stamps.maker) return [];
+  const t = i18n.t;
+  const rows: StampsRow[] = [
+    { id: 'maker', label: t('cylinders:stamps.maker'), value: t('cylinders:stamps.makerValue', { name: stamps.maker.name, shortName: stamps.maker.shortName }) },
+  ];
+  if (stamps.serial) rows.push({ id: 'serial', label: t('cylinders:stamps.serial'), value: stamps.serial });
+  if (stamps.testDate) rows.push({ id: 'testDate', label: t('cylinders:stamps.testDate'), value: formatTestMonth(stamps.testDate) });
+  if (stamps.tareKg !== null) rows.push({ id: 'tare', label: t('cylinders:stamps.tare'), value: formatTareKg(stamps.tareKg) });
+  return rows;
+}
+
+/** "No stamps yet · Old label AG-C0042" for an old cylinder; null when it has stamps (or none are sent). */
+export function stampsNone(stamps: CylinderStampsDto | undefined, label: string | null): string | null {
+  if (!stamps || (!stamps.needsStamps && stamps.maker)) return null;
+  const old = stamps.oldLabel ?? label;
+  return old ? i18n.t('cylinders:stamps.noneOld', { label: old }) : i18n.t('cylinders:stamps.none');
+}
+
+/** True when the page offers "Fix stamps…" (it has them) rather than "Add stamps…" (an old cylinder). */
+export function hasStamps(stamps: CylinderStampsDto | undefined): boolean {
+  return Boolean(stamps && !stamps.needsStamps && stamps.maker);
 }

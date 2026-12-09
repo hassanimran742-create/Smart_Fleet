@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MessageStatus, Prisma } from '@prisma/client';
 import { MESSAGE_FAIL_CODES, MESSAGE_SKIP_REASONS, type MessageFailCode, type MessageSkipReason } from '@smartfleet/shared-types';
 import { redactPath } from '../../common/http/redact';
+import { appEnvironment } from '../../config/configuration';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -73,6 +74,8 @@ export class MessagingServiceImpl extends MessagingService {
           orderId: row.orderId,
           distributorId: row.distributorId,
           createdByUserId: row.createdByUserId,
+          sentByRole: row.sentByRole ?? null,
+          recipientId: row.recipientId ?? null,
           createdAt: now,
           sentAt: row.status === MessageStatus.SENT ? now : null,
         },
@@ -114,6 +117,36 @@ export class MessagingServiceImpl extends MessagingService {
       // The send itself never throws to its caller (a finished delivery must stay finished).
       this.logger.error(`message ${messageId}: the send could not be recorded (${errorName(error)})`);
       return { kind: 'FAILED', code: 'UNKNOWN' };
+    }
+  }
+
+  /**
+   * b1208 (U-22): a simulation is allowed (the office's "Test text reply…", and "Text message" on test servers) when
+   * the live provider is the mock and the deployment isn't production.
+   */
+  simulationAllowed(env: Record<string, string | undefined> = process.env): boolean {
+    return this.provider.name === 'mock' && appEnvironment(env) !== 'production';
+  }
+
+  /** b1208 (U-22): replies are offered (template v2) while `confirmation.smsReplies.enabled` is on and the provider takes them. */
+  async repliesOffered(): Promise<boolean> {
+    return this.provider.supportsReplies && (await this.settings.get('confirmation.smsReplies.enabled'));
+  }
+
+  /**
+   * b1208 (U-22 `smsOk`): the provider sends SMS and either it delivers (test mode off, or the number allowlisted) or
+   * a simulation is allowed. Never throws: a settings failure reads as "no".
+   */
+  async smsAvailable(toE164: string): Promise<boolean> {
+    try {
+      if (!this.provider.supports('SMS')) return false;
+      if (this.provider.delivers) {
+        if (!(await this.settings.get('messaging.testMode'))) return true;
+        if ((await this.settings.get('messaging.allowlist')).includes(toE164)) return true;
+      }
+      return this.simulationAllowed();
+    } catch {
+      return false;
     }
   }
 

@@ -108,10 +108,10 @@ export interface RefillLineDto {
   id: UUID;
   cylinder: {
     id: UUID;
-    /** The QR value. */
+    /** The old label's QR value; b1208: else the stamped serial. */
     code: string;
     shortNo: number | null;
-    /** "AG-C0042"; null without a short number. */
+    /** b1208: the cylinder's label ("FAS 240225", or "AG-C0042"); null only for an old cylinder without a short number. */
     shortCode: string | null;
     sizeLabel: string;
     /** The cylinder's state now (FULL once received after a fill). */

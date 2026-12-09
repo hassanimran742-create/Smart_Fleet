@@ -2,8 +2,14 @@
  * Link tokens (CUSTOMER_PAGE §2): one implementation for the service, the public page and the tests.
  * A token is derived from the confirmation id and its link version with a server secret and never
  * stored; the database keeps only its sha256 (`delivery_confirmations.token_hash`).
+ *
+ * b1208 (change 7, contacts §2.4.1): each recipient of a link (`confirmation_recipients`) gets two more derived
+ * tokens, an SMS-class one (only ever inside a text the server sends) and a SHARE-class one (WhatsApp from a phone).
+ * Only their sha256 is stored. The order's own token stays the primary, unaddressed link. The three inputs differ
+ * (`confirm:<id>:<v>`, `…:r:<recipient>:s`, `…:r:<recipient>:w`), so they can't collide by construction.
  */
 import { createHash, createHmac } from 'crypto';
+import { confirmationUrl } from './confirmation-links';
 
 /** The Crockford base32 alphabet, lower case. */
 const CROCKFORD = '0123456789abcdefghjkmnpqrstvwxyz';
@@ -20,7 +26,11 @@ export const CONFIRM_LINK_SECRET_MIN_LENGTH = 32;
  * lower case, the first 26 characters (5 bits per character, most significant bit first).
  */
 export function deriveConfirmationToken(secret: string, confirmationId: string, tokenVersion: number): string {
-  const mac = createHmac('sha256', secret).update(`confirm:${confirmationId}:${tokenVersion}`).digest();
+  return crockford26(createHmac('sha256', secret).update(`confirm:${confirmationId}:${tokenVersion}`).digest());
+}
+
+/** The first 26 Crockford characters of a MAC (5 bits per character, most significant bit first). */
+function crockford26(mac: Buffer): string {
   let out = '';
   let bits = 0;
   let value = 0;
@@ -35,6 +45,42 @@ export function deriveConfirmationToken(secret: string, confirmationId: string, 
     if (out.length === CONFIRM_TOKEN_LENGTH) break;
   }
   return out;
+}
+
+/** b1208: the two classes of a recipient's link: inside a text the server sends, or passed on from a phone. */
+export type RecipientLinkClass = 'SMS' | 'SHARE';
+const CLASS_CODE: Record<RecipientLinkClass, 's' | 'w'> = { SMS: 's', SHARE: 'w' };
+
+/**
+ * b1208 (contacts §2.4.1): a recipient's token of one class for a link version, derived and never stored:
+ * `crockfordBase32(HMAC_SHA256(secret, "confirm:" + id + ":" + version + ":r:" + recipientId + ":" + (s|w)))`.
+ */
+export function deriveRecipientToken(
+  secret: string,
+  confirmationId: string,
+  tokenVersion: number,
+  recipientId: string,
+  cls: RecipientLinkClass,
+): string {
+  return crockford26(createHmac('sha256', secret).update(`confirm:${confirmationId}:${tokenVersion}:r:${recipientId}:${CLASS_CODE[cls]}`).digest());
+}
+
+/** b1208: what `confirmation_recipients` stores for a version: the sha256 of each class's token. */
+export function recipientTokenHashes(secret: string, confirmationId: string, tokenVersion: number, recipientId: string): { sms: string; share: string } {
+  return {
+    sms: confirmationTokenHash(deriveRecipientToken(secret, confirmationId, tokenVersion, recipientId, 'SMS')),
+    share: confirmationTokenHash(deriveRecipientToken(secret, confirmationId, tokenVersion, recipientId, 'SHARE')),
+  };
+}
+
+/** b1208: a recipient's page link of one class (`<link base>/c/<token>`). */
+export function recipientLinkUrl(
+  secret: string,
+  recipient: { id: string; confirmationId: string },
+  tokenVersion: number,
+  cls: RecipientLinkClass,
+): string {
+  return confirmationUrl(deriveRecipientToken(secret, recipient.confirmationId, tokenVersion, recipient.id, cls));
 }
 
 /**

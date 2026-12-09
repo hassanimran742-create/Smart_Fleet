@@ -23,11 +23,13 @@ import {
   type FilterChipOption,
   type TableColumn,
 } from '../../ui';
-import { AnswerChip, answerValue } from '../problems/answer';
+import { AnswerChip } from '../problems/answer';
+import { boardAnswerOf } from '../problems/answerChip';
 import { useDistributors, useOrderBoard } from './api';
 import { AssignDriverDialog } from './AssignDriverDialog';
 import { cylindersText, driverText, outcomeReason, rowWhen } from './format';
 import { OrderStageChip } from './OrderStageChip';
+import { boardGivenLine } from './visitLines';
 import './orders.css';
 
 const route = getRouteApi('/orders');
@@ -141,7 +143,18 @@ export function OrdersPage() {
       {
         id: 'cylinders',
         header: t('columns.cylinders'),
-        cell: (order) => <span className="sf-orders__nowrap">{cylindersText(order)}</span>,
+        cell: (order) => {
+          // b1208 (visit §2.8): a short delivery adds the muted "2 of 3 given".
+          const short = boardGivenLine(order);
+          return short ? (
+            <span className="sf-orders__two-line">
+              <span className="sf-orders__nowrap">{cylindersText(order)}</span>
+              <span className="sf-orders__muted sf-orders__nowrap">{short}</span>
+            </span>
+          ) : (
+            <span className="sf-orders__nowrap">{cylindersText(order)}</span>
+          );
+        },
         priority: 2,
       },
     ];
@@ -151,8 +164,9 @@ export function OrdersPage() {
         header: t('columns.status'),
         cell: (order) => {
           const reason = outcomeReason(order);
-          // The answer is its own chip under the status, never in place of it.
-          const answer = answers ? answerValue(order.confirmation) : null;
+          // The answer is its own chip under the status, never in place of it; b1208: incl. "Not confirmed" (U-29);
+          // another person's answer reads "Other person: all received" (owner rule 7, b1208 review).
+          const answer = answers ? boardAnswerOf(order.confirmation) : null;
           return (
             <span className="sf-orders__two-line">
               <span>
@@ -160,7 +174,7 @@ export function OrdersPage() {
               </span>
               {answer ? (
                 <span>
-                  <AnswerChip value={answer} />
+                  <AnswerChip value={answer.value} byOther={answer.byOther} />
                 </span>
               ) : null}
               {reason ? <span className="sf-orders__muted">{reason}</span> : null}

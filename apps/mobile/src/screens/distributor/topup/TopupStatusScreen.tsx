@@ -10,6 +10,7 @@ import { useAppConfig, useOfficeContact } from '../../../hooks/useAppConfig';
 import { useFocusedInterval } from '../../../hooks/useFocusedInterval';
 import { formatWhenText } from '../../../i18n';
 import {
+  ActionLine,
   Button,
   Card,
   EmptyState,
@@ -28,6 +29,8 @@ import { fetchHome, fetchTopup, fetchTopupInfo } from '../shared/api';
 import { isWithinCheckingHours, paisaOrZero } from '../shared/format';
 import { tellUsAgain, useShopNavigation, useShopRoute } from '../shared/navigation';
 import { usePullRefresh } from '../shared/refresh';
+import { canChangeScreenshot, needsScreenshot, statusMainAction } from './proofModel';
+import { useTopupScreenshot } from './useTopupScreenshot';
 
 /** The money that counts: what was added once added, otherwise what the shop said it paid. */
 function shownAmount(payment: PaymentDto): string {
@@ -46,6 +49,11 @@ function addedDifferent(payment: PaymentDto): boolean {
  * by stage: the timeline while it is being checked; "Balance now" once added; the reason and the
  * office's note when it wasn't. "Tell us again" opens Tell us you paid, prefilled, so nothing asks
  * the shop to pay twice. Polls every 30 seconds while it is being checked and the screen is open.
+ *
+ * b1208 (change 9, uploads §2.6): a request sent without its screenshot waits for it (`needsProof`): the
+ * amber chip "Screenshot needed", the line "We add the money after we see it." and the main button "Add
+ * screenshot", with "Back to home" stepped back above it (one Button whose variant switches, so the REV
+ * mobile-ux-02 rule of one `backHome` button holds). Once added: "Screenshot added · Change". Never money.
  */
 export function TopupStatusScreen() {
   const { t } = useTranslation();
@@ -116,6 +124,9 @@ export function TopupStatusScreen() {
   const callOffice = office.phone ? (
     <Button label={t('common.actions.callOffice')} onPress={office.call} size="lg" icon="call" variant="secondary" />
   ) : null;
+  // b1208: "Add screenshot" is the main button while the request waits for it; "Back to home" otherwise.
+  const shot = useTopupScreenshot(id);
+  const addMain = statusMainAction(topup.data) === 'addScreenshot';
 
   return (
     <Screen
@@ -130,7 +141,24 @@ export function TopupStatusScreen() {
         ) : (
           <>
             {topup.data && addedDifferent(topup.data) ? callOffice : null}
-            <Button label={t('topup.status.backHome')} onPress={backHome} size="lg" />
+            <ActionLine error={shot.error} />
+            <Button
+              label={t('topup.status.backHome')}
+              onPress={backHome}
+              size="lg"
+              variant={addMain ? 'secondary' : 'primary'}
+            />
+            {addMain ? (
+              <Button
+                label={t('topup.status.addScreenshot')}
+                onPress={shot.add}
+                size="lg"
+                icon="photo"
+                loading={shot.busy}
+                loadingLabel={t('topup.status.uploading')}
+                testID="topup.addScreenshot"
+              />
+            ) : null}
           </>
         )
       }
@@ -144,6 +172,8 @@ export function TopupStatusScreen() {
               payment={payment}
               balancePaisa={home.data?.wallet.balancePaisa ?? null}
               checkingHours={info.data?.checkingHours ?? null}
+              changing={shot.busy}
+              onChangeScreenshot={shot.add}
             />
           )}
         </QueryBoundary>
@@ -156,10 +186,15 @@ function StatusBody({
   payment,
   balancePaisa,
   checkingHours,
+  changing,
+  onChangeScreenshot,
 }: {
   payment: PaymentDto;
   balancePaisa: string | null;
   checkingHours: CheckingHours | null;
+  /** b1208: the screenshot is being picked or sent. */
+  changing: boolean;
+  onChangeScreenshot: () => void;
 }) {
   const { t } = useTranslation();
   const { config } = useAppConfig();
@@ -178,17 +213,47 @@ function StatusBody({
     { key: 'added', label: t('topup.status.addedStep'), state: 'todo' },
   ];
 
+  const waiting = needsScreenshot(payment);
+
   return (
     <View style={styles.stack}>
       <View style={styles.header}>
         <MoneyText paisa={shownAmount(payment)} variant="display" numberOfLines={1} />
-        <StatusChip kind="topup" value={stage} />
+        {waiting ? (
+          <StatusChip tone="warning" icon="photo" label={t('topup.status.needsScreenshot')} />
+        ) : (
+          <StatusChip kind="topup" value={stage} />
+        )}
       </View>
 
-      {stage === 'BEING_CHECKED' ? (
+      {waiting ? (
+        <Card tone="warning">
+          <View style={styles.row}>
+            <Icon name="photo" size={24} tone="warning" />
+            <Text style={styles.flex}>{t('topup.status.screenshotWhy')}</Text>
+          </View>
+        </Card>
+      ) : null}
+
+      {stage === 'BEING_CHECKED' && !waiting ? (
         <Card>
           <Timeline items={steps} />
         </Card>
+      ) : null}
+
+      {canChangeScreenshot(payment) ? (
+        <View style={styles.shotRow}>
+          <Icon name="photo" size={24} tone="success" />
+          <Text style={styles.flex}>{t('topup.status.screenshotAdded')}</Text>
+          <Button
+            label={t('topup.status.changeScreenshot')}
+            onPress={onChangeScreenshot}
+            variant="ghost"
+            fullWidth={false}
+            loading={changing}
+            testID="topup.changeScreenshot"
+          />
+        </View>
       ) : null}
 
       {stage === 'ADDED' ? (
@@ -241,4 +306,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   reason: { flex: 1, gap: space.xs },
   flex: { flex: 1 },
+  shotRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

@@ -50,6 +50,8 @@ export const topups = {
     sent: 'Sent',
     status: 'Status',
     review: 'Review',
+    /** b1208 (uploads §2.7): the request waits for the shop's payment screenshot (in place of Review). */
+    noScreenshot: 'No screenshot',
     screenshotAlt: 'Screenshot from {{distributor}}',
     none: '—',
   },
@@ -112,6 +114,11 @@ export const topups = {
       timeMissing: 'Type the time.',
     },
     approve: 'Add {{amount}} to {{distributor}} wallet',
+    /** b1208 (uploads §2.7): approving waits for the shop's screenshot; rejecting doesn't. */
+    waiting: {
+      short: 'Waiting for the screenshot',
+      body: 'Approve once {{distributor}} adds the payment screenshot.',
+    },
     reject: 'Reject…',
     openWallet: 'Open wallet',
     offline: "Couldn't reach the server. Your entries are kept — try again.",

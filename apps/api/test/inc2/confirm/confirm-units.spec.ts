@@ -18,7 +18,10 @@ import {
   ConfirmationServiceImpl,
   confirmationTokenHash,
   deriveConfirmationToken,
+  deriveRecipientToken,
   normalizeConfirmationToken,
+  recipientLinkUrl,
+  recipientTokenHashes,
   pageForError,
   PublicPageExceptionFilter,
   smsUrl,
@@ -30,6 +33,7 @@ import { attachPageContext } from '../../../src/modules/confirmation/public/page
 import type { PageLink } from '../../../src/modules/confirmation/page/pages';
 import {
   chooseMessagingProvider,
+  HttpSmsProvider,
   isGsm7Basic,
   messagingProviderProblem,
   MessagingModule,
@@ -38,6 +42,7 @@ import {
   renderSms,
   smsShopName,
 } from '../../../src/modules/messaging/messaging.interface';
+import { messagingConfig } from '../../../src/config/configuration';
 import { TEST_CONFIRM_LINK_SECRET } from '../../helpers/customer-links';
 
 const SRC = path.resolve(__dirname, '..', '..', '..', 'src');
@@ -131,6 +136,47 @@ describe('CNF-025 The token is stable, 26 characters, never stored raw, and does
     for (let i = 0; i < 100_000; i++) seen.add(deriveConfirmationToken(secret, `${i.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`, 1));
     expect(seen.size).toBe(100_000);
   });
+
+  // b1208 (change 7, contacts §2.4.1): each recipient's two link classes.
+  const r1 = '11111111-2222-4333-8444-555555555555';
+  const r2 = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+
+  it('CNF-025 a recipient token is stable per (link, version, recipient, class), 26 characters, and only its sha256 is stored', () => {
+    const sms = deriveRecipientToken(secret, x, 1, r1, 'SMS');
+    expect(deriveRecipientToken(secret, x, 1, r1, 'SMS')).toBe(sms);
+    expect(sms).toMatch(/^[0-9abcdefghjkmnpqrstvwxyz]{26}$/);
+    expect(normalizeConfirmationToken(sms.toUpperCase())).toBe(sms);
+    const hashes = recipientTokenHashes(secret, x, 1, r1);
+    expect(hashes).toEqual({ sms: confirmationTokenHash(sms), share: confirmationTokenHash(deriveRecipientToken(secret, x, 1, r1, 'SHARE')) });
+    expect(hashes.sms).toMatch(/^[0-9a-f]{64}$/);
+    expect(recipientLinkUrl(secret, { id: r1, confirmationId: x }, 1, 'SHARE')).toBe(`https://smartfleetpk.com/c/${deriveRecipientToken(secret, x, 1, r1, 'SHARE')}`);
+  });
+
+  it('CNF-025 another class, recipient, version, link or secret gives another token, never the primary one', () => {
+    const sms = deriveRecipientToken(secret, x, 1, r1, 'SMS');
+    const others = [
+      deriveRecipientToken(secret, x, 1, r1, 'SHARE'),
+      deriveRecipientToken(secret, x, 1, r2, 'SMS'),
+      deriveRecipientToken(secret, x, 2, r1, 'SMS'),
+      deriveRecipientToken(secret, y, 1, r1, 'SMS'),
+      deriveRecipientToken(`${secret}-other`, x, 1, r1, 'SMS'),
+      deriveConfirmationToken(secret, x, 1),
+    ];
+    for (const other of others) expect(other).not.toBe(sms);
+    expect(new Set(others).size).toBe(others.length);
+  });
+
+  it('CNF-025 100,000 recipient tokens are distinct from each other and from the primary tokens', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 50_000; i++) {
+      const recipient = `${i.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+      seen.add(deriveRecipientToken(secret, x, 1, recipient, 'SMS'));
+      seen.add(deriveRecipientToken(secret, x, 1, recipient, 'SHARE'));
+    }
+    expect(seen.size).toBe(100_000);
+    for (let i = 0; i < 1_000; i++) expect(seen.has(deriveConfirmationToken(secret, `${i.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`, 1))).toBe(false);
+    expect(seen.has(deriveConfirmationToken(secret, x, 1))).toBe(false);
+  });
 });
 
 describe('CNF-030 The API refuses to start with an unsafe link secret, link URL or message provider', () => {
@@ -178,7 +224,7 @@ describe('CNF-030 The API refuses to start with an unsafe link secret, link URL 
   it('CNF-030 the message provider: an unknown name refuses to boot; unset or mock boots the mock', () => {
     const mock = new MockMessagingProvider();
     expect(() => chooseMessagingProvider('whatsapp', { mock })).toThrow(/MESSAGING_PROVIDER "whatsapp" is not a known provider/);
-    expect(messagingProviderProblem({ MESSAGING_PROVIDER: 'whatsapp' })).toBe('MESSAGING_PROVIDER must be one of mock');
+    expect(messagingProviderProblem({ MESSAGING_PROVIDER: 'whatsapp' })).toBe('MESSAGING_PROVIDER must be one of mock, http');
     expect(chooseMessagingProvider(undefined, { mock })).toBe(mock);
     expect(chooseMessagingProvider('mock', { mock })).toBe(mock);
     expect(messagingProviderProblem({})).toBeNull();
@@ -189,7 +235,32 @@ describe('CNF-030 The API refuses to start with an unsafe link secret, link URL 
   it('CNF-030 the boot guards require the link env and check MESSAGING_PROVIDER from Inc 2', () => {
     expect(checkBootEnvironment(ready({ CONFIRM_LINK_SECRET: undefined }))).toEqual(['CONFIRM_LINK_SECRET is not set']);
     expect(checkBootEnvironment(ready({ PUBLIC_LINK_BASE_URL: undefined }))).toEqual(['PUBLIC_LINK_BASE_URL is not set']);
-    expect(checkBootEnvironment(ready({ MESSAGING_PROVIDER: 'whatsapp' }))).toEqual(['MESSAGING_PROVIDER must be one of mock']);
+    expect(checkBootEnvironment(ready({ MESSAGING_PROVIDER: 'whatsapp' }))).toEqual(['MESSAGING_PROVIDER must be one of mock, http']);
+  });
+
+  it('CNF-030 b1208 the http SMS company: each missing or unsafe value refuses to boot, naming its variable; mock and a complete http boot', () => {
+    const http = {
+      MESSAGING_PROVIDER: 'http',
+      MESSAGING_HTTP_URL: 'https://sms.example.pk/send',
+      MESSAGING_SMS_SENDER: 'SmartFleet',
+    };
+    expect(checkBootEnvironment(ready(http))).toEqual([]);
+    expect(checkBootEnvironment(ready({ MESSAGING_PROVIDER: 'mock' }))).toEqual([]);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_HTTP_URL: undefined }))).toEqual(['MESSAGING_HTTP_URL is not set']);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_SMS_SENDER: undefined }))).toEqual(['MESSAGING_SMS_SENDER is not set']);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_HTTP_URL: 'http://sms.example.pk/send' }))).toEqual(['MESSAGING_HTTP_URL must be an https URL']);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_HTTP_HEADERS: 'Authorization: x' }))).toEqual(['MESSAGING_HTTP_HEADERS must be a JSON object of text values']);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_HTTP_BODY: 'form:text={{text}}' }))).toEqual(['MESSAGING_HTTP_BODY must contain {{to}} and {{text}}']);
+    expect(checkBootEnvironment(ready({ MESSAGING_INBOUND_SECRET: 'x'.repeat(31) }))).toEqual(['MESSAGING_INBOUND_SECRET must be at least 32 characters']);
+    expect(checkBootEnvironment(ready({ ...http, MESSAGING_SMS_TWO_WAY: 'true' }))).toEqual(['MESSAGING_INBOUND_SECRET is required when MESSAGING_SMS_TWO_WAY=true']);
+    // The provider choice: http is built from env only when asked for.
+    const mock = new MockMessagingProvider();
+    const built = chooseMessagingProvider('http', { mock, http: () => new HttpSmsProvider(messagingConfig({ ...http, MESSAGING_SMS_TWO_WAY: 'true', MESSAGING_INBOUND_SECRET: 's'.repeat(32) })) });
+    expect(built).toBeInstanceOf(HttpSmsProvider);
+    expect({ name: built.name, delivers: built.delivers, supportsReplies: built.supportsReplies }).toEqual({ name: 'http', delivers: true, supportsReplies: true });
+    expect(new HttpSmsProvider(messagingConfig(http)).supportsReplies).toBe(false);
+    expect({ delivers: mock.delivers, supportsReplies: mock.supportsReplies }).toEqual({ delivers: false, supportsReplies: true });
+    expect(() => chooseMessagingProvider('http', { mock })).toThrow(/MESSAGING_PROVIDER "http" is not a known provider/);
   });
 });
 

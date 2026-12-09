@@ -2,6 +2,10 @@
  * [Inc 2] The scan-related order and assignment cases under the Inc 2 rules: ORD-014, ASG-005, ASG-006,
  * ASG-009, ASG-010 and ASG-012 as they read once loads, hand-overs and hand-backs are Inc 2 scans
  * (API_CONTRACT §7.6, §7.7, §9.2-§9.5, §9.10). The Inc 1 forms pin the Inc 1 build.
+ * b1208 (change 1): a new order joins its driver's open trip from the store until that trip's "Done loading"
+ * (R2), so a case that needs a second trip for one driver ends the first trip's loading first; and a driver
+ * change is refused per order (R5: its own load scan, or a cylinder given to or taken back from its customer
+ * for this order).
  */
 import type { INestApplication } from '@nestjs/common';
 import { CustodyType, CylinderEventType, CylinderState } from '@prisma/client';
@@ -87,7 +91,8 @@ describeDb('inc2 scan: orders and assignment on scans', () => {
   it('ASG-006 (Inc 2) A driver change racing the first load scan: either the change wins or the load wins, never both', async () => {
     const { std, scans } = w;
     for (let round = 1; round <= 20; round += 1) {
-      await w.topUp(480);
+      // Pays for this round's X1: North's one flat Rs 250 per order (ADR-08).
+      await w.topUp(250);
       const x1 = await w.placeOrder(X1);
       const t1 = await w.assign(x1, std.DR1);
       const cylinder = w.ag(round);
@@ -110,6 +115,10 @@ describeDb('inc2 scan: orders and assignment on scans', () => {
         expect(holder).toMatchObject({ custodyType: 'VEHICLE', custodyId: std.DR1.vehicleId });
         expect(order.loadStartedAt).not.toBeNull();
         expect(trip.status).toBe('IN_PROGRESS');
+        // b1208 (change 1): keep the next round's order off this still-loading trip (it would join it): the
+        // order goes (stamped, no refund), and "Done loading" ends the trip's loading.
+        await w.as(std.DA).post(`/orders/${x1.id}/cancel`).send({ reasonCode: 'CUSTOMER_CANCELLED' }).expect(200);
+        await w.doneLoading(std.DR1, t1);
       }
       expect(move.status === 200 && holder.custodyType === 'VEHICLE').toBe(false);
     }
@@ -168,6 +177,8 @@ describeDb('inc2 scan: orders and assignment on scans', () => {
     const o2 = await w.placeOrder([{ size: '11.8', full: 1 }], 'C2');
     const t2 = await w.assign(o2, std.DR1);
     await scans.tripScan(std.DR1, t2.id, { stopId: t2.pickupStopId, action: 'LOAD', code: w.ag(4).qrCode }).expect(201);
+    // b1208 (change 1): T2's "Done loading" first, so O1 gets a trip of its own (before it, O1 would join T2).
+    await w.doneLoading(std.DR1, t2);
     const o1 = await w.placeOrder([{ size: '11.8', full: 1 }]);
     const t1 = await w.assign(o1, std.DR1);
     expect(t1.id).not.toBe(t2.id);
@@ -208,7 +219,7 @@ describeDb('inc2 scan: orders and assignment on scans', () => {
     expect(cancelled.body.refundedPaisa).toBe('25000');
     expect((await w.db.trip.findUniqueOrThrow({ where: { id: moved.body.tripId } })).status).toBe('ABORTED');
 
-    // A hand-over keeps the order on its trip.
+    // A hand-over for this order keeps it on its trip.
     const third = await w.placeOrder([{ size: '11.8', full: 1 }]);
     const t3 = await w.assign(third, std.DR1);
     await w.load(std.DR1, t3, [1]);
@@ -218,7 +229,7 @@ describeDb('inc2 scan: orders and assignment on scans', () => {
     expect(handed.body.allowedActions).toContain('MANUAL_DELIVERY');
     expect((await w.as(std.SA1).post(`/orders/${third.id}/assign-driver`).send({ driverId: std.DR2.id })).body.code).toBe('ASSIGN_ORDER_LOADED');
 
-    // So does a take-back before anything is loaded.
+    // So does a take-back for this order before anything is loaded.
     await w.withCustomer(16, 'C2');
     const fourth = await w.placeOrder([{ size: '11.8', full: 1, back: 1 }], 'C2');
     const t4 = await w.assign(fourth, std.DR2);

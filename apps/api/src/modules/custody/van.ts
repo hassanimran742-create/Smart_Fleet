@@ -4,16 +4,17 @@ import { AppError } from '../../common/errors/app-error';
 import { formatNo } from '@smartfleet/shared-utils';
 import { orderShortCode } from '../orders/orders.mapper';
 import type { Db } from '../orders/support/tx';
-import { openRefillLineCylinderIds } from './custody-moves';
-import { cylinderShortCode } from './cylinder-codes';
+import { LOADED_ON_RUN_EVENTS, openRefillLineCylinderIds } from './custody-moves';
+import { cylinderLabelOfRow } from './cylinder-codes';
 import { sizeLabels } from './holders';
 
 /** A cylinder on a van, and why it is there (API_CONTRACT §9.3 `TRIP_VAN_NOT_EMPTY`, §9.4 incoming). */
 export interface VanCylinder {
   id: string;
-  qrCode: string;
+  /** The old label's QR value; null for a cylinder registered by maker + serial (b1208, change 8). */
+  qrCode: string | null;
   shortNo: number | null;
-  /** "AG-C0042"; the QR value for a cylinder without a short number. */
+  /** b1208 (change 8): the cylinder's label ("FAS 240225", "AG-C0042"; the QR value for an old one without a number). */
   shortCode: string;
   distributorId: string;
   cylinderTypeId: string;
@@ -26,6 +27,12 @@ export interface VanCylinder {
    * open refill line (picked up for a refill and not yet received).
    */
   came: VanCylinderCame;
+  /**
+   * b1208 (R8, trips §2.5.6): a full loaded on its run that one of the run's open visits (an ASSIGNED or IN_TRANSIT
+   * order of an open run) still needs: out for delivery, so it isn't unloaded. False for everything else, a
+   * DELIVERED order's undelivered full included (NOT_DELIVERED, coming back).
+   */
+  outForDelivery: boolean;
   /** For a taken-back cylinder: the customer and the order it came back from. */
   from: { clientName: string; orderShortCode: string } | null;
   /** [Inc 3] For a refill cylinder: the refill's number (AG-R007). */
@@ -38,8 +45,11 @@ export interface VanCylinder {
 
 interface VanRow {
   id: string;
-  qr_code: string;
+  qr_code: string | null;
   short_no: number | null;
+  /** b1208: the label's columns (cylinders §5.4). */
+  serial: string;
+  maker_short: string | null;
   distributor_id: string;
   distributor_code: string;
   cylinder_type_id: string;
@@ -73,7 +83,8 @@ function lostThere(row: Pick<VanRow, 'state' | 'event_type' | 'event_from_type' 
 }
 
 /**
- * Every cylinder on a van, with its `came` (API_CONTRACT §9.3). `perspectiveTripId` is the run being
+ * Every cylinder on a van, with its `came` and (b1208) its `outForDelivery` (API_CONTRACT §9.3, §9.13 R8) and its
+ * label. `perspectiveTripId` is the run being
  * finished: a cylinder loaded on another run is a SPARE from its point of view, except one another open
  * run of this van is taking to its customers (out for delivery, as `GET /store/incoming` leaves it out,
  * §9.13), which isn't this run's at all; a cylinder on an open refill line isn't the run's either (Inc 3,
@@ -88,11 +99,13 @@ export async function vanCylinders(
   opts: { perspectiveTripId?: string; distributorId?: string } = {},
 ): Promise<VanCylinder[]> {
   const rows = await db.$queryRaw<VanRow[]>`
-    SELECT c.id, c.qr_code, c.short_no, c.distributor_id, d.code AS distributor_code, c.cylinder_type_id, c.state,
+    SELECT c.id, c.qr_code, c.short_no, c.serial, m.short_name AS maker_short, c.distributor_id, d.code AS distributor_code,
+           c.cylinder_type_id, c.state,
            e.event_type, e.trip_id, e.order_id, e.created_at AS event_at,
            e.from_custody_type AS event_from_type, e.from_custody_id AS event_from_id, e.to_state AS event_to_state
     FROM cylinders c
     JOIN distributors d ON d.id = c.distributor_id
+    LEFT JOIN cylinder_makers m ON m.id = c.maker_id
     LEFT JOIN cylinder_events e ON e.id = c.last_event_id
     WHERE c.custody_type = 'VEHICLE' AND c.custody_id = ${vehicleId}::uuid
     ORDER BY e.created_at ASC NULLS FIRST, c.id`;
@@ -118,16 +131,22 @@ export async function vanCylinders(
   if (mine.length === 0) return [];
   const sizes = await sizeLabels(db, mine.map((row) => row.cylinder_type_id));
 
-  // What each run still owes its customers, per size: the not-delivered need (open or failed orders).
+  // What each run still owes its customers, per size (R8): its open visits' need, then its closed orders' shortfall.
   const loadTrips = [
     ...new Set(
       mine
-        .filter((row) => row.event_type === CylinderEventType.SCAN_OUT && row.trip_id)
-        .map((row) => row.trip_id as string)
+        .map((row) => runLoadOf(row))
+        .filter((tripId): tripId is string => tripId !== null)
         .filter((tripId) => !opts.perspectiveTripId || tripId === opts.perspectiveTripId),
     ),
   ];
   const owed = await undeliveredNeed(db, loadTrips);
+  const loads = labelLoads(
+    mine.map((row) => ({ loadTripId: refills.has(row.id) ? null : runLoadOf(row), cylinderTypeId: row.cylinder_type_id })),
+    owed.open,
+    owed.closed,
+    opts.perspectiveTripId,
+  );
 
   // Where the taken-back ones came from.
   const backOrders = [...new Set(mine.filter((row) => row.event_type === CylinderEventType.PICKED_UP_EMPTY && row.order_id).map((row) => row.order_id as string))];
@@ -139,11 +158,13 @@ export async function vanCylinders(
     : [];
   const orderById = new Map(orders.map((order) => [order.id, order]));
 
-  return mine.map((row) => {
+  return mine.map((row, index) => {
     let came: VanCylinderCame = 'SPARE';
+    let outForDelivery = false;
     let from: VanCylinder['from'] = null;
     let refill: VanCylinder['refill'] = null;
     const onRefill = refills.get(row.id);
+    const load = loads[index];
     if (onRefill) {
       came = 'REFILL';
       if (onRefill.refillNo !== null) refill = { shortCode: formatNo(row.distributor_code, 'REFILL', onRefill.refillNo) };
@@ -151,24 +172,22 @@ export async function vanCylinders(
       came = 'TAKEN_BACK';
       const order = row.order_id ? orderById.get(row.order_id) : undefined;
       if (order) from = { clientName: order.client.name, orderShortCode: orderShortCode(order.distributor.code, order.orderNo) };
-    } else if (row.event_type === CylinderEventType.SCAN_OUT && row.trip_id) {
-      const key = `${row.trip_id}:${row.cylinder_type_id}`;
-      const left = owed.get(key) ?? 0;
-      if (left > 0 && (!opts.perspectiveTripId || row.trip_id === opts.perspectiveTripId)) {
-        came = 'NOT_DELIVERED';
-        owed.set(key, left - 1);
-      }
+    } else if (load) {
+      came = load.came;
+      outForDelivery = load.outForDelivery;
     }
     return {
       id: row.id,
       qrCode: row.qr_code,
       shortNo: row.short_no,
-      shortCode: cylinderShortCode(row.distributor_code, row.short_no) ?? row.qr_code,
+      // b1208 (change 8): the label, "FAS 240225" or "AG-C0042".
+      shortCode: cylinderLabelOfRow(row),
       distributorId: row.distributor_id,
       cylinderTypeId: row.cylinder_type_id,
       sizeLabel: sizes.get(row.cylinder_type_id)?.label ?? '',
       state: row.state as CylinderStateValue,
       came,
+      outForDelivery,
       from,
       refill,
       tripId: row.trip_id,
@@ -177,26 +196,96 @@ export async function vanCylinders(
   });
 }
 
-/** A trip LOAD (SCAN_OUT with a trip) of a run other than `tripId`; a refill pickup has no trip. */
+/**
+ * The run a cylinder is loaded on: the trip of its last move when that move left it loaded on its run (that run's
+ * LOAD, or b1208 its undo of a hand-over, U-15); else null. A refill pickup is a SCAN_OUT with no trip.
+ */
+function runLoadOf(row: Pick<VanRow, 'event_type' | 'trip_id'>): string | null {
+  if (!row.trip_id || !row.event_type) return null;
+  return (LOADED_ON_RUN_EVENTS as readonly string[]).includes(row.event_type) ? row.trip_id : null;
+}
+
+/** A trip load (a LOAD, or b1208 an undo, with a trip) of a run other than `tripId`; a refill pickup has no trip. */
 function isLoadOfAnotherRun(row: Pick<VanRow, 'event_type' | 'trip_id'>, tripId: string): boolean {
-  return row.event_type === CylinderEventType.SCAN_OUT && !!row.trip_id && row.trip_id !== tripId;
+  const run = runLoadOf(row);
+  return run !== null && run !== tripId;
+}
+
+/** One cylinder on a van as {@link labelLoads} reads it. */
+export interface LoadLabelRow {
+  /** The run it is loaded on ({@link runLoadOf}); null for anything else (a take-back, a refill, a leftover with no run). */
+  loadTripId: string | null;
+  cylinderTypeId: string;
+}
+
+/** How {@link labelLoads} labels one of a run's loads. */
+export interface LoadLabel {
+  came: 'NOT_DELIVERED' | 'SPARE';
+  outForDelivery: boolean;
 }
 
 /**
- * Per run and size, how many loaded cylinders its orders still owe: Σ fullCount − given over the
- * orders that aren't DELIVERED or CANCELLED (an order that failed or is still open).
+ * b1208 (R8, trips §2.5.6): labels the runs' own loads, in the rows' order (oldest move onto the van first), against
+ * what each run's orders still owe per size (keys `${tripId}:${cylinderTypeId}`): first its open visits' need
+ * (`open`) → NOT_DELIVERED and out for delivery; then its closed orders' shortfall (`closed`: a DELIVERED order's
+ * undelivered fulls, a FAILED order's) → NOT_DELIVERED, coming back; anything beyond → SPARE. From a run's point of
+ * view (`perspectiveTripId`) another run's load is a SPARE. A row that isn't a run's load gets null: the caller labels
+ * it. Pure: the maps are read, never changed.
  */
-async function undeliveredNeed(db: Db, tripIds: readonly string[]): Promise<Map<string, number>> {
-  if (tripIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<Array<{ trip_id: string; type_id: string; owed: number }>>`
+export function labelLoads(
+  rows: readonly LoadLabelRow[],
+  open: ReadonlyMap<string, number>,
+  closed: ReadonlyMap<string, number>,
+  perspectiveTripId?: string,
+): Array<LoadLabel | null> {
+  const openLeft = new Map(open);
+  const closedLeft = new Map(closed);
+  return rows.map((row) => {
+    if (!row.loadTripId) return null;
+    if (perspectiveTripId && row.loadTripId !== perspectiveTripId) return { came: 'SPARE', outForDelivery: false };
+    const key = `${row.loadTripId}:${row.cylinderTypeId}`;
+    const openOwed = openLeft.get(key) ?? 0;
+    if (openOwed > 0) {
+      openLeft.set(key, openOwed - 1);
+      return { came: 'NOT_DELIVERED', outForDelivery: true };
+    }
+    const closedOwed = closedLeft.get(key) ?? 0;
+    if (closedOwed > 0) {
+      closedLeft.set(key, closedOwed - 1);
+      return { came: 'NOT_DELIVERED', outForDelivery: false };
+    }
+    return { came: 'SPARE', outForDelivery: false };
+  });
+}
+
+/**
+ * b1208 (R8, trips §2.5.6): per run and size, how many of its loaded fulls its orders still owe (fullCount − given),
+ * split in two (keys `${tripId}:${cylinderTypeId}`):
+ * - `open`: an open run's (PLANNED or IN_PROGRESS) orders still to be delivered (ASSIGNED or IN_TRANSIT): out for
+ *   delivery;
+ * - `closed`: a DELIVERED order's shortfall (a short delivery, change 2) and a FAILED order's fulls, and an open
+ *   order of a run that is no longer open: not delivered, coming back.
+ */
+async function undeliveredNeed(db: Db, tripIds: readonly string[]): Promise<{ open: Map<string, number>; closed: Map<string, number> }> {
+  if (tripIds.length === 0) return { open: new Map(), closed: new Map() };
+  const rows = await db.$queryRaw<Array<{ trip_id: string; type_id: string; open_owed: number; closed_owed: number }>>`
     SELECT o.trip_id, ol.cylinder_type_id AS type_id,
-           SUM(GREATEST(ol.full_count - COALESCE((
-             SELECT count(*) FROM stop_cylinders sc
-             WHERE sc.order_id = o.id AND sc.cylinder_type_id = ol.cylinder_type_id AND sc.direction = 'GIVEN'), 0), 0))::int AS owed
-    FROM orders o JOIN order_lines ol ON ol.order_id = o.id
-    WHERE o.trip_id = ANY(${[...tripIds]}::uuid[]) AND o.status IN ('ASSIGNED', 'IN_TRANSIT', 'FAILED')
+           SUM(CASE WHEN o.status IN ('ASSIGNED', 'IN_TRANSIT') AND t.status IN ('PLANNED', 'IN_PROGRESS')
+                    THEN GREATEST(ol.full_count - COALESCE(g.n, 0), 0) ELSE 0 END)::int AS open_owed,
+           SUM(CASE WHEN o.status IN ('ASSIGNED', 'IN_TRANSIT') AND t.status IN ('PLANNED', 'IN_PROGRESS') THEN 0
+                    ELSE GREATEST(ol.full_count - COALESCE(g.n, 0), 0) END)::int AS closed_owed
+    FROM orders o
+    JOIN order_lines ol ON ol.order_id = o.id
+    JOIN trips t ON t.id = o.trip_id
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS n FROM stop_cylinders sc
+      WHERE sc.order_id = o.id AND sc.cylinder_type_id = ol.cylinder_type_id AND sc.direction = 'GIVEN') g ON TRUE
+    WHERE o.trip_id = ANY(${[...tripIds]}::uuid[]) AND o.status IN ('ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED')
     GROUP BY o.trip_id, ol.cylinder_type_id`;
-  return new Map(rows.map((row) => [`${row.trip_id}:${row.type_id}`, Number(row.owed)]));
+  return {
+    open: new Map(rows.map((row) => [`${row.trip_id}:${row.type_id}`, Number(row.open_owed)])),
+    closed: new Map(rows.map((row) => [`${row.trip_id}:${row.type_id}`, Number(row.closed_owed)])),
+  };
 }
 
 /**

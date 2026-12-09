@@ -23,7 +23,7 @@ import { createConfirmation } from '../../helpers/customer-links';
 import { createDayClose, createStoredFile, addDayCloseLines } from '../../helpers/day-end';
 import { getTestPrisma, resetDb, walletMismatches, SCHEMA_PATH } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
-import { createClient, createDistributor, createDriver, createZone, type TestDistributor } from '../../helpers/factories';
+import { createClient, createDistributor, createDriver, createZone, seedProofFile, type TestDistributor } from '../../helpers/factories';
 import { http } from '../../helpers/http';
 import { createScratchDb, disconnectAdmin, prismaOk, tableDigest, type ScratchDb } from '../../helpers/migrations';
 import { createRefill, pickUpForRefill } from '../../helpers/refills';
@@ -69,19 +69,21 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
       db().cylinder.findFirstOrThrow({ where: { distributorId: people.DA.distributorId, shortNo }, select: { id: true, qrCode: true } });
     const testIds: string[] = [];
 
-    // A top-up, approved against the bank: AG-T001.
+    // A top-up, approved against the bank: AG-T001. b1208 (change 9): sent with its screenshot, which the office
+    // needs to approve it (harmless before that rule: an attached screenshot was always allowed).
+    const proof = await seedProofFile(db(), { userId: people.DA.userId, distributorId: people.DA.distributorId });
     const topup = await api()
       .post(`${API}/payments/topup-requests`)
       .set(authHeader(people.DA))
       .set('Idempotency-Key', randomUUID())
-      .send({ amountPaisa: 200000, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP', transactionId: 'TX-1001' })
+      .send({ amountPaisa: 200000, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP', transactionId: 'TX-1001', proofFileId: proof.id })
       .expect(201);
     await api()
       .post(`${API}/payments/${topup.body.id}/approve`)
       .set(authHeader(people.SA1))
       .send({ bankReference: 'BANKREF1001', bankAmountPaisa: 200000, bankTime: new Date(Date.now() - 60_000).toISOString() })
       .expect(200);
-    testIds.push(topup.body.id);
+    testIds.push(topup.body.id, proof.id);
 
     // X1 for Sana, on Kashif's run, three cylinders loaded at Ahmed Gas Store.
     const x1 = await api().post(`${API}/orders`).set(authHeader(people.DA)).set('Idempotency-Key', randomUUID()).send(x1Body(people)).expect(201);
@@ -90,7 +92,7 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
     const scans = scanCalls(app);
     for (const shortNo of [1, 2, 31]) {
       const { qrCode } = await cylinder(shortNo);
-      await scans.tripScan(people.DR1, assigned.body.tripId, { stopId: pickup.id, action: 'LOAD', code: qrCode }).expect(201);
+      await scans.tripScan(people.DR1, assigned.body.tripId, { stopId: pickup.id, action: 'LOAD', code: qrCode as string }).expect(201); // b1208 F: qr_code is nullable
     }
     testIds.push(x1.body.id, assigned.body.tripId, pickup.id);
 
@@ -199,10 +201,10 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
     );
   }
 
-  /** The shared set-up the reset keeps: zones, cities, cylinder types, stations and settings. */
+  /** The shared set-up the reset keeps: zones, cities, cylinder types, b1208 the cylinder makers, stations and settings. */
   async function sharedDigest(): Promise<Record<string, { rows: number; md5: string }>> {
     const out: Record<string, { rows: number; md5: string }> = {};
-    for (const table of ['zones', 'cities', 'cylinder_types', 'filling_stations', 'app_settings']) out[table] = await tableDigest(db(), table);
+    for (const table of ['zones', 'cities', 'cylinder_types', 'cylinder_makers', 'filling_stations', 'app_settings']) out[table] = await tableDigest(db(), table);
     return out;
   }
 
@@ -286,8 +288,9 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
     const wallet = await api().get(`${API}/admin/distributors/${live.shop.id}/wallet`).set({ Authorization: `Bearer ${owner.body.accessToken}` }).expect(200);
     expect(wallet.body).toMatchObject({ balancePaisa: '280000', integrity: { ok: true, ledgerSumPaisa: '280000', differencePaisa: '0' } });
 
-    // Step 3: the shared set-up is unchanged.
+    // Step 3: the shared set-up is unchanged: b1208 the makers ALP and BET too (cylinder_makers is never deleted).
     expect(await sharedDigest()).toEqual(sharedBefore);
+    expect(sharedBefore.cylinder_makers.rows).toBe(2);
 
     // Step 4: one pilot.reset row with the rows deleted per table.
     const audit = await api().get(`${API}/audit-logs`).query({ action: 'pilot.reset' }).set(authHeader(people.SA1)).expect(200);
@@ -351,7 +354,8 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
     expect(dry.code).toBe(0);
     expect(dry.lines[0]).toBe('Pilot reset plan: rows to delete per table (test shops, test logins, test vans and what hangs off them).');
     expect(dry.text).toMatch(/\n {2}distributors\s+2\n/);
-    expect(dry.text).toMatch(/\n {2}cylinders\s+35\n/);
+    // b1208: the sample's 35 old labels and its 3 cylinders listed by maker + serial.
+    expect(dry.text).toMatch(/\n {2}cylinders\s+38\n/);
     expect(dry.text).toMatch(/\n {2}total\s+\d+\n/);
     expect(dry.text).toContain('Dry run: nothing deleted.');
     expect(await tableCounts()).toEqual(before);
@@ -426,6 +430,9 @@ describeDb('pilot reset CLI (SET-009 to SET-011)', () => {
       .filter((fk) => order.indexOf(fk.child) > order.indexOf(fk.parent))
       .map((fk) => `${fk.child} after ${fk.parent}`);
     expect(misordered).toEqual([]);
+    // b1208 (change 8): the makers are shared set-up, like the sizes: kept, and a cylinder's maker needs no edge.
+    expect(never.has('cylinder_makers')).toBe(true);
+    expect(fks.filter((fk) => fk.parent === 'cylinder_makers').map((fk) => `${fk.child}.${fk.column}`)).toEqual(['cylinders.maker_id']);
     // Every application table is either deleted from or kept on purpose.
     const tables = await db().$queryRaw<Array<{ name: string }>>`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'spatial_ref_sys')`;

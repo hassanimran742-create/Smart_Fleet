@@ -33,13 +33,37 @@ export async function tripHasScans(tx: Tx, tripId: string): Promise<boolean> {
 
 /**
  * True when a cylinder moved on the trip other than a hand-back at the store (SCAN_IN): a load, or a
- * cylinder given to or taken from a customer. After that an order can't change driver (§7.6 assign
- * rule 4, ADR-12) and the trip isn't aborted when its last open order goes (cancel step 6). A SCAN_IN of
- * empties left on the van from an earlier run loads nothing, so it blocks neither. A DELIVERED scan
- * needs no load on this trip in Inc 1 (a full left on the van), so it counts, as a SCAN_OUT does.
+ * cylinder given to or taken from a customer. After that the trip isn't aborted when its last open order
+ * goes (cancel step 6, `abortIfIdle`). A SCAN_IN of empties left on the van from an earlier run loads
+ * nothing, so it doesn't count. A DELIVERED scan needs no load on this trip in Inc 1 (a full left on the
+ * van), so it counts, as a SCAN_OUT does; b1208: so does an undone hand-over (HANDOVER_UNDONE, U-13).
+ * b1208 (R5): a driver change is now refused per order (`orderHasHandOrTakeBack`), not per trip.
  */
 export async function tripHasLoadOrHandover(tx: Tx, tripId: string): Promise<boolean> {
   const rows = await tx.$queryRaw<Array<{ found: boolean }>>`
     SELECT EXISTS (SELECT 1 FROM cylinder_events WHERE trip_id = ${tripId}::uuid AND event_type <> 'SCAN_IN') AS found`;
+  return rows[0]?.found === true;
+}
+
+/**
+ * b1208 (change 1, trips §2.5.1 step 2): serialises the assignments to one driver. Taken right after the order's
+ * lock and before any trip is read, so two assignments to one driver at the same moment can't both see "no trip
+ * to join" and both make one: the second joins the first's trip. Transaction-scoped (released at commit or
+ * rollback), the same pattern as van-alerts.ts. Only assign-driver takes it: order → this lock → driver → trips.
+ */
+export async function lockDriverAssignments(tx: Tx, driverId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`trip-assign:${driverId}`}))`;
+}
+
+/**
+ * b1208 (R5, trips §2.5.2): a cylinder was given to or taken back from the order's customer for this order (any
+ * trip, scan or office). With `load_started_at` it is the per-order "delivery started" test of assign-driver rule 4
+ * and of REASSIGN (`orderMoved`). It is gross: a hand-over that was undone still counts (U-13). A SCAN_IN never
+ * carries an order, so the store's hand-back of empties never blocks a driver change.
+ */
+export async function orderHasHandOrTakeBack(tx: Tx, orderId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ found: boolean }>>`
+    SELECT EXISTS (SELECT 1 FROM cylinder_events
+                   WHERE order_id = ${orderId}::uuid AND event_type IN ('DELIVERED', 'PICKED_UP_EMPTY')) AS found`;
   return rows[0]?.found === true;
 }

@@ -1,6 +1,10 @@
 /**
  * Who may call what (API_CONTRACT §3.1, §3.2, §7.2): SEC-011, SEC-012, SEC-013 and SEC-014, across the
  * security, orders, money and expenses routes.
+ *
+ * b1208 (BUILD_SPEC §7.3 S4): the batch's new routes (§4.1) with their role outcomes. The customers' contacts
+ * routes and the top-up screenshot route (S4's) always run; the rows of routes the other server lanes build
+ * (S1, S2, S3) run unless B1208_ALL_ROUTES=0: on by default since the server gate G1 merged S1–S4.
  */
 import type { INestApplication } from '@nestjs/common';
 import { systemActor } from '../../src/common/auth/actor';
@@ -9,6 +13,7 @@ import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import { seedProofFile } from '../helpers/factories';
 import { http, type TestRequest } from '../helpers/http';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT, x1OrderBody, x2OrderBody, type StandardData } from '../helpers/standard-data';
 import { APP_BOOT_TIMEOUT_MS, TEST_TIMEOUT_MS } from './security-helpers';
@@ -19,6 +24,12 @@ jest.setTimeout(TEST_TIMEOUT_MS);
 type Call = [method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string, body?: Record<string, unknown>];
 
 const KEY = (n: number) => `55555555-eeee-4eee-8eee-${String(n).padStart(12, '0')}`;
+
+/** b1208: rows of routes another server lane builds (S1, S2, S3); on by default since G1 merged S1–S4 (B1208_ALL_ROUTES=0 skips them). */
+const itAllRoutes = process.env.B1208_ALL_ROUTES === '0' ? it.skip : it;
+
+/** b1208: ids for refusals that happen before any record is read. */
+const ANY = (n: number) => `5e5e5e5e-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 describeDb('roles and ownership', () => {
   let app: INestApplication;
@@ -95,6 +106,9 @@ describeDb('roles and ownership', () => {
       ['post', '/custody/scan', { qrCode: 'AG-C0001', eventType: 'SCAN_OUT', tripId: trip.id }],
       ['patch', `/drivers/${std.DR1.id}/location`, { lat: 31.5, lng: 74.3 }],
       ['get', '/trips/mine'],
+      // b1208: the shop's own routes, no office bypass: removing a saved person, adding a top-up's screenshot.
+      ['delete', `/clients/${std.C1.id}/contacts/${ANY(1)}`],
+      ['post', `/payments/${ANY(2)}/proof`, { proofFileId: ANY(3) }],
     ]);
     // Step 3.
     const status = await send(office, ['patch', `/orders/${x1.body.id}/status`, { status: 'DELIVERED' }]).expect(400);
@@ -193,6 +207,11 @@ describeDb('roles and ownership', () => {
       ['get', '/wallet'],
       ['post', '/clients', { name: 'Driver Customer', phone: '0333 4445557' }],
       ['get', '/clients'],
+      // b1208: a customer's other people and second number are the shop's (the office reads); screenshots the shop's.
+      ['get', `/clients/${std.C1.id}/contacts`],
+      ['delete', `/clients/${std.C1.id}/contacts/${ANY(4)}`],
+      ['patch', `/clients/${std.C1.id}`, { secondPhone: '0321 5550101' }],
+      ['post', `/payments/${topup.body.id}/proof`, { proofFileId: ANY(5) }],
       ['post', '/payments/topup-requests', { amountPaisa: 100000, payerName: 'Driver', payerChannel: 'BANK_APP' }],
       ['get', `/zones/locate?lat=31.52&lng=74.22`],
       ['get', '/admin/wallets'],
@@ -218,7 +237,13 @@ describeDb('roles and ownership', () => {
       allowNotEditable: true,
     });
     const bilal = authHeader(std.DB.actor);
-    const request = await send(bilal, ['post', '/payments/topup-requests', { amountPaisa: 50000, payerName: 'Bilal Gas', payerChannel: 'BANK_APP' }])
+    // b1208 (change 9): sent with its screenshot, so the office can approve it.
+    const screenshot = await seedProofFile(db(), { userId: std.DB.userId, distributorId: std.DB.id });
+    const request = await send(bilal, [
+      'post',
+      '/payments/topup-requests',
+      { amountPaisa: 50000, payerName: 'Bilal Gas', payerChannel: 'BANK_APP', proofFileId: screenshot.id },
+    ])
       .set('Idempotency-Key', KEY(21))
       .expect(201);
     await send(office, [
@@ -287,5 +312,59 @@ describeDb('roles and ownership', () => {
     }
     // Step 3.
     expect((await send(shop, ['get', `/admin/distributors/${std.DB.id}/wallet`]).expect(403)).body.code).toBe('PERMISSION_DENIED');
+  });
+
+  it("SEC-013 (b1208) a customer's other people: the owning shop and the office read them, only the shop removes, DA never sees DB's", async () => {
+    const office = authHeader(std.SA1.actor);
+    const shop = authHeader(std.DA.actor);
+    // The owning shop and the office read the list (empty here).
+    expect((await send(shop, ['get', `/clients/${std.C1.id}/contacts`]).expect(200)).body).toEqual([]);
+    expect((await send(office, ['get', `/clients/${std.C1.id}/contacts`]).expect(200)).body).toEqual([]);
+    // Another shop's customer reads like an unknown one.
+    for (const url of [`/clients/${std.C3.id}/contacts`, `/clients/${ANY(6)}/contacts`]) {
+      expect((await send(shop, ['get', url]).expect(404)).body.code).toBe('CLIENT_NOT_FOUND');
+    }
+    expect((await send(shop, ['delete', `/clients/${std.C3.id}/contacts/${ANY(7)}`]).expect(404)).body.code).toBe('CLIENT_NOT_FOUND');
+    // An unknown person of the shop's own customer.
+    expect((await send(shop, ['delete', `/clients/${std.C1.id}/contacts/${ANY(8)}`]).expect(404)).body.code).toBe('NOT_FOUND');
+    expect(await db().auditLog.count({ where: { action: 'client.contact_remove' } })).toBe(0);
+  });
+
+  /**
+   * b1208 (§4.1 rows 1–5, 8–13): the routes S1, S2 and S3 build, by role. The customer-link routes need
+   * `confirmation.enabled` (their switch answers first while it is off).
+   */
+  itAllRoutes("SEC-012 (b1208) the other lanes' new routes refuse the roles they never allow, before any record is read", async () => {
+    await app.get(SettingsService).set('confirmation.enabled', true, systemActor('cli:settings'), 'Role test confirmations on', { allowNotEditable: true });
+    const office = authHeader(std.SA1.actor);
+    const shop = authHeader(std.DA.actor);
+    const driver = authHeader(std.DR1.actor);
+    const order = ANY(11);
+    const officeOnly: Call[] = [
+      ['post', '/admin/messaging/sms-replies/simulate', { from: '0300 1234567', text: '1' }],
+      ['post', '/cylinder-makers', { name: 'Gamma Cylinders', shortName: 'GAM' }],
+      ['patch', `/cylinder-makers/${ANY(12)}`, { name: 'Gamma Cylinders' }],
+      ['get', `/admin/cylinders?distributorId=${std.DA.id}`],
+    ];
+    // The shop: the office's routes and the driver's customer-link routes (it only watches, U-24).
+    await expectDenied(shop, [
+      ...officeOnly,
+      ['post', `/orders/${order}/confirmation/send`, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }],
+      ['post', `/orders/${order}/confirmation/no-answer`, {}],
+      ['post', `/orders/${order}/confirmation/recipients`, { kind: 'MAIN' }],
+    ]);
+    // The driver: the office's routes and the shop's cylinder routes.
+    await expectDenied(driver, [
+      ...officeOnly,
+      ['post', '/cylinders/register', { makerId: std.makers.ALP.id, cylinderTypeId: std.sizes.kg11_8, testDate: '2025-12', state: 'FULL', cylinders: [{ serial: '240299', tareKg: 13.5 }] }],
+      ['patch', `/cylinders/${ANY(13)}/stamps`, { makerId: std.makers.ALP.id, serial: '240299', testDate: '2025-12', tareKg: 13.5 }],
+    ]);
+    // The office: "Finish without answer" is the trip's driver's alone (no office bypass).
+    await expectDenied(office, [['post', `/orders/${order}/confirmation/no-answer`, {}]]);
+    // Every signed-in role reads the makers.
+    for (const who of [office, shop, driver]) await send(who, ['get', '/cylinder-makers']).expect(200);
+    expect(await db().cylinderMaker.count({ where: { shortName: 'GAM' } })).toBe(0);
+    expect(await db().inboundMessage.count()).toBe(0);
+    expect(await db().deliveryConfirmation.count()).toBe(0);
   });
 });

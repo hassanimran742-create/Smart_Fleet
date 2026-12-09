@@ -31,7 +31,7 @@ import { FilesService } from '../files/files.service';
 import { SettingsService } from '../settings/settings.service';
 import { currentBusinessDay } from '../wallet/business-day';
 import { isUuid, WalletService } from '../wallet/wallet.service';
-import { PAYMENT_INCLUDE, topupShortCode, toPaymentDto, type PaymentRow, type PaymentView } from './payment.dto';
+import { hasProof, PAYMENT_INCLUDE, topupShortCode, toPaymentDto, type PaymentRow, type PaymentView } from './payment.dto';
 import { BankManualProvider } from './providers/bank-manual.provider';
 import {
   assertTopupAmount,
@@ -91,6 +91,8 @@ export async function approvedTopupsInRange(
  * Manual bank top-ups (API_CONTRACT §5.7, §7.9, §8.2): the distributor tells us it paid, the office
  * approves against the company bank app by typing the bank reference (usable once ever), and only then
  * is the wallet credited, once, through WalletService. Nothing here writes a balance or a ledger row.
+ * b1208 (change 9, uploads.md §2): a request can be sent without its screenshot, but the office can't approve
+ * it until the shop adds one (`addProof`), unless the tech team's CLI switch `topup.proofRequired` is off.
  */
 @Injectable()
 export class TopupService {
@@ -192,18 +194,53 @@ export class TopupService {
   }
 
   /**
-   * Legacy `POST /payments/:id/bank-proof`: the caller's own request (404), still being checked
-   * (TOPUP_NOT_PENDING), and `proofUrl` must name an upload the caller made (FILE_NOT_FOUND).
+   * b1208 (uploads.md §2.4) `POST /payments/:id/proof { proofFileId }`, and the legacy `POST /payments/:id/bank-proof
+   * { proofUrl }` of the installed 0.1.0 app (`{ url }`): the screenshot of the caller's own request being checked,
+   * added later or changed. One transaction, in this order:
+   * 1. lock the request; unknown or another distributor's → 404 NOT_FOUND;
+   * 2. the file is the caller's own TOPUP_PROOF upload, else 404 FILE_NOT_FOUND;
+   * 3. that file is already the request's screenshot → the request unchanged, X-Already-Applied, no audit row,
+   *    whatever the status;
+   * 4. still being checked, else 409 TOPUP_NOT_PENDING `{ status, reviewedBy: null, reviewedAt }` (a shop never
+   *    learns which office user decided);
+   * 5. the guarded update (count 1, else CONFLICT_STALE_STATE) and the `topup.proof_add` audit row.
+   * The distributor's status doesn't matter (the money is already in the bank). No money moves; nothing else changes.
    */
-  async attachLegacyProof(actor: UserActor, paymentId: string, proofUrl: string): Promise<PaymentDto> {
-    const updated = await this.prisma.$transaction(async (tx) => {
+  async addProof(actor: UserActor, paymentId: string, ref: { fileId: string } | { url: string }): Promise<Repeatable<PaymentDto>> {
+    const distributorId = actor.distributorId;
+    if (!distributorId) throw new AppError('PERMISSION_DENIED');
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const payment = await this.lockPayment(tx, paymentId);
-      if (!payment || payment.distributorId !== actor.distributorId) throw new AppError('NOT_FOUND');
-      if (payment.status !== 'PENDING') throw await this.notPending(tx, payment);
-      const file = await this.files.assertUsableUrl(proofUrl, { purpose: 'TOPUP_PROOF', uploadedByUserId: actor.userId }, tx);
-      return tx.payment.update({ where: { id: payment.id }, data: { proofFileId: file.id }, include: PAYMENT_INCLUDE });
+      if (!payment || payment.distributorId !== distributorId) throw new AppError('NOT_FOUND');
+      const use = { purpose: 'TOPUP_PROOF' as const, uploadedByUserId: actor.userId };
+      const file =
+        'fileId' in ref ? await this.files.assertUsable(ref.fileId.toLowerCase(), use, tx) : await this.files.assertUsableUrl(ref.url, use, tx);
+      if (payment.proofFileId === file.id) return { paymentId: payment.id, repeated: true };
+      if (payment.status !== 'PENDING') throw await this.notPending(tx, payment, 'DISTRIBUTOR');
+      const updated = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { proofFileId: file.id } });
+      if (updated.count !== 1) throw new AppError('CONFLICT_STALE_STATE');
+      await this.audit.record(
+        {
+          action: 'topup.proof_add',
+          actor,
+          resourceType: 'Payment',
+          resourceId: payment.id,
+          distributorId,
+          diff: {
+            shortCode: topupShortCode(payment.distributor.code, payment.requestNo),
+            distributor: payment.distributor.businessName,
+            amountPaisa: payment.amountPaisa,
+            replaced: hasProof(payment),
+          },
+          before: { proofFileId: payment.proofFileId },
+          after: { proofFileId: file.id },
+        },
+        tx,
+      );
+      return { paymentId: payment.id, repeated: false };
     });
-    return this.toDto(updated, 'DISTRIBUTOR');
+    const row = await this.prisma.payment.findUniqueOrThrow({ where: { id: outcome.paymentId }, include: PAYMENT_INCLUDE });
+    return { body: await this.toDto(row, 'DISTRIBUTOR'), repeated: outcome.repeated };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -260,7 +297,8 @@ export class TopupService {
   /**
    * `POST /payments/:id/approve` (API_CONTRACT §7.9), in one transaction:
    * 1. lock the request; PENDING, or already SUCCESS with this reference (a repeat: X-Already-Applied);
-   *    it must be a manual bank top-up;
+   *    it must be a manual bank top-up, and (b1208) it must have its screenshot, else TOPUP_PROOF_REQUIRED, while
+   *    the settings CLI keeps `topup.proofRequired` on;
    * 2. the reference was normalised by the body schema (A–Z0–9, 3–40);
    * 3. the bank time at most 5 minutes ahead of the server clock;
    * 4. the bank amount within the limits;
@@ -282,6 +320,8 @@ export class TopupService {
         if (payment.status === 'SUCCESS' && payment.bankReferenceKey === key) return { paymentId: payment.id, repeated: true };
         if (payment.status !== 'PENDING') throw await this.notPending(tx, payment);
         if (payment.provider !== 'BANK_MANUAL') throw new AppError('PAYMENT_WEBHOOK_DISABLED');
+        // b1208 (uploads.md §2.4): a missing screenshot is said before any bank field.
+        if (!hasProof(payment) && (await this.settings.get('topup.proofRequired'))) throw new AppError('TOPUP_PROOF_REQUIRED');
 
         if (isBankTimeInFuture(bankTime)) throw new AppError('TOPUP_BANK_TIME_IN_FUTURE');
         assertTopupAmount(bankAmount, await this.limits());
@@ -323,6 +363,8 @@ export class TopupService {
               creditedPaisa: bankAmount,
               bankReference: body.bankReference,
               amountDiffered,
+              // b1208: the screenshot the office approved against (null when the switch was off and there was none).
+              proofFileId: payment.proofFileId,
             },
           },
           tx,
@@ -566,11 +608,16 @@ export class TopupService {
     return tx.payment.findUnique({ where: { id: locked[0].id }, include: PAYMENT_INCLUDE });
   }
 
-  /** 409 TOPUP_NOT_PENDING `{status, reviewedBy, reviewedAt}` for a request someone already decided. */
-  private async notPending(tx: Prisma.TransactionClient, payment: PaymentRow): Promise<AppError<'TOPUP_NOT_PENDING'>> {
-    const reviewer = payment.verifiedByUserId
-      ? await tx.user.findUnique({ where: { id: payment.verifiedByUserId }, select: { id: true, name: true } })
-      : null;
+  /**
+   * 409 TOPUP_NOT_PENDING `{status, reviewedBy, reviewedAt}` for a request someone already decided. b1208: for the
+   * shop (`view` DISTRIBUTOR) `reviewedBy` is null, without reading the user: a shop never learns which office user
+   * decided.
+   */
+  private async notPending(tx: Prisma.TransactionClient, payment: PaymentRow, view: PaymentView = 'OFFICE'): Promise<AppError<'TOPUP_NOT_PENDING'>> {
+    const reviewer =
+      view === 'OFFICE' && payment.verifiedByUserId
+        ? await tx.user.findUnique({ where: { id: payment.verifiedByUserId }, select: { id: true, name: true } })
+        : null;
     return new AppError('TOPUP_NOT_PENDING', {
       status: payment.status,
       reviewedBy: reviewer ? { id: reviewer.id, name: reviewer.name } : null,
@@ -613,6 +660,8 @@ export class TopupService {
   }
 
   private async toDtos(rows: PaymentRow[], view: PaymentView): Promise<PaymentDto[]> {
+    // b1208: read once per call; `hasProof`, `needsProof` and the actions follow it.
+    const proofRequired = await this.settings.get('topup.proofRequired');
     const reviewers = new Map<string, IdName>();
     if (view === 'OFFICE') {
       const ids = [...new Set(rows.map((row) => row.verifiedByUserId).filter((id): id is string => !!id))];
@@ -626,6 +675,7 @@ export class TopupService {
         toPaymentDto(row, view, {
           proofUrl: await this.proofUrlOf(row),
           reviewer: row.verifiedByUserId ? reviewers.get(row.verifiedByUserId) ?? null : null,
+          proofRequired,
         }),
       ),
     );

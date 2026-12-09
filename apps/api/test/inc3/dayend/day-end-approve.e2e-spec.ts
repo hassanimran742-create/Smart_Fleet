@@ -6,7 +6,8 @@
  * and nothing moves money.
  */
 import type { INestApplication } from '@nestjs/common';
-import { CylinderEventSource, CylinderEventType } from '@prisma/client';
+import { CylinderEventSource, CylinderEventType, CylinderState } from '@prisma/client';
+import ExcelJS from 'exceljs';
 import { authHeader } from '../../helpers/auth';
 import { dayCloseLines, dayCloseOf, karachiTime } from '../../helpers/day-end';
 import { describeDb } from '../../helpers/describe-db';
@@ -17,6 +18,7 @@ import {
   CASE_TIMEOUT_MS,
   D21,
   D22,
+  addFormat1Extra,
   approve,
   byShortCode,
   createDayEndApp,
@@ -75,17 +77,17 @@ describeDb('day-end: approve, send back, reopen and the lock (office)', () => {
     const bgHistory = await http(app).get(`${API}/cylinders/BG-C0001/history`).set(authHeader(w.std.DB.actor)).expect(200);
     const sheet = await download(w);
 
-    // Steps 1-2: the extra numbers AG-C0099 (row 2) and BG-C0001 (row 3).
+    // Steps 1-2. b1208 (sheet format 2): there is no Extra cylinders sheet any more (a found cylinder is added in the
+    // app); another shop's number written on the Cylinders sheet is refused from its code alone, naming nothing of it.
     const withBilal = await fill(sheet, {}, {
-      extra: [
-        { number: 'AG-C0099', size: '11.8 kg', state: 'Empty' },
-        { number: 'BG-C0001', size: '11.8 kg', state: 'Full' },
-      ],
+      edit: (book) => {
+        (book.getWorksheet('Cylinders') as ExcelJS.Worksheet).getCell('A3').value = 'BG-C0001';
+      },
     });
     const refused = await upload(w, withBilal);
     expect(errorOf(refused)).toEqual({ status: 422, code: 'DAY_SHEET_ROW_ERRORS' });
     expect(refused.body.details).toEqual({
-      rows: [{ sheet: 'EXTRA', row: 3, code: 'OTHER_SHOP_NUMBER', message: "Another shop's label. Call the office." }],
+      rows: [{ sheet: 'CYLINDERS', row: 3, code: 'OTHER_SHOP_NUMBER', message: "Another shop's label. Call the office." }],
       total: 1,
     });
     const text = JSON.stringify(refused.body);
@@ -94,9 +96,13 @@ describeDb('day-end: approve, send back, reopen and the lock (office)', () => {
     expect(text).not.toContain('Bilal');
     expect((await dayCloseOf(w.std.DA.id, D21))?.uploadVersion).toBe(0);
 
-    // Step 3: without the BG-C0001 row.
-    const ok = await upload(w, await fill(sheet, {}, { extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }] })).expect(200);
-    expect(ok.body.differences).toEqual([
+    // Step 3: a format-1 day (uploaded before the release) with the extra number AG-C0099 (fixture: the line as that
+    // upload stored it). Its approval still registers it, old-style.
+    const ok = await upload(w, await fill(sheet, {})).expect(200);
+    const day = await dayCloseOf(w.std.DA.id, D21);
+    await addFormat1Extra(w, day?.id as string, { number: 'AG-C0099', size: 'kg11_8', state: CylinderState.EMPTY });
+    const review = await w.calls.adminDay(w.std.SA1, day?.id as string).expect(200);
+    expect(review.body.lines).toEqual([
       {
         id: expect.any(String),
         diff: 'UNKNOWN_CYLINDER',
@@ -107,9 +113,9 @@ describeDb('day-end: approve, send back, reopen and the lock (office)', () => {
         sheet: { place: 'STORE', state: 'EMPTY' },
         note: null,
         movedSinceSheet: false,
+        lastScanAt: null,
       },
     ]);
-    const day = await dayCloseOf(w.std.DA.id, D21);
     const line = (await linesByKey(day?.id as string)).get('AG-C0099');
     expect(line).toMatchObject({ cylinderId: null, diff: 'UNKNOWN_CYLINDER', cylinderTypeId: w.std.sizes.kg11_8, reportedState: 'EMPTY' });
 

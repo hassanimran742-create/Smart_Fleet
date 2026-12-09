@@ -13,12 +13,15 @@
  * suite pins down the incompatibility that makes the snapshot mandatory (if the old reads ever work again,
  * the rule may relax) and checks that the prod deploy takes the snapshot first.
  *
- * The old client is generated outside the repo, once:
- *   git show HEAD:apps/api/prisma/schema.prisma > <dir>/schema.prisma   (binaryTargets ["native"], output "./old-client")
+ * The old client is generated outside the repo, once (af889bf is the previous release; this suite was
+ * written when it was HEAD):
+ *   git show af889bf:apps/api/prisma/schema.prisma > <dir>/schema.prisma   (binaryTargets ["native"], output "./old-client")
  *   npx prisma generate --schema <dir>/schema.prisma
- * and passed as OLD_PRISMA_CLIENT=<dir>/old-client. Without it the suite skips.
+ * and passed as OLD_PRISMA_CLIENT=<dir>/old-client, or put in the default <dir>, which is
+ * <os temp dir>/smartfleet-review/robustness-ops/oldprisma. Without it the suite skips.
  */
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
@@ -28,10 +31,11 @@ import { createScratchDb, deployRelease, disconnectAdmin, executeSql, executeSql
 import { setCompanyAccount } from '../../money/money-fixtures';
 import { WalletCheckJob } from '../../../src/modules/wallet/wallet-check.job';
 
+// A portable default (it pointed into one review session's scratchpad, which no longer exists).
 const OLD_CLIENT =
   process.env.OLD_PRISMA_CLIENT ??
-  'C:/Users/Experts/AppData/Local/Temp/claude/d--smart-fleet/57654f05-d43e-46ff-b258-2d1d56cada85/scratchpad/review/robustness-ops/oldprisma/old-client';
-const haveOldClient = fs.existsSync(`${OLD_CLIENT}/index.js`);
+  path.join(os.tmpdir(), 'smartfleet-review', 'robustness-ops', 'oldprisma', 'old-client');
+const haveOldClient = fs.existsSync(path.join(OLD_CLIENT, 'index.js'));
 const describeRollback = haveOldClient ? describeDb : describe.skip;
 
 interface OldPrisma {

@@ -101,7 +101,9 @@ describeDb('foundation: settings', () => {
 
     const five = { ...six, lines: [{ cylinderTypeId: std.sizes.kg11_8, fullCount: 5, expectedReturnCount: 5 }] };
     const quote = await http().post('/api/v1/orders/quote').set(authHeader(std.DA.actor)).send(five).expect(200);
-    expect(quote.body.quote.totalPaisa).toBe('45000');
+    // 5 cylinders, exactly the new limit, are quoted. North's cost is one flat Rs 250 per order, whatever the
+    // cylinders (ADR-08): '25000' paisa, and Rs 5,000 covers it.
+    expect(quote.body.quote.totalPaisa).toBe('25000');
     expect(quote.body.wallet.enough).toBe(true);
   });
 

@@ -2,6 +2,7 @@ import { Prisma, UserRole } from '@prisma/client';
 import type { CylinderStateValue, FillingOrderDto, RefillCounts, RefillLineDto, RefillScanProgress } from '@smartfleet/shared-types';
 import { deriveRefillStage, formatNo, legacyRefillCounts, refillLineCounts } from '@smartfleet/shared-utils';
 import type { PolicyCaller } from '../../common/auth/policies';
+import { cylinderLabelOf } from '../custody/cylinder-codes';
 import { sizeLabelOf } from '../pricing/size-label';
 
 /**
@@ -33,7 +34,8 @@ export const REFILL_VIEW_INCLUDE = {
       pickedUpAt: true,
       filledAt: true,
       returnedAt: true,
-      cylinder: { select: { id: true, qrCode: true, shortNo: true, state: true } },
+      // b1208 (change 8): the label's columns (the maker's short name and the serial; the old number and QR value).
+      cylinder: { select: { id: true, qrCode: true, serial: true, shortNo: true, state: true, maker: { select: { shortName: true } } } },
     },
     orderBy: [{ pickedUpAt: 'asc' }, { id: 'asc' }],
   },
@@ -120,9 +122,10 @@ function toLineDto(row: RefillViewRow, line: RefillViewRow['cylinders'][number])
     id: line.id,
     cylinder: {
       id: line.cylinder.id,
-      code: line.cylinder.qrCode,
+      code: line.cylinder.qrCode ?? line.cylinder.serial, // b1208: the old QR value, else the stamped serial
       shortNo: line.cylinder.shortNo,
-      shortCode: line.cylinder.shortNo === null ? null : formatNo(row.distributor.code ?? null, 'CYLINDER', line.cylinder.shortNo),
+      // b1208 (change 8): the label, "FAS 240225" or "AG-C0042".
+      shortCode: cylinderLabelOf({ ...line.cylinder, distributor: { code: row.distributor.code } }),
       sizeLabel: sizeLabelOf(row.cylinderType),
       state: line.cylinder.state as CylinderStateValue,
     },

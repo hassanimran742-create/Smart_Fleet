@@ -48,15 +48,23 @@ export interface LockedCylinderRow {
   custody_type: CustodyType;
   custody_id: string;
   last_event_id: string | null;
-  qr_code: string;
+  /** b1208: null for a cylinder registered by maker + serial (it has no old label). */
+  qr_code: string | null;
   short_no: number | null;
+  /** b1208 (cylinders §5.4): the maker's short name, the first word of the label; null for an old label. */
+  maker_short: string | null;
+  /** b1208: the stamped serial (the label's second word when it has a maker). */
+  serial: string;
 }
 
 /** Locks one cylinder `FOR UPDATE` and reads it; an unknown id is SCAN_CYLINDER_UNKNOWN (as a scan answers). */
 export async function lockCylinderForMove(tx: Tx, cylinderId: string): Promise<LockedCylinderRow> {
+  // b1208: the label columns come through LEFT JOIN cylinder_makers; only the cylinder row is locked (FOR UPDATE OF c).
   const rows = await tx.$queryRaw<LockedCylinderRow[]>`
-    SELECT id, distributor_id, cylinder_type_id, state, custody_type, custody_id, last_event_id, qr_code, short_no
-    FROM cylinders WHERE id = ${cylinderId}::uuid FOR UPDATE`;
+    SELECT c.id, c.distributor_id, c.cylinder_type_id, c.state, c.custody_type, c.custody_id, c.last_event_id, c.qr_code,
+           c.short_no, m.short_name AS maker_short, c.serial
+    FROM cylinders c LEFT JOIN cylinder_makers m ON m.id = c.maker_id
+    WHERE c.id = ${cylinderId}::uuid FOR UPDATE OF c`;
   if (!rows[0]) throw new AppError('SCAN_CYLINDER_UNKNOWN');
   return rows[0];
 }
@@ -131,6 +139,26 @@ export async function recordCustodyMove(tx: Tx, move: CustodyMove): Promise<Cyli
 }
 
 const NO_REASON_NEEDED: CylinderEventSource[] = [CylinderEventSource.SCAN, CylinderEventSource.TYPED, CylinderEventSource.REGISTRATION];
+
+/**
+ * b1208 (U-15): the moves that leave a cylinder "loaded on a run": that run's LOAD (SCAN_OUT with its trip), or that
+ * run's Undo of a hand-over (HANDOVER_UNDONE: the cylinder went back onto the trip's van as Full and can be given
+ * again, ADR-13, ADR-26). Every rule that says "its last move onto the van is this trip's LOAD" reads this list:
+ * the LOAD repeat, HANDOVER's "no IN, no OUT", the office's give from the van, the load progress and the van's
+ * point of view. A refill pickup is a SCAN_OUT with no trip, so it never counts.
+ */
+export const LOADED_ON_RUN_EVENTS = ['SCAN_OUT', 'HANDOVER_UNDONE'] as const satisfies readonly CylinderEventType[];
+
+/** The same list for raw SQL: `… AND e.event_type IN ${LOADED_ON_RUN_SQL} AND e.trip_id = …`. */
+export const LOADED_ON_RUN_SQL = Prisma.raw(`(${LOADED_ON_RUN_EVENTS.map((type) => `'${type}'`).join(', ')})`);
+
+/** True when `event` (a cylinder's last move) left it loaded on run `tripId` (U-15). */
+export function isLoadedOnRun(
+  event: { eventType: CylinderEventType | string; tripId: string | null } | null | undefined,
+  tripId: string,
+): boolean {
+  return !!event && event.tripId === tripId && (LOADED_ON_RUN_EVENTS as readonly string[]).includes(event.eventType);
+}
 
 /** The statuses of a refill line that still holds its cylinder (shared-types `OPEN_REFILL_LINE_STATUSES`). */
 export const OPEN_REFILL_LINE: FillingOrderCylinderStatus[] = [FillingOrderCylinderStatus.PICKED_UP, FillingOrderCylinderStatus.FILLED];

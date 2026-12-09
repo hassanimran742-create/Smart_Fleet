@@ -24,7 +24,9 @@ export function pageLinkOf(row: LinkRow): PageLink {
     orderNo: snapshot.orderNo,
     deliveredAt: new Date(snapshot.deliveredAt),
     expiresAt: row.expiresAt,
-    delivered: snapshot.delivered.map((line) => ({ size: line.size, count: line.count })),
+    delivered: snapshot.delivered.map((line) =>
+      typeof line.ordered === 'number' ? { size: line.size, count: line.count, ordered: line.ordered } : { size: line.size, count: line.count },
+    ),
     takenBack: snapshot.takenBack.map((line) => ({ size: line.size, state: line.state, count: line.count, unlabelled: line.unlabelled })),
     response: row.response,
     respondedAt: row.respondedAt,

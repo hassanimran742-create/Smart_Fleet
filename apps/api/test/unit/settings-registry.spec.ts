@@ -41,6 +41,8 @@ const CONTRACT: Record<SettingKey, { default: unknown; public: boolean; editable
   // "yes (distributors)": shown by GET /payments/topup-info, not by the anonymous /app/config.
   'topup.account': { default: null, public: false, editable: false, inc: 1 },
   'topup.secondApproval': { default: { enabled: false, thresholdPaisa: 2000000 }, public: false, editable: false, inc: 1 },
+  // b1208 (U-06): the tech team's switch, CLI only; on is the owner's rule.
+  'topup.proofRequired': { default: true, public: false, editable: false, inc: 3 },
   'refill.maxCylinders': { default: 30, public: true, editable: true, inc: 1 },
   'refill.deliveryCost': { default: { enabled: false, basePaisa: 0, perCylinderPaisa: 0 }, public: false, editable: false, inc: 1 },
   'support.phone': { default: null, public: true, editable: true, inc: 1 },
@@ -51,6 +53,12 @@ const CONTRACT: Record<SettingKey, { default: unknown; public: boolean; editable
   'confirmation.enabled': { default: false, public: true, editable: true, inc: 2 },
   'confirmation.linkTtlHours': { default: 72, public: false, editable: true, inc: 2 },
   'confirmation.caseOnAnswers': { default: ['NO', 'OTHER'], public: false, editable: true, inc: 2 },
+  // b1208 (U-06)
+  'confirmation.driverSendLimit': { default: 5, public: false, editable: true, inc: 2 },
+  'confirmation.autoSms': { default: false, public: false, editable: true, inc: 2 },
+  'confirmation.smsReplies.enabled': { default: true, public: false, editable: true, inc: 2 },
+  // The owner's rule (owner question Q1): off.
+  'confirmation.noAnswerAtTripEnd': { default: false, public: false, editable: true, inc: 2 },
   'messaging.testMode': { default: true, public: false, editable: true, inc: 2 },
   'messaging.allowlist': { default: [], public: false, editable: true, inc: 2 },
   'custody.typedEntry.enabled': { default: true, public: true, editable: true, inc: 2 },
@@ -59,6 +67,8 @@ const CONTRACT: Record<SettingKey, { default: unknown; public: boolean; editable
   'walkIn.counterSwap.enabled': { default: false, public: false, editable: false, inc: 2 },
   // "false (true when Inc 3 ships)": this build ships Inc 3.
   'dayEnd.enabled': { default: true, public: true, editable: true, inc: 3 },
+  // b1208 (U-06): shops add cylinders, shipped and on.
+  'cylinders.shopRegistration.enabled': { default: true, public: true, editable: true, inc: 3 },
 };
 
 function accepts(key: SettingKey, value: unknown): boolean {
@@ -80,7 +90,7 @@ describe('settings registry (API_CONTRACT §6)', () => {
   });
 
   it('marks the reserved keys not editable over the API', () => {
-    for (const key of ['topup.secondApproval', 'refill.deliveryCost', 'pricing.deliveryStrategy', 'topup.account'] as const) {
+    for (const key of ['topup.secondApproval', 'refill.deliveryCost', 'pricing.deliveryStrategy', 'topup.account', 'topup.proofRequired'] as const) {
       expect(isEditableOverApi(key)).toBe(false);
     }
   });
@@ -116,6 +126,13 @@ describe('settings registry (API_CONTRACT §6)', () => {
     ['support.phone', 'call me'],
     ['dispatch.autoAssign.enabled', 'true'],
     ['topup.account', { accountTitle: 'Smart Fleet', bankName: 'HBL', iban: 'not an iban', accountNumber: '1234' }],
+    // b1208
+    ['confirmation.driverSendLimit', 0],
+    ['confirmation.driverSendLimit', 21],
+    ['confirmation.driverSendLimit', 2.5],
+    ['confirmation.autoSms', 'false'],
+    ['confirmation.noAnswerAtTripEnd', 1],
+    ['cylinders.shopRegistration.enabled', null],
   ])('refuses %s = %j', (key, value) => {
     expect(accepts(key, value)).toBe(false);
   });
@@ -128,6 +145,11 @@ describe('settings registry (API_CONTRACT §6)', () => {
     ['support.phone', null],
     ['auth.lockedRoles', []],
     ['day.timezone', 'Asia/Dubai'],
+    // b1208
+    ['confirmation.driverSendLimit', 1],
+    ['confirmation.driverSendLimit', 20],
+    ['confirmation.smsReplies.enabled', false],
+    ['topup.proofRequired', false],
   ])('accepts %s = %j', (key, value) => {
     expect(accepts(key, value)).toBe(true);
   });
@@ -289,6 +311,9 @@ describe('SettingsService', () => {
       dayEnd: false,
       typedCylinderNumber: true,
       languageSwitch: false,
+      // b1208 (U-04): a capability flag, and shops add cylinders (on by default).
+      partialDelivery: true,
+      addCylinders: true,
     });
     expect(JSON.stringify(config)).not.toMatch(/accountTitle|iban|thresholdPaisa/);
   });

@@ -1,60 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { ConfirmationView, OrderDto } from '@smartfleet/shared-types';
 import { useTranslation } from 'react-i18next';
-import { toApiError } from '../../api/errors';
+import { ApiError, toApiError } from '../../api/errors';
 import { useAppConfig } from '../../hooks/useAppConfig';
-import i18n from '../../i18n';
-import { Button, ErrorState, SkeletonText, useToast } from '../../ui';
-import { AnswerChip, answerValue } from '../problems/answer';
-import { useCopyCustomerLink, useInvalidateOrder, useOrderConfirmation } from './api';
+import { useNow } from '../../hooks/useNow';
+import { AddMore, Button, ErrorState, SkeletonText, useConfirm, useToast } from '../../ui';
+import { AnswerChip } from '../problems/answer';
+import { answeredByOther } from '../problems/answerChip';
+import { AnsweredBy } from './answer/AnsweredBy';
+import { answerLines, sectionActions, sendLine, type SectionAction } from './answer/answerSection';
+import { sendFailure } from './answer/sendFailure';
+import { TextReplies } from './answer/TextReplies';
+import { useInvalidateOrder, useNewConfirmationLink, useOrderConfirmation } from './api';
 import { whenText } from './format';
-
-/** A failed send's reason in words (CUSTOMER_PAGE §8); an unknown code reads "something went wrong". */
-function failReason(code: string | null | undefined): string {
-  switch (code) {
-    case 'INVALID_NUMBER':
-    case 'REJECTED':
-    case 'TIMEOUT':
-    case 'AUTH':
-    case 'UNAVAILABLE':
-      return i18n.t(`orders:answer.failReason.${code}`);
-    default:
-      return i18n.t('orders:answer.failReason.UNKNOWN');
-  }
-}
-
-/**
- * The one link-status line (CUSTOMER_PAGE §8, UX_ADMIN §3.2), from `reach` and `lastMessage`: "Not sent",
- * "Not sent · text messages are off", "Sending text…", "Text sent 10:58 am", "Text didn't send · the number
- * looks wrong", "Shared 11:00 am by Ops (copied)"; once closed, "Answered 11:20 am" or "Expired".
- */
-export function linkStatus(view: ConfirmationView, now: number = Date.now()): string | null {
-  const t = i18n.t;
-  if (view.status === 'ANSWERED') {
-    return view.respondedAt ? t('orders:answer.link.answered', { time: whenText(view.respondedAt, now) }) : null;
-  }
-  if (view.status === 'EXPIRED') return t('orders:answer.link.expired');
-  if (view.status === 'CANCELLED') return null;
-  const last = view.lastMessage;
-  switch (view.reach) {
-    case 'SMS_SENDING':
-      return t('orders:answer.link.sending');
-    case 'SMS_SENT':
-      return last ? t('orders:answer.link.sent', { time: whenText(last.at, now) }) : t('orders:answer.link.notSent');
-    case 'SMS_FAILED':
-      return t('orders:answer.link.failed', { reason: failReason(last?.errorCode) });
-    case 'SHARED': {
-      if (!last) return t('orders:answer.link.notSent');
-      const via = last.via ? t(`orders:answer.via.${last.via}`) : t('orders:answer.via.COPY');
-      const time = whenText(last.at, now);
-      return last.byName ? t('orders:answer.link.shared', { time, name: last.byName, via }) : t('orders:answer.link.sharedNoName', { time, via });
-    }
-    default:
-      // No message, a lost send, or an SMS that test mode or the mock provider skipped.
-      return last?.channel === 'SMS' && last.status === 'SKIPPED' ? t('orders:answer.link.smsOff') : t('orders:answer.link.notSent');
-  }
-}
+import { ResendLinkDialog } from './ResendLinkDialog';
+import { TestReplyDialog } from './TestReplyDialog';
 
 /** The confirmation view of a delivered order, while confirmations are on; `enabled` false otherwise. */
 export function useAnswerOf(order: OrderDto) {
@@ -78,94 +38,148 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/**
- * "Copy customer link" (UX_ADMIN §3.2): it asks the server for the link (`share { via: 'COPY' }`, which
- * the status line then shows as "Shared … (copied)") and puts it on the clipboard: toast "Link copied".
- * When the browser blocks the clipboard, the link shows in a box to select and copy by hand.
- */
-function CopyLinkButton({ order }: { order: OrderDto }) {
-  const { t } = useTranslation(['orders', 'common']);
+type AnswerDialog = 'resend' | 'test';
+
+/** The section's buttons (b1208 U-30): Resend link…, Make a new link…, Test text reply…; never in the footer. */
+function AnswerActions({
+  order,
+  view,
+  actions,
+  onOpen,
+}: {
+  order: OrderDto;
+  view: ConfirmationView;
+  actions: readonly SectionAction[];
+  onOpen: (dialog: AnswerDialog) => void;
+}) {
+  const { t } = useTranslation('orders');
+  const confirm = useConfirm();
   const toast = useToast();
-  const share = useCopyCustomerLink(order.id);
   const invalidate = useInvalidateOrder(order.id);
-  const [manual, setManual] = useState<string | null>(null);
-  const boxRef = useRef<HTMLInputElement>(null);
+  const newLink = useNewConfirmationLink(order.id);
 
-  useEffect(() => {
-    if (manual) boxRef.current?.select();
-  }, [manual]);
-
-  const copy = () => {
-    if (share.isPending) return;
-    share.mutate(undefined, {
-      onSuccess: async (result) => {
-        void invalidate();
+  // "Make a new link…" (U-25): the old link stops; an unanswered expired link opens again for another lifetime.
+  const makeNewLink = async () => {
+    const { ok } = await confirm({
+      title: t('answer.newLink.title', { no: order.shortCode }),
+      body: t('answer.newLink.body'),
+      tone: view.status === 'PENDING' ? 'warning' : 'default',
+      confirmLabel: t('answer.newLink.confirm'),
+      action: async () => {
         try {
-          if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
-          await navigator.clipboard.writeText(result.url);
-          setManual(null);
-          toast.success(t('answer.copied'));
-        } catch {
-          setManual(result.url);
+          await newLink.mutateAsync();
+        } catch (error) {
+          const failure = toApiError(error);
+          // Answered meanwhile: the section shows the answer once it refreshes.
+          if (failure.is('CONFIRM_CLOSED')) void invalidate();
+          throw failure.isNetwork ? new ApiError('UNKNOWN', null, {}, sendFailure(failure), null) : failure;
         }
       },
-      onError: (failure) => {
-        toast.error(failure);
-        if (failure.is('CONFIRM_CLOSED')) void invalidate();
-      },
     });
+    if (!ok) return;
+    toast.success(t('answer.newLink.toast'));
+    void invalidate();
   };
 
   return (
-    <div className="sf-order__answer-copy">
-      <Button icon={Copy} loading={share.isPending} onClick={copy}>
-        {t('answer.copy')}
-      </Button>
-      {manual ? (
-        <span className="sf-copy-manual">
-          <input ref={boxRef} className="sf-input sf-input--mono" readOnly value={manual} aria-label={t('answer.linkLabel')} />
-          <span className="sf-copy-manual__hint">{t('common:copy.failed')}</span>
-        </span>
-      ) : null}
+    <div className="sf-order__answer-actions">
+      {actions.map((action) => {
+        switch (action.id) {
+          case 'RESEND':
+            return (
+              <Button key={action.id} onClick={() => onOpen('resend')}>
+                {t('answer.actions.resend')}
+              </Button>
+            );
+          case 'NEW_LINK':
+            return (
+              <Button key={action.id} variant={action.main ? 'secondary' : 'ghost-danger'} onClick={() => void makeNewLink()}>
+                {t('answer.actions.newLink')}
+              </Button>
+            );
+          default:
+            return (
+              <Button key={action.id} variant="ghost" onClick={() => onOpen('test')}>
+                {t('answer.actions.testReply')}
+              </Button>
+            );
+        }
+      })}
     </div>
   );
 }
 
+/** "Sends (n)": the send log, newest first, each naming who it went to and who sent it (office only). */
+function SendLog({ view, now }: { view: ConfirmationView; now: number }) {
+  const { t } = useTranslation('orders');
+  const sends = view.sends ?? [];
+  if (sends.length === 0) return null;
+  return (
+    <AddMore variant="toggle" label={t('answer.sends', { count: sends.length })}>
+      <ul className="sf-order__log">
+        {sends.map((send, index) => (
+          <li key={`${send.at}-${index}`} className="sf-order__log-row">
+            {sendLine(send, 'log', now)}
+          </li>
+        ))}
+      </ul>
+    </AddMore>
+  );
+}
+
 /**
- * The "Customer answer" section of the order drawer (Inc 2, UX_ADMIN §3.2), after Cylinders, only while
- * customer confirmation is on and the order has one: the answer chip, the comment in quotes, one
- * link-status line and, while the link is open, "Copy customer link", here and never in the footer (the
- * footer keeps 4 buttons at most). The answer never changes money.
+ * The "Customer answer" section of the order drawer (Inc 2, UX_ADMIN §3.2; b1208 U-30), after Cylinders, only
+ * while customer confirmation is on and the order has one. Lines: the chip (incl. "Not confirmed") and the time;
+ * who answered and how it came; the comment; the no-answer line; the last send and "Driver sent 2 of 5"; "Link open
+ * until …" while open. Buttons, here and never in the footer (the footer keeps 4 buttons at most): "Resend link…"
+ * while the link is open, "Make a new link…" while it is open or expired without an answer (on an expired link the
+ * main one: it opens the link again, U-25), "Test text reply…" on a test server. Then "Sends (n)" and "Text
+ * replies". "Copy customer link" is gone: Copy is a choice inside "Resend link…". The answer never changes money.
  */
 export function CustomerAnswerSection({ order, answer }: { order: OrderDto; answer: ReturnType<typeof useAnswerOf> }) {
   const { t } = useTranslation('orders');
+  const now = useNow(60_000);
+  const [dialog, setDialog] = useState<AnswerDialog | null>(null);
   const { enabled, query } = answer;
   if (!enabled) return null;
   if (query.isError && !query.data && hidesSection(query.error)) return null;
 
   let body: ReactNode;
+  const view = query.data;
   if (query.isPending) {
     body = <SkeletonText lines={2} />;
-  } else if (!query.data) {
+  } else if (!view) {
     body = (
       <ErrorState compact error={query.error} title={t('answer.loadFailed')} onRetry={() => void query.refetch()} retrying={query.isFetching} />
     );
   } else {
-    const view = query.data;
-    const value = answerValue(view);
-    const status = linkStatus(view);
+    const lines = answerLines(view, now);
+    const actions = sectionActions(view);
     body = (
       <>
-        {value ? (
+        {lines.chip ? (
           <p className="sf-order__line">
-            <AnswerChip value={value} />
+            <AnswerChip value={lines.chip} byOther={answeredByOther(view.answeredBy)} />
+            {view.respondedAt ? <span className="sf-orders__muted">{whenText(view.respondedAt, now)}</span> : null}
           </p>
         ) : null}
-        {view.comment ? <p className="sf-order__quote">{t('answer.comment', { comment: view.comment })}</p> : null}
-        {status ? <p className="sf-orders__muted">{status}</p> : null}
-        {view.allowedActions.includes('SHARE') ? <CopyLinkButton order={order} /> : null}
+        <AnsweredBy view={view} />
+        {lines.comment ? <p className="sf-order__quote">{lines.comment}</p> : null}
+        {lines.noAnswer ? <p className="sf-orders__muted">{lines.noAnswer}</p> : null}
+        {lines.lastSend ? <p className="sf-orders__muted">{lines.lastSend}</p> : null}
+        {lines.driverSends ? <p className="sf-orders__muted">{lines.driverSends}</p> : null}
+        {lines.openUntil ? <p className="sf-orders__muted">{lines.openUntil}</p> : null}
+        {actions.length > 0 ? <AnswerActions order={order} view={view} actions={actions} onOpen={setDialog} /> : null}
+        <SendLog view={view} now={now} />
+        <TextReplies replies={view.replies} now={now} />
       </>
     );
   }
-  return <Section title={t('answer.title')}>{body}</Section>;
+  return (
+    <>
+      <Section title={t('answer.title')}>{body}</Section>
+      {view && dialog === 'resend' ? <ResendLinkDialog order={order} view={view} onClose={() => setDialog(null)} /> : null}
+      {view && dialog === 'test' ? <TestReplyDialog order={order} view={view} onClose={() => setDialog(null)} /> : null}
+    </>
+  );
 }

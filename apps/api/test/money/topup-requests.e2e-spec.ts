@@ -1,6 +1,8 @@
 /**
  * The shop's side of manual top-ups (API_CONTRACT §7.9): top-up info, "tell us you paid" requests with
  * their rules in a fixed order, idempotent retries and who may see what. TOP-001 to TOP-008 and TOP-028.
+ * b1208 (change 9): a request carries `hasProof`/`needsProof`, the shop's ADD_PROOF, and the office can approve
+ * only once the screenshot is there.
  */
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -10,6 +12,7 @@ import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
 import { http as client } from '../helpers/http';
+import { seedProofFile } from '../helpers/factories';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT, type StandardData } from '../helpers/standard-data';
 import { auditRows, key, minutesAgo, setCompanyAccount } from './money-fixtures';
 
@@ -121,7 +124,10 @@ describeDb('money: top-up requests', () => {
       transactionId: 'EP-123456789',
       reviewedAt: null,
       rejectReasonCode: null,
-      allowedActions: [],
+      // b1208: the screenshot is there; the shop may still change it while the request is being checked.
+      hasProof: true,
+      needsProof: false,
+      allowedActions: ['ADD_PROOF'],
     });
     expect(created.body.proofUrl).toEqual(expect.stringContaining('X-Amz-Signature'));
     for (const officeOnly of ['distributor', 'bankReference', 'bankAmountPaisa', 'bankReceivedAt', 'reviewedBy']) {
@@ -243,7 +249,8 @@ describeDb('money: top-up requests', () => {
       details: { capPaisa: '1000000', maxNowPaisa: '500000' },
       message: "Your balance can't go above Rs 10,000. You can add up to Rs 5,000 now.",
     });
-    const fits = await request(tellUs(500000)).expect(201);
+    // b1208: with its screenshot, so the office's approval below reaches the cap check.
+    const fits = await request(tellUs(500000, { proofFileId: (await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id })).id })).expect(201);
     expect((await http().get('/api/v1/payments/topup-info').set(shop()).expect(200)).body.limits.maxNowPaisa).toBe('0');
     // Step 4: the cap is checked against the credited amount.
     const approveBody = (bankAmountPaisa: number, bankReference: string) => ({ bankReference, bankAmountPaisa, bankTime: minutesAgo(2) });
@@ -313,6 +320,10 @@ describeDb('money: top-up requests', () => {
     expect(file.body.code).toBe('FILE_NOT_FOUND');
     const proof = await http().post(`/api/v1/payments/${P.id}/bank-proof`).set(other).send({ proofUrl: 'uploads/2026-10-22/x.jpg' }).expect(404);
     expect(proof.body.code).toBe('NOT_FOUND');
+    // b1208: adding the screenshot later is the owning shop's alone; another shop gets the unknown request's 404.
+    const othersProof = await seedProofFile(db(), { userId: std.DB.userId, distributorId: std.DB.id });
+    const added = await http().post(`/api/v1/payments/${P.id}/proof`).set(other).send({ proofFileId: othersProof.id }).expect(404);
+    expect({ ...added.body, requestId: null, timestamp: null, path: null }).toEqual({ ...unknown.body, requestId: null, timestamp: null, path: null });
     // Step 3.
     const own = await http().get(`/api/v1/payments/${P.id}`).set(shop()).expect(200);
     for (const officeOnly of ['bankReference', 'bankAmountPaisa', 'bankReceivedAt', 'reviewedBy', 'distributor']) {
@@ -334,7 +345,14 @@ describeDb('money: top-up requests', () => {
       await http().post(`/api/v1/payments/${P.id}/approve`).set(who).send({ bankReference: 'FT-1', bankAmountPaisa: 500000, bankTime: minutesAgo(1) }).expect(403);
       await http().post(`/api/v1/payments/${P.id}/reject`).set(who).send({ reasonCode: 'OTHER', note: 'self reject' }).expect(403);
     }
-    expect((await db().payment.findUniqueOrThrow({ where: { id: P.id } })).status).toBe('PENDING');
+    // b1208: the office (no bypass) and drivers can't add the shop's screenshot.
+    const officeProof = await seedProofFile(db(), { userId: std.SA1.id, distributorId: std.DA.id });
+    for (const who of [office(), driver]) {
+      const res = await http().post(`/api/v1/payments/${P.id}/proof`).set(who).send({ proofFileId: officeProof.id }).expect(403);
+      expect(res.body.code).toBe('PERMISSION_DENIED');
+    }
+    expect(await db().payment.findUniqueOrThrow({ where: { id: P.id } })).toMatchObject({ status: 'PENDING', proofFileId: fileId });
+    expect(await auditRows('topup.proof_add')).toHaveLength(0);
     expect(await db().ledgerEntry.count({ where: { paymentId: P.id } })).toBe(0);
   });
 

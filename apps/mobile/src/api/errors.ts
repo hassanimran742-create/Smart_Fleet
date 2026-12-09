@@ -204,6 +204,8 @@ const CALL_OFFICE_CODES: ReadonlySet<string> = new Set([
   'SCAN_NOT_ON_YOUR_VAN',
   'SCAN_CYLINDER_BLOCKED',
   'TOPUP_ACCOUNT_NOT_CONFIGURED',
+  // b1208 (change 8): after a cylinder moves only the office fixes its stamps (the shop's Fix sheet).
+  'CYLINDER_STAMPS_LOCKED',
 ]);
 
 function statusOfCode(code: string, fallback: number | null): number | null {

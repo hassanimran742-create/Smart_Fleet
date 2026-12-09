@@ -11,6 +11,7 @@ import { SettingsService } from '../../src/modules/settings/settings.service';
 import { resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
 import { http } from '../helpers/http';
+import { seedProofFile } from '../helpers/factories';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT, x1OrderBody } from '../helpers/standard-data';
 import { API, OrdersFixture, newKey, together, type OrderBody } from './support/fixture';
 import { createOrdersTestApp, freshSettings } from './support/orders-app';
@@ -166,8 +167,13 @@ describeDb('api-orders: delivery costs', () => {
     await app
       .get(SettingsService)
       .set('topup.account', { ...DUMMY_COMPANY_ACCOUNT }, systemActor('cli:settings'), 'Orders test setup', { allowNotEditable: true });
+    // b1208 (change 9): with its screenshot, so the office can approve it.
+    const screenshot = await seedProofFile(db, { userId: std.DA.userId, distributorId: std.DA.id });
     const tellUs = (amountPaisa: number) =>
-      f.as(std.DA).post('/payments/topup-requests').set('Idempotency-Key', newKey()).send({ amountPaisa, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP' });
+      f.as(std.DA)
+        .post('/payments/topup-requests')
+        .set('Idempotency-Key', newKey())
+        .send({ amountPaisa, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP', proofFileId: screenshot.id });
     // Step 1.
     const R = (await tellUs(200_000).expect(201)).body as { id: string };
     // Step 2.
@@ -459,6 +465,11 @@ describeDb('api-orders: delivery costs', () => {
         expect({ round, refunded: cancel.body.refundedPaisa, scan: scan.status }).toEqual({ round, refunded: '0', scan: 201 });
         expect(order.loadStartedAt).not.toBeNull();
         expect(cylinder.custodyType).toBe('VEHICLE');
+        // b1208 (change 1, R2/R6): the loaded trip stays open and still loads, so the next round's order would join it,
+        // and the spares such rounds leave would soon cover its 11.8 kg (refund-only rounds): "Done loading" ends it, so
+        // every round races on a trip of its own. (A refunded round's trip was aborted: nothing was loaded on it.)
+        const store = (await f.stops(tripId)).find((stop) => stop.stopType === 'STORE_PICKUP');
+        await f.as(std.DR1).patch(`/trips/stops/${store?.id}/depart`).expect(200);
       }
       expect((await reversals(x1.id)).length).toBeLessThanOrEqual(1);
     }
@@ -595,8 +606,10 @@ describeDb('api-orders: delivery costs', () => {
       {
         name: 'store stop departed',
         // From Inc 2 the depart is "Done loading": everything X1 needs is loaded first (API_CONTRACT §9.10).
+        // b1208 (change 1, R2): this order joins the 'one load scan' scenario's trip, which stays open (AG-C0007 was
+        // loaded on it) and still loads; AG-C0007, now a spare on the van, covers one 11.8 kg.
         act: async (tripId) => {
-          for (const code of ['AG-C0011', 'AG-C0012', 'AG-C0032']) await f.loadScan(std.DR1, tripId, code).expect(201);
+          for (const code of ['AG-C0011', 'AG-C0032']) await f.loadScan(std.DR1, tripId, code).expect(201);
           return f.as(std.DR1).patch(`/trips/stops/${await stopOf(tripId, 'STORE_PICKUP')}/depart`).expect(200);
         },
         refunded: false,
@@ -668,7 +681,9 @@ describeDb('api-orders: delivery costs', () => {
     const E = await f.x1();
     const eTrip = await loadOnTrip(E.id, 'AG-C0010');
     // From Inc 2 the depart is "Done loading": the rest of what E needs is loaded first (API_CONTRACT §9.10).
-    for (const code of ['AG-C0011', 'AG-C0031']) await f.loadScan(std.DR1, eTrip, code).expect(201);
+    // b1208 (change 1, R2): D and E joined C's trip (it stays open: AG-C0008 was loaded on it) and D is still assigned
+    // (its fail was refused), so "Done loading" waits for D's 45.4 kg too; AG-C0008 to AG-C0011 cover the four 11.8 kg.
+    for (const code of ['AG-C0011', 'AG-C0031', 'AG-C0032']) await f.loadScan(std.DR1, eTrip, code).expect(201);
     const store = (await f.stops(eTrip)).find((stop) => stop.stopType === 'STORE_PICKUP');
     await f.as(std.DR1).patch(`/trips/stops/${store?.id}/depart`).expect(200);
     expect((await refundOf(E.id)).refundedPaisa).toBe('0');
@@ -775,6 +790,10 @@ describeDb('api-orders: delivery costs', () => {
         expect(order.status).toBe('FAILED');
       }
       expect((await f.audits('order.cancel', x1.id)).length + (await f.audits('order.fail', x1.id)).length).toBe(1);
+      // b1208 (change 1, R2): the trip stays open (a cylinder was loaded on it) and the next round's order would join it
+      // while it still loads: "Done loading" (the old app's depart) ends it, so each round starts a trip of its own.
+      const store = (await f.stops(tripId)).find((stop) => stop.stopType === 'STORE_PICKUP');
+      await f.as(std.DR1).patch(`/trips/stops/${store?.id}/depart`).expect(200);
     }
     expect(await reversals()).toEqual([]);
     expect(await f.balance()).toBe(0n);

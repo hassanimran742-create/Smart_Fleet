@@ -9,7 +9,8 @@ import { formatPkDateTime } from '@smartfleet/shared-utils';
 import { ConfirmationService, ConfirmationServiceImpl } from '../../../src/modules/confirmation/confirmation.interface';
 import { RateLimitService, type RateLimitStore } from '../../../src/common/rate-limit/rate-limit.service';
 import { confirmationTokenHash } from '../../../src/modules/confirmation/confirmation-token';
-import { confirmationToken } from '../../helpers/customer-links';
+import { windowSecondsLeft } from '../../../src/modules/confirmation/public/page-limits';
+import { confirmationToken, customerLinks, recipientToken } from '../../helpers/customer-links';
 import { getTestPrisma } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
 import type { StandardData } from '../../helpers/standard-data';
@@ -26,6 +27,7 @@ import {
   freshStandard,
   pageCalls,
   patchConfirmation,
+  recipientsOf,
   setSetting,
   textOf,
   waitForSends,
@@ -87,7 +89,9 @@ describeDb('the confirmation page /c/:token', () => {
 
     for (const res of responses) {
       const body = res.text.split(token).join('');
-      for (const banned of ['Sana', '+923001234567', '03001234567', '0300 1234567', 'House 14', 'Rs ', '480', 'paisa']) {
+      // No money: 'Rs ', 'paisa' and D1's cost as a bare number. D1 (X1) costs North's one flat Rs 250 (ADR-08),
+      // so '250', which also catches '25000' paisa; '480' was its cost under the old per-size rule (Rs 250 + 2 × Rs 40 + Rs 150).
+      for (const banned of ['Sana', '+923001234567', '03001234567', '0300 1234567', 'House 14', 'Rs ', '480', '250', 'paisa']) {
         expect({ banned, found: body.includes(banned) }).toEqual({ banned, found: false });
       }
       expect(body).not.toMatch(CYLINDER_NUMBER);
@@ -379,6 +383,56 @@ describeDb('the confirmation page /c/:token', () => {
     }
     expectSafetyLast(aGet.text);
     expectSafetyLast(fGet.text);
+  });
+
+  it("CNF-054 (the page) a recipient's text and WhatsApp links behave like the primary one in every state, and the per-link POST limit counts them", async () => {
+    const [a, b, c] = await delivered(3);
+    // The office texts and WhatsApps the main number: one MAIN recipient per link, with its two tokens.
+    const tokensOf = async (d: X1Delivery) => {
+      await customerLinks(app).send(std.SA1, d.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(200);
+      const [main] = await recipientsOf(d.order.id);
+      return { main, share: await recipientToken(main.id, 'SHARE'), sms: await recipientToken(main.id, 'SMS') };
+    };
+    const ra = await tokensOf(a);
+    const rb = await tokensOf(b);
+    const rc = await tokensOf(c);
+
+    // PENDING: the main page and the step pages, exactly as on the primary link (never a name or a number).
+    for (const token of [ra.share, ra.sms]) {
+      const main = await page().get(token).expect(200);
+      expect(textOf(main.text)).toContain('Did you get your delivery?');
+      expect(textOf(main.text)).toContain(`Order ${a.order.shortCode}`);
+      for (const banned of ['Sana', '0300 1234567', '+923001234567']) expect(main.text.includes(banned)).toBe(false);
+      await page().get(token, '/other').expect(200);
+    }
+    // The per-link POST limit counts a recipient's token on its own: 6 refused posts, then the 7th is refused.
+    if (windowSecondsLeft(600) < 60) await new Promise((resolve) => setTimeout(resolve, windowSecondsLeft(600) * 1000 + 250));
+    for (let i = 1; i <= 6; i++) await page().answer(ra.share, 'OTHER', 'x').expect(400);
+    expect((await page().answer(ra.share, 'YES')).status).toBe(429);
+    // The SMS-class token of the same person is another link: it still answers.
+    const answered = await page().answer(ra.sms, 'YES').expect(303);
+    expect(answered.headers.location).toBe(`/c/${ra.sms}?done=1`);
+    expect(textOf((await page().path('get', answered.headers.location).expect(200)).text)).toContain('Thank you!');
+    expect(await confirmationOf(a.order.id)).toMatchObject({ status: 'ANSWERED', response: 'YES', answerSource: 'LINK_SMS', answeredRecipientId: ra.main.id });
+    // ANSWERED: every link of the order shows "You already answered"; the same answer again is "Thank you", another 409.
+    for (const token of [a.token as string, ra.sms]) expect(textOf((await page().get(token).expect(200)).text)).toContain('You already answered');
+    await page().answer(ra.sms, 'YES').expect(303);
+    await page().answer(a.token as string, 'NO').expect(409);
+    expect(await auditRows('confirmation.answer', a.order.id)).toHaveLength(1);
+
+    // EXPIRED and CANCELLED: the same pages as the primary link.
+    await ageLink(b.order.id, new Date(Date.now() - 60_000));
+    for (const token of [rb.share, rb.sms]) {
+      for (const res of [await page().get(token).expect(410), await page().answer(token, 'YES').expect(410)]) {
+        expect(textOf(res.text)).toContain('This link has expired');
+      }
+    }
+    await patchConfirmation(c.order.id, { status: 'CANCELLED' });
+    for (const res of [await page().get(rc.share).expect(410), await page().answer(rc.sms, 'YES').expect(410)]) {
+      expect(textOf(res.text)).toContain('This link is closed');
+    }
+    expect(await confirmationOf(b.order.id)).toMatchObject({ status: 'PENDING', response: null });
+    expect(await confirmationOf(c.order.id)).toMatchObject({ status: 'CANCELLED', response: null });
   });
 
   it('CNF-023 unknown or broken links show a not-found page that leaks nothing', async () => {

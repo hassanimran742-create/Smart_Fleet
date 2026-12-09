@@ -10,3 +10,5 @@ export * from './refill-stage';
 export * from './day-end-stage';
 export * from './messages';
 export * from './day-end-sheet';
+export * from './cylinders';
+export * from './answer-chip';

@@ -6,6 +6,9 @@ import { HamburgerButton, SideMenu } from '../components/SideMenu';
 import { AddCustomerScreen } from '../screens/distributor/AddCustomerScreen';
 import { CasesScreen } from '../screens/distributor/CasesScreen';
 import { CustomersScreen } from '../screens/distributor/CustomersScreen';
+import { AddCylindersScanScreen } from '../screens/distributor/cylinders/AddCylindersScanScreen';
+import { AddCylindersScreen } from '../screens/distributor/cylinders/AddCylindersScreen';
+import { CylindersScreen } from '../screens/distributor/cylinders/CylindersScreen';
 import { DayEndPreviewScreen } from '../screens/distributor/dayend/DayEndPreviewScreen';
 import { DayEndScreen } from '../screens/distributor/dayend/DayEndScreen';
 import { EditCustomerScreen } from '../screens/distributor/EditCustomerScreen';
@@ -42,8 +45,8 @@ export interface TopupPrefill {
 }
 
 /**
- * The shop app's routes (UX_MOBILE S2–S12b, Inc 2 S13–S15b, Inc 3 S16–S20; shop spec §4). Typed, so
- * every `navigate` names a real screen with the right params. Home is first: it is the initial route.
+ * The shop app's routes (UX_MOBILE S2–S12b, Inc 2 S13–S15b, Inc 3 S16–S20, b1208 S21–S22b; shop spec §4).
+ * Typed, so every `navigate` names a real screen with the right params. Home is first: it is the initial route.
  */
 export type DistributorStackParams = {
   Home: undefined;
@@ -75,17 +78,17 @@ export type DistributorStackParams = {
   NewRefill: undefined;
   /** [Inc 3] S18 one refill: its count, timeline, driver and (before pickup) its cancel. */
   RefillDetail: { refillId: string };
-  /** [Inc 2] Open customer problems; reached from Home only while `features.confirmations` is on. */
+  /** [Inc 2] Open customer problems; b1208: every kind, reached from Home whatever the confirmation switch. */
   Cases: undefined;
   /** [Inc 2] S13 the vans coming back; Home opens the scan straight away when there is one van. */
   ReceiveList: undefined;
   /** [Inc 2] S13 scanning one van's cylinders into the store. */
   ReceiveScan: { vehicleId: string };
   /**
-   * [Inc 2] S15b. `orderId`: opened from that order's customer answer card ("Fix number"), so a number
-   * that needs a new link makes the order ask "Make a new link?".
+   * [Inc 2] S15b. b1208: from Customers (the edit button) and from an order's answer card ("Fix it"). A fixed
+   * number needs no new link: every send resolves the customer's number as it is then (U-26.7).
    */
-  EditCustomer: { clientId: string; orderId?: string };
+  EditCustomer: { clientId: string };
   /**
    * [Inc 3] S19 one day's day-end; reached from Home only while `features.dayEnd` is on. `date` is the
    * business date the flow started with (Home passes the day that waits for the shop, Check and send its
@@ -94,6 +97,12 @@ export type DistributorStackParams = {
   DayEnd: { date?: string } | undefined;
   /** [Inc 3] S20 the differences of the upload just made, and "Send for approval". */
   DayEndPreview: { date: string };
+  /** b1208 (change 8) S21: what is in the store, and "Add cylinders" while shops may add them. */
+  Cylinders: undefined;
+  /** b1208 S22: one batch's maker, size, test date and state. */
+  AddCylinders: undefined;
+  /** b1208 S22b: scanning the batch's cylinders, each with its tare. */
+  AddCylindersScan: { makerId: string; cylinderTypeId: string; testDate: string; state: 'FULL' | 'EMPTY' };
 };
 
 const Stack = createNativeStackNavigator<DistributorStackParams>();
@@ -159,6 +168,9 @@ export function DistributorStack() {
           component={DayEndPreviewScreen}
           options={{ title: t('dayEnd.preview.title') }}
         />
+        <Stack.Screen name="Cylinders" component={CylindersScreen} options={{ title: t('cylinders.title') }} />
+        <Stack.Screen name="AddCylinders" component={AddCylindersScreen} options={{ title: t('cylinders.add') }} />
+        <Stack.Screen name="AddCylindersScan" component={AddCylindersScanScreen} options={{ title: t('cylinders.add') }} />
       </Stack.Navigator>
       <SideMenu visible={menuOpen} onClose={() => setMenuOpen(false)} variant="distributor" />
     </>

@@ -2,6 +2,8 @@
  * [Inc 3] The day-end module's pure parts (API_CONTRACT §10.2), without a database: the upload's ZIP check
  * (signature, real unzipped size, lying headers), the workbook written and read back, and the row rules in
  * their contract order. The DAY cases themselves run end to end in the e2e suites of this folder.
+ * b1208 (change 8): sheet format 2: the "Cylinder" column holds the label, every cylinder is listed, and there
+ * is no Extra cylinders sheet.
  */
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
@@ -24,7 +26,7 @@ import {
   shopOfficeNote,
   stageOf,
 } from '../../../src/modules/day-end/day-end-core';
-import { applyRowRules, matchSize, type DistributorCylinder, type SizeOption } from '../../../src/modules/day-end/day-end-rows';
+import { applyRowRules, type DistributorCylinder } from '../../../src/modules/day-end/day-end-rows';
 import { buildDaySheetWorkbook, cellText, loadDayWorkbook, readAbout, readUploadedRows, type UploadedDaySheet } from '../../../src/modules/day-end/day-end-workbook';
 import { hasZipSignature, inspectZip } from '../../../src/modules/day-end/day-end-zip';
 
@@ -38,16 +40,13 @@ const ABOUT = {
   sheetFileId: '22222222-2222-4222-8222-222222222222',
 };
 
-const SIZES: SizeOption[] = [
-  { cylinderTypeId: 't-11', label: '11.8 kg', code: 'STD_11_8KG', name: '11.8 kg', weightKg: 11.8 },
-  { cylinderTypeId: 't-15', label: '15 kg', code: 'STD_15KG', name: '15 kg', weightKg: 15 },
-  { cylinderTypeId: 't-45', label: '45.4 kg', code: 'STD_45_4KG', name: 'LPG 45.4 kg', weightKg: 45.4 },
-];
-
 function cylinder(shortNo: number, over: Partial<DistributorCylinder> = {}): DistributorCylinder {
   return {
     id: `c-${shortNo}`,
     shortNo,
+    makerShortName: null,
+    serialNorm: null,
+    label: `AG-C${String(shortNo).padStart(4, '0')}`,
     cylinderTypeId: 't-11',
     state: 'FULL',
     custodyType: 'STORE',
@@ -58,6 +57,11 @@ function cylinder(shortNo: number, over: Partial<DistributorCylinder> = {}): Dis
   };
 }
 
+/** b1208: a cylinder registered by maker + serial (no old number). */
+function stamped(maker: string, serial: string): DistributorCylinder {
+  return cylinder(0, { id: `c-${maker}-${serial}`, shortNo: null, makerShortName: maker, serialNorm: serial, label: `${maker} ${serial}` });
+}
+
 const STOCK: DistributorCylinder[] = [
   cylinder(1),
   cylinder(2),
@@ -66,10 +70,18 @@ const STOCK: DistributorCylinder[] = [
   cylinder(5, { state: 'LOST' }),
   cylinder(6, { state: 'FAULTY' }),
   cylinder(42),
+  stamped('ALP', '240225'),
+  stamped('BET', '240225'),
+  stamped('ALP', '240226'),
+  // An old cylinder that got its stamps: its label is the maker's, its old number still names it.
+  cylinder(7, { makerShortName: 'FAS', serialNorm: '777001', label: 'FAS 777001' }),
 ];
 
+/** Every maker's short name: FAS, ALP and BET have cylinders here; GAS has none. */
+const MAKERS = new Set(['ALP', 'BET', 'FAS', 'GAS']);
+
 function rules(sheet: Partial<UploadedDaySheet>) {
-  return applyRowRules({ distributorCode: 'AG', cylinders: STOCK, sizes: SIZES, sheet: { cylinders: sheet.cylinders ?? [], extra: sheet.extra ?? [] } });
+  return applyRowRules({ distributorCode: 'AG', cylinders: STOCK, makerShortNames: MAKERS, sheet: { cylinders: sheet.cylinders ?? [], extra: sheet.extra ?? [] } });
 }
 
 function row(n: number, number: string, where = '', state = '', why = '') {
@@ -111,7 +123,7 @@ function zipOf(name: string, content: Buffer, opts: { method?: 0 | 8; declaredSi
 
 describe('day-end upload: the ZIP check (API_CONTRACT §10.2 check 3)', () => {
   it('accepts a real workbook and reports its unzipped size', async () => {
-    const sheet = await buildDaySheetWorkbook({ about: ABOUT, rows: [], sizes: ['11.8 kg'], createdAt: new Date() });
+    const sheet = await buildDaySheetWorkbook({ about: ABOUT, rows: [], createdAt: new Date() });
     expect(hasZipSignature(sheet)).toBe(true);
     const check = inspectZip(sheet, LIMIT);
     expect(check.ok).toBe(true);
@@ -159,14 +171,14 @@ describe('day-end upload: the ZIP check (API_CONTRACT §10.2 check 3)', () => {
 });
 
 describe('day-end sheet: the workbook written and read back', () => {
-  it('has the contract layout: Cylinders, Extra cylinders and the very hidden About', async () => {
+  it('DAY-028 has the format-2 layout: Cylinders (the label first) and the very hidden About, no Extra cylinders sheet', async () => {
     const bytes = await buildDaySheetWorkbook({
       about: ABOUT,
       rows: [
-        { number: 'AG-C0001', size: '11.8 kg', appWhere: 'In my store', appState: 'Full' },
-        { number: 'AG-C0035', size: '45.4 kg', appWhere: 'Missing', appState: '' },
+        { cylinder: 'AG-C0001', size: '11.8 kg', appWhere: 'In my store', appState: 'Full' },
+        { cylinder: 'AG-C0035', size: '45.4 kg', appWhere: 'Missing', appState: '' },
+        { cylinder: 'ALP 240225', size: '11.8 kg', appWhere: 'In my store', appState: 'Full' },
       ],
-      sizes: ['11.8 kg', '15 kg', '45.4 kg'],
       createdAt: new Date('2026-10-21T15:00:00Z'),
     });
     const book = await loadDayWorkbook(bytes, { maxRows: DAY_SHEET_LIMITS.maxRowsPerSheet });
@@ -174,20 +186,22 @@ describe('day-end sheet: the workbook written and read back', () => {
     const workbook = book as ExcelJS.Workbook;
     expect(workbook.worksheets.map((sheet) => [sheet.name, sheet.state])).toEqual([
       ['Cylinders', 'visible'],
-      ['Extra cylinders', 'visible'],
       ['About', 'veryHidden'],
     ]);
-    const header = (workbook.getWorksheet('Cylinders') as ExcelJS.Worksheet).getRow(1);
+    const sheet = workbook.getWorksheet('Cylinders') as ExcelJS.Worksheet;
+    const header = sheet.getRow(1);
     expect(DAY_SHEET_CYLINDER_HEADERS.map((_, i) => cellText(header.getCell(i + 1).value))).toEqual([...DAY_SHEET_CYLINDER_HEADERS]);
-    const extraHeader = (workbook.getWorksheet('Extra cylinders') as ExcelJS.Worksheet).getRow(1);
-    expect(DAY_SHEET_EXTRA_HEADERS.map((_, i) => cellText(extraHeader.getCell(i + 1).value))).toEqual([...DAY_SHEET_EXTRA_HEADERS]);
+    expect(cellText(header.getCell(1).value)).toBe('Cylinder');
+    expect(sheet.getColumn(1).width).toBe(20);
     expect(readAbout(workbook)).toEqual(ABOUT);
+    expect(readAbout(workbook)?.format).toBe('smart-fleet-day-end/2');
     expect(Object.keys(readAbout(workbook) ?? {})).toEqual([...DAY_SHEET_ABOUT_KEYS]);
     const rows = readUploadedRows(workbook);
     expect(rows).toEqual({
       cylinders: [
         { row: 2, number: 'AG-C0001', where: '', state: '', why: '' },
         { row: 3, number: 'AG-C0035', where: '', state: '', why: '' },
+        { row: 4, number: 'ALP 240225', where: '', state: '', why: '' },
       ],
       extra: [],
     });
@@ -209,13 +223,22 @@ describe('day-end sheet: the workbook written and read back', () => {
     expect(await loadDayWorkbook(tooMany, { maxRows: DAY_SHEET_LIMITS.maxRowsPerSheet })).toBeNull();
     expect(await loadDayWorkbook(Buffer.from('not a workbook'), { maxRows: 10 })).toBeNull();
 
-    // Header case and spaces don't matter; a missing sheet or a changed word does.
+    // Header case and spaces don't matter; a missing sheet or a changed word does. b1208 (format 2): an Extra
+    // cylinders sheet left in a file is ignored, whatever it holds.
     const loose = new ExcelJS.Workbook();
     loose.addWorksheet(' cylinders ').addRow(DAY_SHEET_CYLINDER_HEADERS.map((header) => `  ${header.toUpperCase()} `));
-    loose.addWorksheet('Extra Cylinders').addRow([...DAY_SHEET_EXTRA_HEADERS]);
+    const extra = loose.addWorksheet('Extra Cylinders');
+    extra.addRow([...DAY_SHEET_EXTRA_HEADERS]);
+    extra.addRow(['AG-C0099', '11.8 kg', 'Empty']);
     expect(readUploadedRows(loose)).toEqual({ cylinders: [], extra: [] });
-    (loose.getWorksheet('Extra Cylinders') as ExcelJS.Worksheet).getCell('B1').value = 'Weight';
+    extra.getCell('B1').value = 'Weight';
+    expect(readUploadedRows(loose)).toEqual({ cylinders: [], extra: [] });
+    // The format-1 header "Cylinder number" is a changed header now.
+    (loose.getWorksheet(' cylinders ') as ExcelJS.Worksheet).getCell('A1').value = 'Cylinder number';
     expect(readUploadedRows(loose)).toBeNull();
+    const noCylinders = new ExcelJS.Workbook();
+    noCylinders.addWorksheet('Extra cylinders').addRow([...DAY_SHEET_EXTRA_HEADERS]);
+    expect(readUploadedRows(noCylinders)).toBeNull();
   });
 
   it('reads cells as people see them: numbers, rich text, formulas and links', () => {
@@ -290,49 +313,48 @@ describe('day-end upload: the row rules (API_CONTRACT §10.2, G09-04, G09-05)', 
     for (const id of ['c-1', 'c-3', 'c-4', 'c-5', 'c-6']) expect(result.counts.get(id)?.note).toBeNull();
   });
 
-  it('checks an Extra cylinders row in the contract order and keeps the number in its normal form', () => {
+  it('DAY-028 reads a Cylinder cell as the label, an old number or a serial; a changed cell or a cylinder not listed is refused', () => {
     const result = rules({
-      extra: [
-        { row: 2, number: '99', size: '11.8kg', state: 'Empty' },
-        { row: 3, number: 'AG-0098', size: '11.8 kg', state: 'Empty' },
-        { row: 4, number: 'BG-C0001', size: '11.8 kg', state: 'Full' },
-        { row: 5, number: 'AG-C0042', size: '11.8 kg', state: 'Full' },
-        { row: 6, number: 'c0099', size: '15', state: 'Full' },
-        { row: 7, number: 'AG-C0097', size: '', state: 'Empty' },
-        { row: 8, number: 'AG-C0096', size: '15 kg', state: '' },
-        { row: 9, number: 'AG-C0095', size: '45.4 KG', state: 'damaged' },
+      cylinders: [
+        row(2, 'ALP 240225', 'In my store', 'Empty', 'Gas used at the shop'), // the label, as the sheet writes it
+        row(3, ' bet   240225 ', 'Missing', '', 'Not found'), // case and spaces don't matter
+        row(4, 'ALP-240226'), // a maker + serial reading
+        row(5, 'FAS 777001', 'In my store', 'Damaged', 'Valve leaks'), // an old cylinder's new label
+        row(6, 'AG-C0007'), // the same cylinder by its old number: read once
+        row(7, '240225'), // a bare serial of two makers' cylinders: can't tell which
+        row(8, '999999'), // a bare serial of none: the cell was changed
+        row(9, 'XYZ 777'), // not a maker: only a serial, of none
+        row(10, 'GAS 123456'), // a maker's label that isn't on the list
+        row(11, 'ALP 240227'), // ALP's, but not on the list
+        row(12, 'BG-C0001'), // another shop's old number
+        row(13, 'AG-C0099'), // an old number not on the list
       ],
     });
-    expect(result.errors.map((error) => [error.sheet, error.row, error.code])).toEqual([
-      ['EXTRA', 3, 'NUMBER_INVALID'],
-      ['EXTRA', 4, 'OTHER_SHOP_NUMBER'],
-      ['EXTRA', 5, 'ON_LIST'],
-      ['EXTRA', 6, 'DUPLICATE_NUMBER'],
-      ['EXTRA', 7, 'SIZE_UNKNOWN'],
-      ['EXTRA', 8, 'STATE_UNKNOWN'],
+    expect(result.errors.map((error) => [error.row, error.code])).toEqual([
+      [6, 'DUPLICATE_NUMBER'],
+      [7, 'NUMBER_INVALID'],
+      [8, 'NUMBER_INVALID'],
+      [9, 'NUMBER_INVALID'],
+      [10, 'NOT_ON_LIST'],
+      [11, 'NOT_ON_LIST'],
+      [12, 'OTHER_SHOP_NUMBER'],
+      [13, 'NOT_ON_LIST'],
     ]);
-    expect(result.extras).toEqual([
-      { row: 2, shortNo: 99, sheetKey: 'AG-C0099', cylinderTypeId: 't-11', sizeLabel: '11.8 kg', state: 'EMPTY' },
-      { row: 9, shortNo: 95, sheetKey: 'AG-C0095', cylinderTypeId: 't-45', sizeLabel: '45.4 kg', state: 'FAULTY' },
-    ]);
+    for (const error of result.errors) expect(error).toMatchObject({ sheet: 'CYLINDERS', message: DAY_END_ROW_ERROR_EN[error.code] });
+    expect(result.counts.get('c-ALP-240225')).toEqual({ row: 2, reportedPlace: 'STORE', reportedState: 'EMPTY', note: 'Gas used at the shop' });
+    expect(result.counts.get('c-BET-240225')).toEqual({ row: 3, reportedPlace: 'NOT_FOUND', reportedState: null, note: 'Not found' });
+    expect(result.counts.get('c-ALP-240226')).toEqual({ row: 4, reportedPlace: null, reportedState: null, note: null });
+    expect(result.counts.get('c-7')).toEqual({ row: 5, reportedPlace: 'STORE', reportedState: 'FAULTY', note: 'Valve leaks' });
+    // One serial of one cylinder names it; an old short number still names its old cylinder.
+    const single = rules({ cylinders: [row(2, '240226'), row(3, 'C0007'), row(4, '42')] });
+    expect(single.errors).toEqual([]);
+    expect([...single.counts.keys()]).toEqual(['c-ALP-240226', 'c-7', 'c-42']);
   });
 
-  it('lists the Cylinders rows before the Extra rows, each top to bottom', () => {
-    const result = rules({
-      cylinders: [row(4, 'AG-C0099'), row(9, 'x')],
-      extra: [{ row: 2, number: 'AG-C0001', size: '11.8 kg', state: 'Full' }],
-    });
-    expect(result.errors.map((error) => `${error.sheet}:${error.row}`)).toEqual(['CYLINDERS:4', 'CYLINDERS:9', 'EXTRA:2']);
-  });
-
-  it('matches sizes by their words, their weight or their code', () => {
-    expect(matchSize('11.8 kg', SIZES)?.cylinderTypeId).toBe('t-11');
-    expect(matchSize('11,8', SIZES)?.cylinderTypeId).toBe('t-11');
-    expect(matchSize('15KG', SIZES)?.cylinderTypeId).toBe('t-15');
-    expect(matchSize('std_45_4kg', SIZES)?.cylinderTypeId).toBe('t-45');
-    expect(matchSize('LPG 45.4 kg', SIZES)?.cylinderTypeId).toBe('t-45');
-    expect(matchSize('12 kg', SIZES)).toBeNull();
-    expect(matchSize('', SIZES)).toBeNull();
+  it('DAY-028 has no Extra cylinders rules: the rows are read top to bottom', () => {
+    const result = rules({ cylinders: [row(4, 'AG-C0099'), row(9, 'x')] });
+    expect(result.errors.map((error) => `${error.sheet}:${error.row}:${error.code}`)).toEqual(['CYLINDERS:4:NOT_ON_LIST', 'CYLINDERS:9:NUMBER_INVALID']);
+    expect(Object.keys(result)).toEqual(['errors', 'counts']);
   });
 });
 

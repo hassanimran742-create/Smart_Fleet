@@ -1,11 +1,14 @@
 /**
  * REVIEW (contract-compat): error paths the installed 0.1.0 apps can reach with their own bodies (no
  * X-App-* headers, no Idempotency-Key). Each answer must be the §2.1 envelope with a catalogue code and a
- * plain message (the old screens show `message`); none may be a 500. Writes the answers to the review
- * scratchpad for reading; the assertions are the contract's.
+ * plain message (the old screens show `message`); none may be a 500. Writes the answers to
+ * <os temp dir>/smartfleet-review/contract-compat/error-paths.json for reading; the assertions are the
+ * contract's.
  */
 import type { INestApplication } from '@nestjs/common';
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { createTestApp } from '../../helpers/app';
@@ -17,8 +20,8 @@ import { setCompanyAccount } from '../../money/money-fixtures';
 
 jest.setTimeout(120_000);
 const API = '/api/v1';
-const OUT =
-  'C:/Users/Experts/AppData/Local/Temp/claude/d--smart-fleet/57654f05-d43e-46ff-b258-2d1d56cada85/scratchpad/review/contract-compat/error-paths.json';
+// A portable path (it pointed into one review session's scratchpad, which no longer exists).
+const OUT = path.join(os.tmpdir(), 'smartfleet-review', 'contract-compat', 'error-paths.json');
 
 describeDb('REVIEW contract-compat: installed-app error paths', () => {
   let app: INestApplication;
@@ -33,8 +36,14 @@ describeDb('REVIEW contract-compat: installed-app error paths', () => {
   });
 
   afterAll(async () => {
-    fs.writeFileSync(OUT, JSON.stringify(seen, null, 1));
-    await app?.close();
+    try {
+      // The folder may not exist yet (a missing one made this throw ENOENT and fail the suite).
+      fs.mkdirSync(path.dirname(OUT), { recursive: true });
+      fs.writeFileSync(OUT, JSON.stringify(seen, null, 1));
+    } finally {
+      // Close the app even if the write fails, so it doesn't stay alive for the later suites in this worker.
+      await app?.close();
+    }
   });
 
   const shop = () => ({ ...authHeader(std.DA.actor), 'Content-Type': 'application/json' });

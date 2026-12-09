@@ -69,6 +69,7 @@ enum CylinderEventType {
   REGISTERED // Inc 2: bulk-registered into the home store (source REGISTRATION)
   FILLED // Inc 3: a refill's fill scan at the station (VEHICLE → VEHICLE; the state changes on the store's receive)
   ADJUSTED // Inc 3: an approved day-end fix (source DAY_END_FIX, the sheet's reason)
+  HANDOVER_UNDONE // b1208: the driver undid a hand-over on an open visit (CLIENT → the trip's van, the state kept, the visit's GIVEN row deleted)
 }
 
 // Inc 2: how a cylinder move was recorded.
@@ -76,7 +77,7 @@ enum CylinderEventSource {
   SCAN // a QR scan
   TYPED // a cylinder number typed in (logged: audit custody.typed_entry)
   MANUAL // the office, with a reason (cylinder_events_reason_chk)
-  REGISTRATION // bulk-register
+  REGISTRATION // a registration without a scan (bulk register, pilot setup, day-end); b1208: a registration by maker + serial records SCAN or TYPED
   DAY_END_FIX // Inc 3: an approved day-end fix; the reason is required (cylinder_events_reason_chk)
 }
 
@@ -114,6 +115,41 @@ enum MessageStatus {
   DELIVERED
   FAILED
   SKIPPED // mock provider or test mode
+}
+
+// b1208: who a confirmation link was sent to (confirmation_recipients.kind). The server decides it from the number.
+enum ConfirmationRecipientKind {
+  MAIN // the customer's main number (clients.phone)
+  SECOND // the customer's second number (clients.second_phone)
+  OTHER // another person, saved as a client_contacts row
+}
+
+// b1208: how an answer came in (delivery_confirmations.answer_source).
+enum ConfirmationAnswerSource {
+  LINK // the order's own (primary) link: sent before b1208, an old shop app's share, the office's copied link
+  LINK_SMS // a recipient's link inside a text the server sent (the token never reached any app)
+  LINK_SHARED // a recipient's link passed on from a phone or by the office (WhatsApp)
+  SMS_REPLY // a numbered text reply from the recipient's number
+}
+
+// b1208: how the "Customer's OK" step closed without the customer's answer (delivery_confirmations.no_answer_source).
+enum ConfirmationNoAnswerSource {
+  DRIVER // the driver tapped "Finish without answer"
+  TRIP_FINISHED // still unanswered when the trip finished (only while confirmation.noAnswerAtTripEnd is on)
+  LINK_EXPIRED // still unanswered when the link expired on a trip never finished (only while confirmation.noAnswerAtTripEnd is on; no user)
+}
+
+// b1208: what an incoming text did (inbound_messages.outcome).
+enum InboundReplyOutcome {
+  RECORDED // saved as the answer
+  SAME_ANSWER // the link was already answered with the same answer: nothing changed
+  ALREADY_ANSWERED // already answered with another answer: nothing changed
+  CLOSED // the link had expired (or was cancelled): nothing changed
+  NO_MATCH // no text of ours went to that number recently (or it isn't a Pakistani mobile)
+  NOT_UNDERSTOOD // no 1–4 and none of the four answer phrases
+  STAFF_NUMBER // the sender's number belongs to a staff login
+  REPLIES_OFF // confirmation.smsReplies.enabled is off
+  CONFIRMATIONS_OFF // confirmation.enabled is off
 }
 
 enum VehicleStatus {
@@ -514,6 +550,9 @@ model Client {
   notes            String?
   /// The Idempotency-Key of POST /clients: a retry returns this customer (API_CONTRACT §4.2).
   clientRequestId  String?  @map("client_request_id") @db.Uuid
+  /// b1208: an optional second mobile, E.164 +923XXXXXXXXX, never the main one (CHECK clients_second_phone_chk).
+  /// Not unique: two customers may share it. Set by the shop (POST /clients, PATCH /clients/:id).
+  secondPhone      String?  @map("second_phone")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -521,6 +560,7 @@ model Client {
   user        User?            @relation(fields: [userId], references: [id])
   addresses   ClientAddress[]
   orders      Order[]
+  contacts    ClientContact[]
 
   @@unique([distributorId, clientRequestId])
   /// One customer per phone number within a distributor (inc1b; POST /clients checks it first).
@@ -546,6 +586,38 @@ model ClientAddress {
   @@map("client_addresses")
 }
 
+// b1208: other people who received a customer's order and the link (change 7). Added by a driver at the
+// door ("Someone else") or by the office; the shop sees and removes them. Archived, never deleted.
+// ClientContactsService is the only writer.
+model ClientContact {
+  id                String                @id @default(uuid()) @db.Uuid
+  clientId          String                @map("client_id") @db.Uuid
+  /// The client's distributor, for scoping (no foreign key).
+  distributorId     String                @map("distributor_id") @db.Uuid
+  name              String                @db.VarChar(80)
+  /// E.164 mobile (CHECK client_contacts_phone_chk).
+  phoneE164         String                @map("phone_e164")
+  /// The driver or office user who added it (no foreign key, DATA_MODEL §1 rule 5).
+  addedByUserId     String?               @map("added_by_user_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at")
+  /// Last picked as a recipient.
+  lastUsedAt        DateTime?             @map("last_used_at")
+  /// What this person answered last (CHECK client_contacts_last_answer_chk: set with lastAnsweredAt).
+  lastAnswer        ConfirmationResponse? @map("last_answer")
+  lastAnsweredAt    DateTime?             @map("last_answered_at")
+  /// The order of that answer (no foreign key).
+  lastAnswerOrderId String?               @map("last_answer_order_id") @db.Uuid
+  /// Removed by the shop, or pushed out by the 10-person cap.
+  archivedAt        DateTime?             @map("archived_at")
+
+  client     Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  recipients ConfirmationRecipient[]
+
+  @@unique([clientId, phoneE164])
+  @@index([clientId, archivedAt])
+  @@map("client_contacts")
+}
+
 // ---------- CYLINDERS ----------
 
 model CylinderType {
@@ -566,12 +638,46 @@ model CylinderType {
   @@map("cylinder_types")
 }
 
+/// b1208 (change 8): the makers the office keeps (ADR-27 "Cylinder identity"). A cylinder is identified by
+/// maker + stamped serial.
+model CylinderMaker {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// As people say it ("Fast Gas"): 2–60 characters, trimmed.
+  name      String
+  /// The name for matching: a–z and 0–9 only ("fastgas"), so "Fast-Gas" and "fast gas" are one maker.
+  nameKey   String   @unique @map("name_key")
+  /// 2–6 capitals or digits, a letter first ("FAS"): the first word of every label ("FAS 240225").
+  /// Never a distributor code; locked once a cylinder uses the maker.
+  shortName String   @unique @map("short_name")
+  /// An archived maker can't be picked for a new cylinder; its cylinders keep it.
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cylinders Cylinder[]
+
+  @@map("cylinder_makers")
+}
+
 // Every cylinder has exactly one holder (custodyType + custodyId: a store, a van or a customer), and
 // only a scan, the office's logged manual delivery or an approved day-end fix changes it (ADR-13).
 model Cylinder {
   id             String        @id @default(uuid()) @db.Uuid
-  serial         String        @unique
-  qrCode         String        @unique @map("qr_code")
+  /// The stamped serial (S.NO) as shown ("240225": trimmed, upper-case, single spaces) for a cylinder with a
+  /// maker. An old cylinder without stamps keeps the value its registration wrote, never used to find it.
+  /// b1208 (change 8): no longer unique, serials repeat across makers.
+  serial         String
+  /// b1208: the serial for matching, A–Z and 0–9 only. Set exactly when makerId is (cylinders_maker_serial_chk).
+  serialNorm     String?       @map("serial_norm")
+  /// b1208: the maker; null for an old cylinder without stamps (shown by its AG-C label).
+  makerId        String?       @map("maker_id") @db.Uuid
+  /// b1208: test date (T.D), the first day of its month ("12.25" is 2025-12-01).
+  testDate       DateTime?     @map("test_date") @db.Date
+  /// b1208: tare weight (T.W), kg, one decimal.
+  tareKg         Decimal?      @map("tare_kg") @db.Decimal(4, 1)
+  /// The old printed label's QR value. b1208: null for a cylinder registered by maker + serial (its QR holds the
+  /// serial; cylinders_findable_chk: a maker or a QR value).
+  qrCode         String?       @unique @map("qr_code")
   distributorId  String        @map("distributor_id") @db.Uuid
   cylinderTypeId String        @map("cylinder_type_id") @db.Uuid
   /// Inc 2: the number on the label, per distributor (from Distributor.nextCylinderNo). Shown AG-C0042
@@ -588,6 +694,7 @@ model Cylinder {
 
   distributor   Distributor     @relation(fields: [distributorId], references: [id])
   cylinderType  CylinderType    @relation(fields: [cylinderTypeId], references: [id])
+  maker         CylinderMaker?  @relation(fields: [makerId], references: [id], onDelete: Restrict)
   lastEvent     CylinderEvent?  @relation("CylinderLastEvent", fields: [lastEventId], references: [id], onDelete: SetNull)
   events        CylinderEvent[] @relation("CylinderEvents")
   transferLines TransferLine[]
@@ -595,6 +702,9 @@ model Cylinder {
   refillLines   FillingOrderCylinder[]
   dayCloseLines DayCloseLine[]
 
+  /// b1208: maker + serial is unique across every distributor (cylinders_maker_id_serial_norm_key).
+  @@unique([makerId, serialNorm])
+  @@index([serialNorm])
   @@unique([distributorId, shortNo])
   @@index([distributorId, cylinderTypeId, state, custodyType])
   @@index([custodyType, custodyId])
@@ -780,7 +890,7 @@ model Order {
   scheduledWindowEnd   DateTime?           @map("scheduled_window_end")
   tripId               String?             @map("trip_id") @db.Uuid
   assignedAt           DateTime?           @map("assigned_at")
-  /// The first load scan on the order's trip: the refund cut-off (orders.deliveryStartedAt).
+  /// The first load scan on the order's trip while the order is on it: the refund cut-off (orders.deliveryStartedAt).
   loadStartedAt        DateTime?           @map("load_started_at")
   onTheWayAt           DateTime?           @map("on_the_way_at")
   /// Written once.
@@ -796,6 +906,14 @@ model Order {
   failedAt             DateTime?           @map("failed_at")
   failureReasonCode    String?             @map("failure_reason_code") // DeliveryFailureReason
   failureNote          String?             @map("failure_note")
+  /// b1208: why fewer cylinders were given than ordered (GiveShortReason), set when the visit finished short (the
+  /// driver's finish, or the office's "Mark delivered…"). Codes, not words (DATA_MODEL §1 rule 4).
+  giveShortReasonCode     String?          @map("give_short_reason_code")
+  giveShortNote           String?          @map("give_short_note") @db.VarChar(300)
+  /// b1208: why fewer came back than expected (TakeBackShortReason), copied from the visit's finish. The migration
+  /// backfills it from trip_stops.notes. A 0.1.0 finish records OTHER with no note.
+  takeBackShortReasonCode String?          @map("take_back_short_reason_code")
+  takeBackShortNote       String?          @map("take_back_short_note") @db.VarChar(300)
   clientConfirmedAt     DateTime?           @map("client_confirmed_at")
   emptiesHandedOverAt   DateTime?           @map("empties_handed_over_at")
   createdAt             DateTime            @default(now()) @map("created_at")
@@ -951,7 +1069,8 @@ model DeliveryConfirmation {
   /// The Idempotency-Key of the last new link, for its replay.
   lastNewLinkKey String?               @map("last_new_link_key") @db.Uuid
   status         ConfirmationStatus    @default(PENDING)
-  /// delivered_at + confirmation.linkTtlHours; never extended.
+  /// delivered_at + confirmation.linkTtlHours; extended only when the office makes a new link after it expired
+  /// (b1208, U-25).
   expiresAt      DateTime              @map("expires_at")
   /// NULL = the customer's number is not a valid mobile; refreshed from the customer on every new link.
   phoneE164      String?               @map("phone_e164")
@@ -960,11 +1079,25 @@ model DeliveryConfirmation {
   response       ConfirmationResponse?
   comment        String?               @db.VarChar(300)
   respondedAt    DateTime?             @map("responded_at")
+  /// b1208: set once, when the step closed without an answer; kept after a later answer
+  /// (CHECK delivery_confirmations_no_answer_chk).
+  noAnswerAt       DateTime?                   @map("no_answer_at")
+  noAnswerSource   ConfirmationNoAnswerSource? @map("no_answer_source")
+  /// b1208: the driver (DRIVER), whoever finished the trip (TRIP_FINISHED), NULL for LINK_EXPIRED (the system).
+  /// No foreign key (DATA_MODEL §1 rule 5).
+  noAnswerByUserId String?                     @map("no_answer_by_user_id") @db.Uuid
+  /// b1208: how the answer came in; NULL until ANSWERED (CHECK delivery_confirmations_attribution_chk).
+  answerSource        ConfirmationAnswerSource? @map("answer_source")
+  /// b1208: the recipient whose link or number answered; NULL for the primary link. A plain UUID with no
+  /// foreign key (confirmation_recipients points back here, and a cycle would block the pilot reset).
+  answeredRecipientId String?                   @map("answered_recipient_id") @db.Uuid
   createdAt      DateTime              @default(now()) @map("created_at")
   updatedAt      DateTime              @updatedAt @map("updated_at")
 
-  order    Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  messages OutboundMessage[]
+  order      Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  messages   OutboundMessage[]
+  recipients ConfirmationRecipient[]
+  replies    InboundMessage[]
 
   @@index([status, expiresAt])
   @@index([distributorId, createdAt])
@@ -976,10 +1109,10 @@ model DeliveryConfirmation {
 model OutboundMessage {
   id                String         @id @default(uuid()) @db.Uuid
   channel           MessageChannel
-  /// mock | eocean | share-whatsapp | share-sms | share-sheet | share-copy
+  /// mock | http (b1208) | eocean | share-whatsapp | share-sms | share-sheet | share-copy
   provider          String
   toPhoneE164       String?        @map("to_phone_e164")
-  /// sms.deliveryConfirm.v1
+  /// sms.deliveryConfirm.v1 | sms.deliveryConfirm.v2 (b1208: with the numbered-reply line)
   templateKey       String         @map("template_key")
   locale            String         @default("en")
   bodyRedacted      String         @map("body_redacted") @db.VarChar(320)
@@ -987,7 +1120,8 @@ model OutboundMessage {
   providerMessageId String?        @map("provider_message_id")
   /// MOCK_PROVIDER, NOT_A_TEST_PHONE, INVALID_NUMBER, ...
   errorCode         String?        @map("error_code")
-  /// confirm:<orderId>:v<n>:sms | share:<orderId>:<Idempotency-Key, or a new uuid>
+  /// confirm:<orderId>:v<n>:sms | share:<orderId>:<Idempotency-Key, or a new uuid> |
+  /// b1208: send:<orderId>:<Idempotency-Key>
   idempotencyKey    String         @unique @map("idempotency_key")
   confirmationId    String?        @map("confirmation_id") @db.Uuid
   /// The link version the message carried; reach and lastMessage read only the current one.
@@ -995,14 +1129,89 @@ model OutboundMessage {
   orderId           String?        @map("order_id") @db.Uuid
   distributorId     String?        @map("distributor_id") @db.Uuid
   createdByUserId   String?        @map("created_by_user_id") @db.Uuid
+  /// b1208: the sender's role at send time (DRIVER, DISTRIBUTOR for old shop shares, SUPER_ADMIN); NULL = the
+  /// system (the automatic text). CHECK outbound_messages_sent_by_role_chk.
+  sentByRole        UserRole?      @map("sent_by_role")
+  /// b1208: the recipient this send went to (NULL for rows before b1208 and for primary-link shares).
+  recipientId       String?        @map("recipient_id") @db.Uuid
   createdAt         DateTime       @default(now()) @map("created_at")
   sentAt            DateTime?      @map("sent_at")
 
-  confirmation DeliveryConfirmation? @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  confirmation DeliveryConfirmation?  @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  recipient    ConfirmationRecipient? @relation(fields: [recipientId], references: [id], onDelete: Restrict)
 
   @@index([status, createdAt])
   @@index([orderId, createdAt])
+  @@index([recipientId])
+  /// b1208: the reply match, the newest text to a number.
+  @@index([toPhoneE164, createdAt])
   @@map("outbound_messages")
+}
+
+// b1208: one row per number a confirmation's link was addressed to (changes 5–7). Each has two derived
+// tokens; only their sha256 is stored (CUSTOMER_PAGE §2). Kind, name and number are frozen when the row is made.
+model ConfirmationRecipient {
+  id              String                    @id @default(uuid()) @db.Uuid
+  confirmationId  String                    @map("confirmation_id") @db.Uuid
+  /// The confirmation's distributor (no foreign key).
+  distributorId   String                    @map("distributor_id") @db.Uuid
+  kind            ConfirmationRecipientKind
+  /// Set exactly for OTHER (CHECK confirmation_recipients_kind_chk).
+  clientContactId String?                   @map("client_contact_id") @db.Uuid
+  /// E.164 mobile (CHECK confirmation_recipients_phone_chk).
+  phoneE164       String                    @map("phone_e164")
+  /// OTHER: the person's name then; else NULL.
+  name            String?                   @db.VarChar(80)
+  /// The confirmation's link version the hashes belong to.
+  tokenVersion    Int                       @map("token_version")
+  smsTokenHash    String                    @unique @map("sms_token_hash") @db.Char(64)
+  shareTokenHash  String                    @unique @map("share_token_hash") @db.Char(64)
+  /// No foreign key (DATA_MODEL §1 rule 5).
+  createdByUserId String?                   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime                  @default(now()) @map("created_at")
+
+  confirmation DeliveryConfirmation @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  contact      ClientContact?       @relation(fields: [clientContactId], references: [id], onDelete: Restrict)
+  messages     OutboundMessage[]
+  replies      InboundMessage[]
+
+  @@unique([confirmationId, phoneE164])
+  @@index([clientContactId])
+  @@map("confirmation_recipients")
+}
+
+// b1208: every incoming text (change 5), kept with what it did. The body is the customer's own words, cut to 320.
+model InboundMessage {
+  id                String                @id @default(uuid()) @db.Uuid
+  channel           MessageChannel        @default(SMS)
+  /// The live provider's name ("mock", "http").
+  provider          String
+  /// "sim-<uuid>" for a simulation.
+  providerMessageId String                @map("provider_message_id") @db.VarChar(200)
+  /// NULL: not a Pakistani mobile.
+  fromPhoneE164     String?               @map("from_phone_e164")
+  /// The sender as received, trimmed and cut.
+  fromRaw           String                @map("from_raw") @db.VarChar(32)
+  body              String                @db.VarChar(320)
+  receivedAt        DateTime              @map("received_at")
+  parsedAnswer      ConfirmationResponse? @map("parsed_answer")
+  /// NULL only inside the receiving transaction.
+  outcome           InboundReplyOutcome?
+  confirmationId    String?               @map("confirmation_id") @db.Uuid
+  recipientId       String?               @map("recipient_id") @db.Uuid
+  /// No foreign key.
+  distributorId     String?               @map("distributor_id") @db.Uuid
+  /// Test mode only (no foreign key).
+  simulatedByUserId String?               @map("simulated_by_user_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  confirmation DeliveryConfirmation?  @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  recipient    ConfirmationRecipient? @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerMessageId])
+  @@index([fromPhoneE164, createdAt])
+  @@index([confirmationId, createdAt])
+  @@map("inbound_messages")
 }
 
 // ---------- PAYMENTS / LEDGER ----------
@@ -1188,6 +1397,8 @@ enum AlertType {
   CUSTOMER_PROBLEM // Inc 2: a case, opened by a confirmation answer; the answer is in context
   VAN_NOT_EMPTY // Inc 2: a van holding cylinders at the cut-off, or a run finished with leftovers
   DAY_END_SUBMITTED // Inc 3: a shop sent its day-end for approval (resource the day; approve and send-back resolve it)
+  CUSTOMER_HAD_NONE // b1208: a case: a visit's take-back was short with "Customer had none" (context CustomerHadNoneContext)
+  CUSTOMER_NO_ANSWER // b1208: a case: the visit ended without the customer's answer (context CustomerNoAnswerContext)
 }
 
 // User-defined alert rules. Evaluated lazily when the admin opens the

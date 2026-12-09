@@ -476,3 +476,186 @@ describe('paisaSchema', () => {
     expect(fail(paisaSchema(), null).fields).toEqual([{ path: '', code: 'REQUIRED' }]);
   });
 });
+
+// ---------- b1208 (owner batch 2026-12-08, BUILD_SPEC §3.2) ----------
+
+import {
+  adminCylindersQuerySchema,
+  casesQuerySchema,
+  confirmationRecipientSchema,
+  createCylinderMakerSchema,
+  cylinderHistoryQuerySchema,
+  cylinderMakersQuerySchema,
+  cylinderStampsSchema,
+  finishStopSchema,
+  manualDeliveryV2Schema,
+  myCasesQuerySchema,
+  noAnswerSchema,
+  refillScanSchema,
+  registerCylindersSchema,
+  sendConfirmationSchema,
+  smsReplySimulateSchema,
+  storeScanSchema,
+  tareKgSchema,
+  testMonthSchema,
+  topupProofSchema,
+  tripScanSchema,
+  updateClientSchema,
+  updateCylinderMakerSchema,
+} from '..';
+
+describe('b1208 visits: fewer at the door and Undo', () => {
+  const scan = { scanId: ID, stopId: ID2, code: 'AG-C0042', entryMethod: 'QR' };
+
+  it('a finish may say why fewer were given; OTHER needs a note of 3', () => {
+    expect(ok(finishStopSchema, { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } })).toEqual({ giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } });
+    expect(fail(finishStopSchema, { giveShort: { reasonCode: 'OTHER' } }).fields).toEqual([
+      { path: 'giveShort.note', code: 'NOTE_REQUIRED', params: { min: 3 } },
+    ]);
+    expect(fail(finishStopSchema, { giveShort: { reasonCode: 'CUSTOMER_KEPT' } }).fields).toEqual([{ path: 'giveShort.reasonCode', code: 'INVALID_CHOICE' }]);
+    expect(ok(finishStopSchema, { giveShort: { reasonCode: 'OTHER', note: 'Short of cash' }, takeBackShort: { reasonCode: 'CUSTOMER_KEPT' } })).toEqual({
+      giveShort: { reasonCode: 'OTHER', note: 'Short of cash' },
+      takeBackShort: { reasonCode: 'CUSTOMER_KEPT' },
+    });
+  });
+
+  it('the office may name no cylinder (the driver gave them) and say why fewer were given', () => {
+    const body = { reason: 'Driver forgot the finish' };
+    expect(ok(manualDeliveryV2Schema, body)).toEqual({ ...body, cylinders: [] });
+    expect(ok(manualDeliveryV2Schema, { ...body, cylinders: [], giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } })).toEqual({
+      ...body,
+      cylinders: [],
+      giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' },
+    });
+    expect(fail(manualDeliveryV2Schema, { ...body, giveShort: { reasonCode: 'OTHER', note: 'x' } }).fields).toEqual([
+      { path: 'giveShort.note', code: 'TOO_SHORT', params: { min: 3 } },
+    ]);
+  });
+
+  it('an UNDO_HANDOVER read needs no return state, and every scan may name the maker picked', () => {
+    expect(ok(tripScanSchema, { ...scan, action: 'UNDO_HANDOVER' })).toEqual({ ...scan, action: 'UNDO_HANDOVER' });
+    expect(ok(tripScanSchema, { ...scan, action: 'UNDO_HANDOVER', entryMethod: 'TYPED', makerId: ID })).toMatchObject({ makerId: ID });
+    expect(fail(tripScanSchema, { ...scan, action: 'TAKE_BACK' }).errorCode).toBe('SCAN_RETURN_STATE_REQUIRED');
+    expect(fail(tripScanSchema, { ...scan, action: 'HANDOVER', makerId: 'ALP' }).fields).toEqual([{ path: 'makerId', code: 'INVALID_ID' }]);
+    expect(ok(tripScanSchema, { ...scan, action: 'HANDOVER', makerId: '' })).toEqual({ ...scan, action: 'HANDOVER' });
+    expect(ok(storeScanSchema, { scanId: ID, code: '240225', entryMethod: 'TYPED', makerId: ID2 })).toMatchObject({ makerId: ID2 });
+    expect(ok(refillScanSchema, { scanId: ID, phase: 'PICKUP', code: '240225', entryMethod: 'QR', makerId: ID2 })).toMatchObject({ makerId: ID2 });
+  });
+});
+
+describe('b1208 cases, sends, recipients and text replies', () => {
+  it('the case lists take one kind or CASES; the shop may leave the type out', () => {
+    for (const type of ['CASES', 'CUSTOMER_PROBLEM', 'CUSTOMER_HAD_NONE', 'CUSTOMER_NO_ANSWER']) {
+      expect(ok(casesQuerySchema, { type })).toEqual({ type, status: 'OPEN', limit: 30 });
+    }
+    expect(fail(casesQuerySchema, { type: 'LOW_STOCK' }).fields).toEqual([{ path: 'type', code: 'INVALID_CHOICE' }]);
+    expect(ok(myCasesQuerySchema, {})).toEqual({ limit: 30 });
+    expect(ok(myCasesQuerySchema, { type: 'CASES' })).toEqual({ type: 'CASES', limit: 30 });
+    expect(fail(myCasesQuerySchema, { type: 'CASE' }).fields).toEqual([{ path: 'type', code: 'INVALID_CHOICE' }]);
+  });
+
+  it('a recipient is MAIN, SECOND, a saved person or someone new with a name and a number', () => {
+    expect(ok(confirmationRecipientSchema, { kind: 'MAIN' })).toEqual({ kind: 'MAIN' });
+    expect(ok(confirmationRecipientSchema, { kind: 'SECOND' })).toEqual({ kind: 'SECOND' });
+    expect(ok(confirmationRecipientSchema, { kind: 'OTHER', contactId: ID })).toEqual({ kind: 'OTHER', contactId: ID });
+    expect(ok(confirmationRecipientSchema, { kind: 'NEW', name: ' Ali ', phone: '0301 2345678' })).toEqual({ kind: 'NEW', name: 'Ali', phone: '0301 2345678' });
+    expect(fail(confirmationRecipientSchema, { kind: 'NEW', name: '', phone: '0301 2345678' }).fields).toEqual([{ path: 'name', code: 'REQUIRED' }]);
+    expect(fail(confirmationRecipientSchema, { kind: 'NEW_OTHER', name: 'Ali', phone: '0301 2345678' }).fields).toEqual([{ path: 'kind', code: 'INVALID_CHOICE' }]);
+    expect(fail(confirmationRecipientSchema, { kind: 'OTHER' }).fields).toEqual([{ path: 'contactId', code: 'REQUIRED' }]);
+  });
+
+  it('a send names its channel, and WhatsApp and text name a recipient', () => {
+    expect(ok(sendConfirmationSchema, { channel: 'COPY' })).toEqual({ channel: 'COPY' });
+    expect(ok(sendConfirmationSchema, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } })).toEqual({ channel: 'WHATSAPP', recipient: { kind: 'MAIN' } });
+    expect(fail(sendConfirmationSchema, { channel: 'SMS' }).fields).toEqual([{ path: 'recipient', code: 'REQUIRED' }]);
+    expect(fail(sendConfirmationSchema, { channel: 'EMAIL', recipient: { kind: 'MAIN' } }).fields).toEqual([{ path: 'channel', code: 'INVALID_CHOICE' }]);
+    expect(ok(noAnswerSchema, { anything: 1 })).toEqual({});
+  });
+
+  it('a simulated reply keeps the text exactly as typed (up to 320)', () => {
+    expect(ok(smsReplySimulateSchema, { from: '0300 1234567', text: ' 1 ' })).toEqual({ from: '0300 1234567', text: ' 1 ' });
+    expect(ok(smsReplySimulateSchema, { from: '0300 1234567', text: '2', providerMessageId: 'sim-1' })).toMatchObject({ providerMessageId: 'sim-1' });
+    expect(fail(smsReplySimulateSchema, { from: '0300 1234567', text: '' }).fields).toEqual([{ path: 'text', code: 'REQUIRED' }]);
+    expect(fail(smsReplySimulateSchema, { from: '0300 1234567', text: 'x'.repeat(321) }).fields).toEqual([{ path: 'text', code: 'TOO_LONG', params: { max: 320 } }]);
+  });
+});
+
+describe('b1208 customers: the second number', () => {
+  it('a new customer may have a second number; blank is none', () => {
+    const body = { name: 'Sana', phone: '0300 1234567' };
+    expect(ok(createClientSchema, { ...body, secondPhone: '0321 7650000' })).toMatchObject({ secondPhone: '0321 7650000' });
+    expect(ok(createClientSchema, { ...body, secondPhone: '  ' }).secondPhone).toBeUndefined();
+  });
+
+  it('an edit leaves it, changes it, or removes it with blank or null', () => {
+    expect(ok(updateClientSchema, {})).toEqual({});
+    expect(ok(updateClientSchema, { secondPhone: '0321 7650000' })).toEqual({ secondPhone: '0321 7650000' });
+    expect(ok(updateClientSchema, { secondPhone: '' })).toEqual({ secondPhone: null });
+    expect(ok(updateClientSchema, { secondPhone: null })).toEqual({ secondPhone: null });
+  });
+});
+
+describe('b1208 cylinders: makers, registration and stamps', () => {
+  const batch = { makerId: ID, cylinderTypeId: ID2, testDate: '2025-12', cylinders: [{ serial: '240225', tareKg: 13.5 }] };
+
+  it('reads a test month and a tare of one decimal (13.25 is refused)', () => {
+    expect(ok(testMonthSchema, ' 2025-12 ')).toBe('2025-12');
+    expect(fail(testMonthSchema, '12.25').fields).toEqual([{ path: '', code: 'INVALID_TEST_DATE' }]);
+    expect(fail(testMonthSchema, '2025-13').fields).toEqual([{ path: '', code: 'INVALID_TEST_DATE' }]);
+    expect(ok(tareKgSchema, 13.5)).toBe(13.5);
+    expect(ok(tareKgSchema, 1)).toBe(1);
+    expect(ok(tareKgSchema, 150)).toBe(150);
+    for (const bad of [13.25, 0.5, 150.1, 200]) expect(fail(tareKgSchema, bad).fields).toEqual([{ path: '', code: 'INVALID_TARE' }]);
+    expect(fail(tareKgSchema, '13.5').fields).toEqual([{ path: '', code: 'INVALID_TARE' }]);
+  });
+
+  it('registers a batch: state Full and typed entry by default, 1 to 100 cylinders', () => {
+    expect(ok(registerCylindersSchema, batch)).toEqual({ ...batch, state: 'FULL', cylinders: [{ serial: '240225', tareKg: 13.5, entryMethod: 'TYPED' }] });
+    expect(ok(registerCylindersSchema, { ...batch, state: 'EMPTY', cylinders: [{ serial: '240225', tareKg: 13.5, entryMethod: 'QR', testDate: '2024-01' }] })).toMatchObject({
+      state: 'EMPTY',
+      cylinders: [{ entryMethod: 'QR', testDate: '2024-01' }],
+    });
+    expect(fail(registerCylindersSchema, { ...batch, cylinders: [] }).fields).toEqual([{ path: 'cylinders', code: 'TOO_FEW_ITEMS', params: { min: 1 } }]);
+    expect(fail(registerCylindersSchema, { ...batch, cylinders: [{ serial: '240225', tareKg: 13.25 }] }).fields).toEqual([
+      { path: 'cylinders.0.tareKg', code: 'INVALID_TARE' },
+    ]);
+    expect(fail(registerCylindersSchema, { ...batch, state: 'FAULTY' }).fields).toEqual([{ path: 'state', code: 'INVALID_CHOICE' }]);
+  });
+
+  it('fixes stamps, with an optional size and the office reason', () => {
+    const stamps = { makerId: ID, serial: '240225', testDate: '2025-12', tareKg: 13.5 };
+    expect(ok(cylinderStampsSchema, stamps)).toEqual(stamps);
+    expect(ok(cylinderStampsSchema, { ...stamps, cylinderTypeId: ID2, reason: 'Wrong T.W typed' })).toMatchObject({ cylinderTypeId: ID2, reason: 'Wrong T.W typed' });
+    expect(fail(cylinderStampsSchema, { ...stamps, reason: 'no' }).fields).toEqual([{ path: 'reason', code: 'TOO_SHORT', params: { min: 5 } }]);
+  });
+
+  it('a maker has a name and a short name of 2–6 capitals or digits, a letter first', () => {
+    expect(ok(createCylinderMakerSchema, { name: ' Fast Gas ', shortName: ' fas ' })).toEqual({ name: 'Fast Gas', shortName: 'FAS' });
+    expect(fail(createCylinderMakerSchema, { name: 'Fast Gas', shortName: '1FA' }).fields).toEqual([{ path: 'shortName', code: 'INVALID_FORMAT' }]);
+    expect(fail(createCylinderMakerSchema, { name: 'F', shortName: 'FAS' }).fields).toEqual([{ path: 'name', code: 'TOO_SHORT', params: { min: 2 } }]);
+    expect(ok(updateCylinderMakerSchema, { isActive: false })).toEqual({ isActive: false });
+    expect(fail(updateCylinderMakerSchema, {}).fields).toEqual([{ path: 'name', code: 'REQUIRED' }]);
+  });
+
+  it('reads the maker, history and office list queries', () => {
+    expect(ok(cylinderMakersQuerySchema, { includeArchived: 'true' })).toEqual({ includeArchived: true });
+    expect(ok(cylinderHistoryQuerySchema, { makerId: ID })).toEqual({ makerId: ID });
+    expect(ok(cylinderHistoryQuerySchema, {})).toEqual({});
+    expect(ok(adminCylindersQuerySchema, { distributorId: ID, typed: '1', addedFrom: '2026-12-01', q: 'ALP' })).toEqual({
+      distributorId: ID,
+      typed: true,
+      addedFrom: '2026-12-01',
+      q: 'ALP',
+      limit: 30,
+    });
+    expect(fail(adminCylindersQuerySchema, {}).fields).toEqual([{ path: 'distributorId', code: 'REQUIRED' }]);
+  });
+});
+
+describe('b1208 top-ups: the screenshot added later', () => {
+  it('needs the uploaded file id', () => {
+    expect(ok(topupProofSchema, { proofFileId: ID })).toEqual({ proofFileId: ID });
+    expect(fail(topupProofSchema, {}).fields).toEqual([{ path: 'proofFileId', code: 'REQUIRED' }]);
+    expect(fail(topupProofSchema, { proofFileId: 'x' }).fields).toEqual([{ path: 'proofFileId', code: 'INVALID_ID' }]);
+  });
+});

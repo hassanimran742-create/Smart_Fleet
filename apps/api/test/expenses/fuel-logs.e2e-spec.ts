@@ -8,6 +8,7 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { localDate } from '@smartfleet/shared-utils';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -131,10 +132,16 @@ describeDb('expenses: driver fuel logs', () => {
     // Step 5.
     await setSwitch(true, 'Fuel log test').expect(200);
     const logged = await http(app).post('/api/v1/fuel-refills').set(authHeader(std.DR1.actor)).send(driverBody).expect(201);
-    const summary = await expensesApi(app).summary(std.SA1.actor).expect(200);
+    const newLog = await db().fuelRefill.findUniqueOrThrow({ where: { id: logged.body.id } });
+    expect(newLog).toMatchObject({ driverId: std.DR1.id });
+    // The driver's log is stamped by the real clock (refill_at defaults to now()), while the expenses clock
+    // stays on 22 Oct 2026: the default range (that clock's month, October 2026) misses it once the calendar
+    // has moved on. So ask for the old log's Karachi day through the new log's: both logs, on any date.
+    const bothLogs = { from: localDate(old.refillAt), to: localDate(newLog.refillAt) };
+    const summary = await expensesApi(app).summary(std.SA1.actor, bothLogs).expect(200);
+    // Rs 1,500 (old log) + Rs 1,200 (driver's log): 150000 + 120000 = 270000 paisa, 2 logs.
     expect(summary.body.fuelLogs).toMatchObject({ totalPaisa: '270000', count: 2 });
     expect(summary.body.byType.find((t: { code: string }) => t.code === 'PETROL')).toBeUndefined();
-    expect(await db().fuelRefill.findUniqueOrThrow({ where: { id: logged.body.id } })).toMatchObject({ driverId: std.DR1.id });
     await setSwitch(false, 'Fuel log test over').expect(200);
     const again = await http(app)
       .post('/api/v1/fuel-refills')

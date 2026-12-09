@@ -1,6 +1,9 @@
 import { toAsciiDigits } from './digits';
 
-/** What a human number counts (ADR-22). */
+/**
+ * What a human number counts (ADR-22). b1208: `CYLINDER` is the **old label** number (a cylinder without stamps,
+ * "AG-C0042"); a cylinder with a maker + serial is shown by its label "FAS 240225" (`formatCylinderLabel`).
+ */
 export type HumanNoKind = 'ORDER' | 'TOPUP' | 'REFILL' | 'CYLINDER';
 
 const HUMAN_NO_FORMAT: Readonly<Record<HumanNoKind, { prefix: string; width: number }>> = {

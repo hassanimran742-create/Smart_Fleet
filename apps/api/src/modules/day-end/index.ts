@@ -15,5 +15,5 @@ export { DayEndOfficeService } from './day-end-office.service';
 export { DAY_RESOURCE_TYPE } from './day-end-core';
 export { dayEndTodayCard } from './day-end-today';
 export { buildDaySheetWorkbook, loadDayWorkbook, readAbout, readUploadedRows, XLSX_MIME_TYPE } from './day-end-workbook';
-export { applyRowRules, matchSize } from './day-end-rows';
+export { applyRowRules, readCylinderCell } from './day-end-rows';
 export { hasZipSignature, inspectZip } from './day-end-zip';

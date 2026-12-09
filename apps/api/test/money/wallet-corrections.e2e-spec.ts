@@ -9,6 +9,7 @@ import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb, walletMismatches } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import { seedProofFile } from '../helpers/factories';
 import { http as client } from '../helpers/http';
 import { createStandardData, x1OrderBody, type StandardData } from '../helpers/standard-data';
 import { auditRows, balanceOf, expectRunningBalances, key, minutesAgo, seedTopup, setCompanyAccount } from './money-fixtures';
@@ -55,11 +56,13 @@ describeDb('money: wallet corrections', () => {
       db().distributor.update({ where: { id: std.DA.id }, data: { advanceBalancePaisa: 300_000n } }),
     ]);
     await setCompanyAccount(app);
+    // b1208 (change 9): with its screenshot, so the office can approve it.
+    const proof = await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id });
     const request = await http()
       .post('/api/v1/payments/topup-requests')
       .set(authHeader(std.DA.actor))
       .set('Idempotency-Key', key('1', 1))
-      .send({ amountPaisa: 200000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' })
+      .send({ amountPaisa: 200000, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: proof.id })
       .expect(201);
     expect(request.body.shortCode).toBe('AG-T001');
     await http()

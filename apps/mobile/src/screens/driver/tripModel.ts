@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
   ReturnState,
+  StopConfirmDto,
   StopProgress,
   StopProgressLine,
   TripDetailDto,
@@ -10,9 +11,9 @@ import type {
   VanCounts,
   VanLeftoverCylinder,
 } from '@smartfleet/shared-types';
-import { businessDate, formatNo, localDate, type BusinessDayOptions } from '@smartfleet/shared-utils';
-import type { DriverStepState, IconName } from '../../ui';
-import type { SizeLine } from '../../ui/scan';
+import { businessDate, deriveAnswerChip, formatNo, localDate, type BusinessDayOptions } from '@smartfleet/shared-utils';
+import type { AnswerChipState, DriverStepState, IconName } from '../../ui';
+import type { ScanRead, SizeLine } from '../../ui/scan';
 
 /** The store stop's progress (API_CONTRACT §9.3): per size, what the trip needs and what is loaded. */
 export type PickupProgress = Extract<StopProgress, { type: 'STORE_PICKUP' }>;
@@ -95,6 +96,32 @@ export function hasOpenStop(trip: TripDetail): boolean {
 }
 
 /**
+ * b1208 (trips §2.6, R8): what comes back to the store from the van: the trip's van list without the fulls still
+ * owed to an open visit of the run (`outForDelivery`). Null without the list (an older server): callers fall back
+ * to the counts as before. Once every visit is closed nothing is out for delivery, so it is the whole list.
+ */
+export function comingBackOf(trip: Pick<TripDetail, 'van'>): VanLeftoverCylinder[] | null {
+  const cylinders = trip.van?.cylinders;
+  if (!Array.isArray(cylinders)) return null;
+  return cylinders.filter((cylinder) => cylinder.outForDelivery !== true);
+}
+
+/** b1208 (trips §2.6): the fulls on the van still owed to the trip's open visits: "Keep 3 full for your customers.". */
+export function keepForCustomersOf(trip: Pick<TripDetail, 'van'>): number {
+  return (trip.van?.cylinders ?? []).filter((cylinder) => cylinder.outForDelivery === true).length;
+}
+
+/**
+ * b1208 (trips §2.6): the visits that joined since the screen first saw the trip (`firstSeen`, the DELIVERY stop
+ * ids then), in trip order, cancelled ones left out: Load's "Usman added to this trip".
+ */
+export function addedVisitIds(firstSeen: ReadonlySet<string>, trip: TripDetail): string[] {
+  return deliveryStops(trip)
+    .filter((stop) => stop.status !== 'CANCELLED' && !firstSeen.has(stop.id))
+    .map((stop) => stop.id);
+}
+
+/**
  * The trip's steps, as the driver sees them (driver spec §1.9): Load at the store, Deliver to each
  * customer, then Unload at the store. Unload isn't a server stop: the shop scans the cylinders in.
  */
@@ -130,7 +157,8 @@ export const STEP_ICON: Record<StepKind, IconName> = { LOAD: 'van', DELIVER: 'cu
  * "Continue trip", the Trip screen's footer and the footer of a finished step:
  * - planned: start the trip;
  * - the load is open: load (a trip is finished only once every stop is closed);
- * - a customer still waits: deliver to the first one, in trip order;
+ * - a customer still waits: b1208 (trips §2.6) the visit in progress (arrived) first, else the first one still
+ *   to do, in trip order (visits can be done in any order, so the one begun is the one to go back to);
  * - nothing left to visit: unload while the trip's van list holds cylinders, else finish the trip;
  * - closed: nothing to do.
  */
@@ -147,7 +175,8 @@ export function nextStep(trip: TripDetail): NextStep {
   if (trip.status === 'PLANNED') return { kind: 'START' };
   const load = loadStopOf(trip);
   if (load && isStopOpen(load)) return { kind: 'LOAD', stop: load };
-  const delivery = deliveryStops(trip).find((stop) => isStopOpen(stop));
+  const visits = deliveryStops(trip);
+  const delivery = visits.find((stop) => stop.status === 'ARRIVED') ?? visits.find((stop) => isStopOpen(stop));
   if (delivery) return { kind: 'DELIVER', stop: delivery };
   return tripVanLeftOf(trip) > 0 ? { kind: 'UNLOAD' } : { kind: 'FINISH' };
 }
@@ -244,6 +273,58 @@ export function progressLines(lines: readonly StopProgressLine[], t: TFunction):
       text: t('scan.sizeProgress', { size: line.sizeLabel, done: Math.min(line.done, line.needed), total: line.needed }),
       complete: line.done >= line.needed,
     }));
+}
+
+/**
+ * b1208 (U-29): a finished visit's answer chip (`deriveAnswerChip` of its customer OK), or null when there is none
+ * to show: no customer OK (before the finish, confirmation off) or a cancelled link.
+ */
+export function answerChipOf(confirm: StopConfirmDto | null | undefined): AnswerChipState | null {
+  const chip = deriveAnswerChip(confirm);
+  return chip === null || chip === 'CANCELLED' ? null : chip;
+}
+
+/**
+ * b1208 review (OWN-4, owner rule 7): the answer came from another person, not the customer (`byOther`, sent by a
+ * server from the review on; an older one never sends it). The trip and visit rows add the grey "Other person" chip
+ * beside the answer chip, so a neighbour's "All received" never reads as the customer's own.
+ */
+export function answeredByOther(confirm: StopConfirmDto | null | undefined): boolean {
+  return confirm?.status === 'ANSWERED' && confirm.byOther === true;
+}
+
+/**
+ * b1208 (U-18, MSG-042): the delivered customers who haven't confirmed yet: DELIVERY stops whose customer OK is
+ * open (PENDING) and wasn't finished without an answer. The Finish trip sheet names them with a neutral line, true
+ * whether `confirmation.noAnswerAtTripEnd` is on or off. With confirmation off no stop has one: 0.
+ */
+export function unconfirmedCount(trip: TripDetail): number {
+  return deliveryStops(trip).filter((stop) => stop.confirm?.status === 'PENDING' && !stop.confirm.noAnswer).length;
+}
+
+/** The driver's scan actions on a trip (API_CONTRACT §9.3); b1208 (change 2b): UNDO_HANDOVER. */
+export type TripScanAction = 'LOAD' | 'HANDOVER' | 'TAKE_BACK' | 'UNDO_HANDOVER';
+
+/**
+ * The body of `POST /trips/:tripId/scans` for one read: its scan id, the stop, the action, the read's own code and
+ * entry method, the tapped state for a take-back, and a position when the phone has one. b1208: the maker picked
+ * on "Which maker?" (`makerId`, cylinders §7.1); an undo is a real read with the same fields (U-12.3).
+ */
+export function tripScanBody(stopId: string, action: TripScanAction, read: ScanRead): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    scanId: read.scanId,
+    stopId,
+    action,
+    code: read.code,
+    entryMethod: read.entryMethod,
+  };
+  if (action === 'TAKE_BACK') body.returnState = read.returnState ?? 'EMPTY';
+  if (read.makerId) body.makerId = read.makerId;
+  if (read.lat !== undefined && read.lng !== undefined) {
+    body.lat = read.lat;
+    body.lng = read.lng;
+  }
+  return body;
 }
 
 /** A cylinder's number as people read it ("AG-C0042"), or its QR value without a number. */

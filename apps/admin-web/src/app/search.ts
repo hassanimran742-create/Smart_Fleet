@@ -158,14 +158,16 @@ export function validateActivitySearch(raw: RawSearch): ActivitySearch {
   };
 }
 
-export const CYLINDERS_TABS = ['stock', 'labels'] as const;
+/** b1208 (cylinders §8.1): In stores · Add cylinders · Stickers · Makers. */
+export const CYLINDERS_TABS = ['stock', 'add', 'stickers', 'makers'] as const;
 export type CylindersTab = (typeof CYLINDERS_TABS)[number];
 
-/** `/cylinders?tab=stock|labels` (legacy inventory and QR label screens). */
+/** `/cylinders?tab=stock|add|stickers|makers`; an old `?tab=labels` link (the QR label screen) opens Stickers. */
 export interface CylindersSearch {
   tab?: CylindersTab;
 }
 export function validateCylindersSearch(raw: RawSearch): CylindersSearch {
+  if (raw.tab === 'labels') return { tab: 'stickers' };
   return { tab: searchChoice(CYLINDERS_TABS, raw.tab) };
 }
 

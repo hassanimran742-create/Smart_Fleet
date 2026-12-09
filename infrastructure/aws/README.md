@@ -98,6 +98,11 @@ throws away: always pass `--labels` under `/pilot` (or copy it out). Exit codes:
 (nothing written), 2 bad arguments, 3 done but the labels file could not be saved (the labels are printed,
 and `GET /cylinders` lists the QR values).
 
+The labels CSV has one row per cylinder the run registered, by shop: Cylinder number (the label, `AG-C0042` or
+`ALP 240225`), QR value (the old QR value, or the serial), Size, State, Shop code, Shop, Maker, Serial, Test date
+(`12.25`) and Tare kg; the last four are empty for an old label. On live, the starting stock is a list of
+cylinders with their stamps (or none): stock by count makes old labels and needs `--test` (API_CONTRACT §10.3).
+
 ## Security model
 
 - `Caddy` is the only container exposed to the internet (ports 80, 443).

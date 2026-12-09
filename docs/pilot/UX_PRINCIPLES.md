@@ -2,7 +2,7 @@
 
 The short rulebook every screen must pass: the shop app, the driver app, the office website and the customer link page, in Inc 1, 2 and 3. It turns the owner's direction of 2026-10-23 (simple, effective and concise, with little text and controls that explain themselves) into rules a builder follows and a reviewer ticks (§10).
 
-**Status (2026-10-23).** The simple-UX pass applied these rules to every Inc 1 screen of the three apps. The Inc 2 and Inc 3 screens are already designed to them: UX_MOBILE §7–§8, UX_ADMIN §3–§4 and CUSTOMER_PAGE §5–§10. The lead's answers to the open questions (for example "No connection", the labelled 200 px sidebar and the answer tones of settled point G07-23) are written into the sections below. TEST_CASES walks the §10 checklist once per surface: UXQ-027 (shop app), UXQ-028 (driver app), UXQ-029 (website), UXQ-031 (customer page, Inc 2), UXQ-032 (the Inc 2 scan screens) and UXQ-033 (the Inc 3 screens). UXQ-030 checks one status look and one connection message across the surfaces, and UXQ-026 the error-text budget.
+**Status (2026-10-23).** The simple-UX pass applied these rules to every Inc 1 screen of the three apps. The Inc 2 and Inc 3 screens are already designed to them: UX_MOBILE §7–§8, UX_ADMIN §3–§4 and CUSTOMER_PAGE §5–§10. The lead's answers to the open questions (for example "No connection", the labelled 200 px sidebar and the answer tones of settled point G07-23) are written into the sections below. TEST_CASES walks the §10 checklist once per surface: UXQ-027 (shop app), UXQ-028 (driver app), UXQ-029 (website), UXQ-031 (customer page, Inc 2), UXQ-032 (the Inc 2 scan screens) and UXQ-033 (the Inc 3 screens). UXQ-030 checks one status look and one connection message across the surfaces, and UXQ-026 the error-text budget. [b1208] The owner's batch of 2026-12-08 (changes 1–9) adds rows to rule 7 (§2), the month sheet and Send to (§3), the "Not confirmed", "Customer had none" and "Screenshot needed" chips (§4.2), cylinder labels and the contact words (§5), each marked [b1208]; its new screens were built to these rules and checked on 2026-12-09 (UX_MOBILE §7, UX_ADMIN §6; TEST_CASES UXQ-035 to UXQ-037).
 
 **Where it sits**
 
@@ -67,9 +67,10 @@ Contents: 1 People · 2 The 16 rules · 3 Which control · 4 Status words and co
 | 16 | **The website follows the same rules.** Tables of 4–6 columns, filter chips, a search box, numbers right-aligned, one primary button per page, details in a side drawer, no walls of text. | Top-ups: tabs, a search box, Amount right-aligned, "Review" opening the drawer; the labelled sidebar at every laptop width. | The Activity log's "What" dropdown of 6 options; the 49-word Suspend dialog; an icon-only menu rail. |
 
 **Rule 7: what asks first.** Keep all of these and add no others.
-- **Phone:** Place order (the review step is the summary, and its button names the amount) · Cancel order · Cancel refill · Mark all delivered (Inc 1) · "Done loading" or "All delivered" pressed before the screen's count is reached (Inc 1: "Only {{done}} of {{total}} scanned. Continue?") · Could not deliver · Finish trip, and finishing with cylinders left · a short take-back · leaving with unsaved scans · Make a new link (the old link stops working) · Send the day-end · Sign out (getting back in needs the password) · Leave without saving.
-- **Website:** Approve or reject a top-up · Record correction · Cancel order · Could not deliver · Mark delivered… (the office's manual delivery) · Activate, suspend or reactivate a distributor · Remove price · Remove expense · Save settings (with a reason) · Turn a feature on (in the save review) · Approve, send back or reopen a day-end.
-- **Acts at once, with a toast:** save a customer, assign a driver (the dialog is the choice), save a price, copy, filters, "I've arrived", start a trip, pick a customer (New order goes on by itself).
+- **Phone:** Place order (the review step is the summary, and its button names the amount) · Cancel order · Cancel refill · Mark all delivered (Inc 1) · "Done loading" or "All delivered" pressed before the screen's count is reached (Inc 1: "Only {{done}} of {{total}} scanned. Continue?") · Could not deliver · Finish trip, and finishing with cylinders left · a short take-back · [b1208] a short delivery ("Delivered 2 of 3 · Why?") · [b1208] Finish without answer ("The shop and the office will see it.") · leaving with unsaved scans ([b1208 review] also the visit's own step changes: "Done delivering", Edit and the Undo of the last one given; a scan being sent counts as unsaved) · Send the day-end · Sign out (getting back in needs the password) · Leave without saving. [b1208] "Make a new link" left this list: no phone makes links now.
+- **Website:** Approve or reject a top-up · Record correction · Cancel order · Could not deliver · Mark delivered… (the office's manual delivery) · Activate, suspend or reactivate a distributor · Remove price · Remove expense · Save settings (with a reason) · Turn a feature on (in the save review) · Approve, send back or reopen a day-end · [b1208] Make a new link… (the old link stops working).
+- **Acts at once, with a toast:** save a customer, assign a driver (the dialog is the choice), save a price, copy, filters, "I've arrived", start a trip, pick a customer (New order goes on by itself), [b1208] remove a saved other person (shop), pick who gets the link (driver: the "Send to" row then names them; no toast), archive or restore a cylinder maker (website).
+- [b1208] **Undo a delivery asks for a scan, not a confirm:** Undo puts the Deliver step in undo mode ("Scan FAS 240225 to put it back on the van."), and only a read of that cylinder (a scan, or its typed serial) undoes it. The read is the confirmation (U-12.3), so a stray tap undoes nothing.
 
 ---
 
@@ -83,7 +84,7 @@ Contents: 1 People · 2 The 16 rules · 3 Which control · 4 Status words and co
 | **A long list** (customers, drivers, zones, stations, addresses) | **PickerSheet** (NEW): search on top (from 9 rows), recent first, `ListRow` rows; a tap picks and closes | `Select` for up to about 15 short names; `RadioCards` when each option needs facts (driver, van, on duty); **SearchSelect** (NEW): a search box over a list, for 7+ options that change (distributors, drivers, areas) or more than 15; `SearchField` and `Table` for a whole page of records | a dropdown of 200 names; a name typed with no suggestions |
 | **A count** (cylinders) | `Stepper` "– 2 +", limits from settings; an order's counts start at 0, with a "Same as last time" chip | a number `TextInput` with min, max and the unit after it (Settings only) | a free text box; a count below 0 |
 | **Money** | `AmountChips` with `columns`, plus "Other amount" opening `RupeeField` (Rs fixed, number pad, grouped as typed); show it with `MoneyText` | `MoneyInput` (Rs prefix, whole rupees; a typed decimal stays visible with "Whole rupees only"); `MoneyText` | "Rs." typed by the person; paisa; a letter keyboard |
-| **A date** | **DateChips** (NEW): Today · Yesterday. The binary has no native date picker, so "Pick" needs a JS calendar sheet; no Inc 1 phone screen asks for a date, so it isn't built yet | **DateChips** (NEW): Today · Yesterday · Pick date (the browser calendar) for a form date; preset chips (Today · Last 7 days · This month · Last month · Custom) for a range | a typed "21/10/2026"; a dropdown of 4 presets |
+| **A date** | **DateChips** (NEW): Today · Yesterday. The binary has no native date picker, so "Pick" needs a JS calendar sheet; no Inc 1 phone screen asks for a date, so it isn't built yet. [b1208] The first phone date control is **MonthPickerSheet** (NEW): a month and a year as chips, for a cylinder's test date (T.D) | **DateChips** (NEW): Today · Yesterday · Pick date (the browser calendar) for a form date; preset chips (Today · Last 7 days · This month · Last month · Custom) for a range | a typed "21/10/2026"; a dropdown of 4 presets |
 | **A phone number** | `PhoneField`: +92 fixed, phone pad, spaced as typed ("300 1234567"), a typed leading 0 dropped, a pasted +92 or 0092 form cleaned | `PhoneInput`: "+92" fixed, then "300 1234567"; a typed 0, +92 or 0092 dropped; the value is still E.164 | a "0300 1234567" placeholder beside the fixed +92, which reads "+92 0300…"; a letter keyboard |
 | **Yes or no** | a question: `SegmentedControl` Yes · No; an instant on/off: the React Native `Switch` with its word ("On duty") | `Switch` (shows On/Off) in Settings; a toggle chip for a list toggle ("Show suspended") | a checkbox beside a sentence; a pop-up for a change that can be undone |
 | **A dangerous or no-undo action** | a cancel or anything that can lose money: a `dangerOutline` `Button` in the content (red outline, the calm danger look), never in the footer. A no-undo step forward ("Finish trip", "Send for approval") stays the footer's main button. Both open `ConfirmSheet`: the title is the verb and the thing, the money is big, the confirm names the amount, the cancel names what stays ("Keep order") | a `ghost-danger` `Button` ("Reject…", "Cancel order…", "Send back…") at the start of the drawer footer or the page actions, opening `useConfirm`, with the focus on "Go back" | "Are you sure? OK / Cancel"; a red main button |
@@ -101,7 +102,8 @@ Contents: 1 People · 2 The 16 rules · 3 Which control · 4 Status words and co
 
 | New | App | Built from | First users |
 |---|---|---|---|
-| PickerSheet | phone `ui/` | `ConfirmSheet`'s sheet shell (`SheetFrame`: scrim, handle, 220 ms slide, Back closes it), `Field` for search (shown above 8 rows), `ListRow` | Change address on New order, Customers (blocked row), refill station (more than 6), Send link (Inc 2, no search), Inc 2 lists |
+| PickerSheet | phone `ui/` | `ConfirmSheet`'s sheet shell (`SheetFrame`: scrim, handle, 220 ms slide, Back closes it), `Field` for search (shown above 8 rows), `ListRow` | Change address on New order, Customers (blocked row), refill station (more than 6), Send link (Inc 2, no search), Inc 2 lists, [b1208] Send to (the driver's Customer's OK: who gets the link; search above 8 rows) and "More makers", the list titled "Maker" (the shop's Add cylinders); the Inc 2 Send link sheet is gone |
+| MonthPickerSheet [b1208] | phone `ui/` | the `SheetFrame` shell; `ChoiceChips columns={4}` for the year (this year and the 11 before, "Older" for more) and the month; a preview line "12.25"; [Done] once both are picked | the test date (T.D) on Add cylinders and the Fix sheet (shop app) |
 | ChoiceChips | phone `ui/` | `screens/distributor/shared/FilterChips.tsx`, moved into `ui/` as it is (the old file is gone) | History filters (`columns={3}`), refill sizes (`columns={2}`), area suggestions, the Inc 2 No label sheet, day-end difference kinds |
 | AddMore | phone and website `ui/` | a ghost `Button` with the `plus` icon; it stays open once opened. The website adds a `toggle` variant ("Activity (n)") | Add customer (Area, Notes), Tell us you paid (Transaction ID), Edit customer (Inc 2, note), the add-distributor drawer (CNIC, email), the price drawer, the correction's link, the expense drawer (Van, Driver, Receipt), every drawer's Activity |
 | Fab | phone `ui/` | the primary `Button` look (brand, radius md, 56 dp) plus `elevation.sheet`; `Screen` gives it a slot and `FAB_CLEARANCE` | My orders "+ New order", Customers and New order step 1 "+ Add customer", Refills "+ New refill" |
@@ -166,6 +168,7 @@ Contents: 1 People · 2 The 16 rules · 3 Which control · 4 Status words and co
 | | NONE | No delivery cost | No delivery cost | Grey |
 | | cancelled and kept (shop list rows only; not a status) | No refund | No refund | Grey |
 | **Top-up** | BEING_CHECKED | Being checked | To check | Amber |
+| | [b1208] being checked without its screenshot (`needsProof`; shown in place of Being checked, never a stage) | Screenshot needed | No screenshot | Amber · `photo` / lucide `ImagePlus` |
 | | ADDED | Added | Approved | Green |
 | | NOT_ADDED | Not added | Rejected | Red |
 | **Trip** (website) | PLANNED | | Not started | Grey |
@@ -190,12 +193,17 @@ Contents: 1 People · 2 The 16 rules · 3 Which control · 4 Status words and co
 | **Customer problem** (case, Inc 2; the Alerts page uses the same) | OPEN | Open | Open | Red |
 | | ACKNOWLEDGED (Alerts only) | | Seen | Amber |
 | | RESOLVED | Sorted | Sorted | Green |
+| **Problem kind** [b1208] (the chip of a problem row) | CUSTOMER_PROBLEM | the answer chip below | the answer chip below | as the answer |
+| | CUSTOMER_HAD_NONE | Customer had none | Customer had none | Amber · `warn` / TriangleAlert |
+| | CUSTOMER_NO_ANSWER | Not confirmed (the answer chip UNCONFIRMED) | Not confirmed | Red |
 | **Customer answer** (Inc 2; settled point G07-23) | YES | Customer: all received | Customer: all received | Green |
 | | PARTLY | Customer: partly received | Customer: partly received | Amber · `warn` (not the clock) |
 | | NO | Customer: not received | Customer: not received | Red |
 | | OTHER | Customer sent a note | Customer sent a note | Amber · `warn` (not the clock) |
 | | PENDING | Waiting for customer | Waiting for customer | Amber · clock |
 | | EXPIRED | No answer | No answer | Grey |
+| | [b1208] UNCONFIRMED (not answered, and a "Not confirmed" problem is open; `deriveAnswerChip`) | Not confirmed | Not confirmed | Red · `error` / lucide `CircleAlert` |
+| **Who answered** [b1208 review] (a second chip right after a given answer's chip; owner rule 7) | another person gave the answer (`byOther`, `answeredBy.kind` OTHER) | Other person | Other person | Grey · no icon (phone) / the neutral circle (website) |
 | **Day-end** (Inc 3) | NOT_STARTED | Not sent | Waiting for sheet | Grey |
 | | READY | Ready to send | Sheet uploaded | Blue · `upload` |
 | | WAITING_FOR_APPROVAL | Waiting for office | To approve | Amber |
@@ -234,7 +242,7 @@ Buttons keep their verbs: the driver's "Could not deliver" and the office's "Cou
 - Sentence case everywhere, banners too ("Training · test money only"). No capitals for emphasis.
 - Digits for numbers: "3 cylinders", "2 of 3". Never "three", "3/5" or "60%".
 - Money only through `formatRs` and `MoneyText`: "Rs 3,450", "+Rs 5,000", "−Rs 250". Never "Rs.", "PKR", ".00" or "/-".
-- Times through `formatWhen` (phone) and `format.ts` (website): "Today, 4:12 pm", "Mon 19 Oct". Numbers through `formatNo`: "AG-0142", "AG-T031".
+- Times through `formatWhen` (phone) and `format.ts` (website): "Today, 4:12 pm", "Mon 19 Oct". Numbers through `formatNo`: "AG-0142", "AG-T031". [b1208] A cylinder by its label (`formatCylinderLabel`, or the server's `shortCode`): the maker's short name and the stamped serial, "FAS 240225"; "AG-C0042" only for an old label. A label never carries a shop code. A test date reads "12.25" and a tare weight "13.5 kg".
 - Phone numbers through `formatPkPhone`: "0300 1234567" as text in the apps and on the customer page, "+92 300 1234567" on the website; a phone field shows "+92" fixed, then "300 1234567". In the apps the two halves are joined by a no-break space (`ui/keepTogether`), and on the customer page the number is a no-wrap span, so a number never splits across two lines (review23 ux-11).
 - A button is a verb and its thing, with the amount after "·": "Place order · pay Rs 250", "Send for checking".
 - Talk to the person: "you" and "your wallet" on the phone. On the website, name the distributor: "Add Rs 5,000 to Ali Gas wallet".
@@ -264,6 +272,14 @@ Buttons keep their verbs: the driver's "Could not deliver" and the office's "Cou
 | the office's buttons | Call office · WhatsApp office | the same | — | — |
 | connection trouble | No connection · Try again | the same | No connection. · Try again | — |
 | the driver's work | (never shown) | trip, never "job" or "run" | trip | — |
+| [b1208] the customer's main number | Mobile number (the form); "Customer's number" (the answer card) | Customer | the customer's number | — |
+| [b1208] the optional extra number | Second number | Second number | Second number | — |
+| [b1208] a person other than the customer who gets the link | Other person; "Confirmed by other person: Ali, 0301 2345678" | Someone else (the last row of "Send to", and its sheet); Other person (the label) | Other person; Someone else (a card of Resend link…) | (never named) |
+| [b1208] an answer sent by text | By text reply | — | text reply | — |
+| [b1208] how an answer came | WhatsApp link · Text link · By text reply | — | WhatsApp link · text link · text reply | — |
+| [b1208] a number of a staff login | Staff number | Staff number | Staff number | — |
+| [b1208] an undone delivery | — | Undo | Delivery undone | — |
+| [b1208] a cylinder | its label, "FAS 240225" | its label | its label | (never: no number, label or serial) |
 
 Why "Unload": "Hand over", "Take back" and "Hand back" look alike at a glance. Load and Unload pair at the store, Deliver and Take back at the customer, and the error texts already say "Unload at the store".
 
@@ -482,8 +498,8 @@ The last column gives the example that was over before the 2026-10-23 pass and t
 
 | Result | See | Feel | Hear (once the 0.2.0 APK is installed) |
 |---|---|---|---|
-| Recorded | a green strip (`scanOk`) with a tick: Inc 1 the verb ("Loaded"), Inc 2 "AG-C0042 · 11.8 kg loaded"; the camera frame turns `scanOk`; the count moves to "3 of 5" | one short buzz (40 ms) | a beep |
-| Already scanned | a grey strip, "Already scanned" (Inc 2: "Already scanned · AG-C0042") | nothing | nothing |
+| Recorded | a green strip (`scanOk`) with a tick: Inc 1 the verb ("Loaded"), Inc 2 "AG-C0042 · 11.8 kg loaded" ([b1208] the label: "FAS 240225 · 11.8 kg loaded"); the camera frame turns `scanOk`; the count moves to "3 of 5" | one short buzz (40 ms) | a beep |
+| Already scanned | a grey strip, "Already scanned" (Inc 2: "Already scanned · AG-C0042"; [b1208] "Already scanned · FAS 240225") | nothing | nothing |
 | Refused | a red strip (`scanError`) with the plain reason, staying until the next good scan; the camera frame turns `scanError`; "Call office" inside when that is the fix | a double buzz | the error tone |
 | Not sent | Inc 1: an amber strip "Not sent" with Retry. Inc 2: one amber row "Not saved: 2" with one Retry that resends every unsaved read | a stutter | |
 | Step complete | the CountBar turns green ("All 3 scanned" in Inc 1, "All 5 loaded" in Inc 2), the main button becomes the filled primary; in Inc 2 the camera stops | a long buzz (200 ms) | a chime |
@@ -501,7 +517,7 @@ The last column gives the example that was over before the 2026-10-23 pass and t
 
 ### 9.4 Hands full
 - Everything works with one thumb: no swipe, long press or double tap is needed.
-- The torch toggle is 56 dp. "Type number" is the fallback when a label can't be read (Inc 2, when switched on).
+- The torch toggle is 56 dp. "Type number" is the fallback when a label can't be read (Inc 2, when switched on). [b1208] It is "Type serial": the serial stamped on the cylinder (S.NO), on a number pad with an ABC/123 toggle.
 - Risky pairs stay apart: "Could not deliver" sits in the content, never beside "Finish visit".
 
 ---
@@ -528,4 +544,4 @@ A reviewer answers each check Yes or No for every screen, in every state. A scre
 **Keeping this file true**
 - A change to a rule here also changes, in the same pull request, the UX doc's copy table, the i18n key, the shared catalogue for an error text, and the TEST_CASES expected text.
 - Each change gets a CHANGELOG.md line, like every other spec change.
-- The checklist is walked as TEST_CASES UXQ-027 (shop app), UXQ-028 (driver app), UXQ-029 (website), UXQ-031 (customer page), UXQ-032 (the Inc 2 scan screens) and UXQ-033 (the Inc 3 screens), each listing the screens and the check numbers that fail.
+- The checklist is walked as TEST_CASES UXQ-027 (shop app), UXQ-028 (driver app), UXQ-029 (website), UXQ-031 (customer page), UXQ-032 (the Inc 2 scan screens) and UXQ-033 (the Inc 3 screens), each listing the screens and the check numbers that fail. [b1208] The owner's batch of 2026-12-08 adds UXQ-035 (the new driver screens), UXQ-036 (the new shop screens) and UXQ-037 (the new office pages and dialogs).

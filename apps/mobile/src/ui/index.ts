@@ -81,6 +81,9 @@ export {
   type SheetFrameProps,
 } from './ConfirmSheet';
 export { PickerSheet, type PickerItem, type PickerSection, type PickerSheetProps } from './PickerSheet';
+// b1208 (change 8): the month sheet of a cylinder's test date (T.D), and its rules.
+export { MonthPickerSheet, type MonthPickerSheetProps } from './MonthPickerSheet';
+export { monthPickOf, monthPreview, testMonthOf, type MonthNumber, type MonthPick } from './monthPickerModel';
 export { StepHeader, type StepHeaderProps } from './StepHeader';
 export { Timeline, type TimelineItem, type TimelineProps, type TimelineState } from './Timeline';
 export { EnvBanner } from './EnvBanner';

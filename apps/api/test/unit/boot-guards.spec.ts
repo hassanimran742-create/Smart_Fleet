@@ -164,10 +164,40 @@ describe('boot guards (API_CONTRACT §3.7)', () => {
       'CONFIRM_LINK_SECRET is not set',
       'PUBLIC_LINK_BASE_URL is not set',
     ]);
-    expect(checkBootEnvironment({ ...GOOD_PRODUCTION, MESSAGING_PROVIDER: 'eocean' })).toEqual(['MESSAGING_PROVIDER must be one of mock']);
+    expect(checkBootEnvironment({ ...GOOD_PRODUCTION, MESSAGING_PROVIDER: 'eocean' })).toEqual(['MESSAGING_PROVIDER must be one of mock, http']);
     expect(checkBootEnvironment({ ...GOOD_PRODUCTION, MESSAGING_PROVIDER: 'mock' })).toEqual([]);
     // Development and test still boot without them (the link falls back to a development secret).
     expect(checkBootEnvironment({ NODE_ENV: 'development' })).toEqual([]);
+  });
+
+  it('b1208 check the SMS company env (contacts §2.9.3): each problem names its variable, never a value', () => {
+    const http = {
+      ...GOOD_PRODUCTION,
+      MESSAGING_PROVIDER: 'http',
+      MESSAGING_HTTP_URL: 'https://sms.example.pk/send',
+      MESSAGING_SMS_SENDER: 'SmartFleet',
+      MESSAGING_HTTP_HEADERS: '{"Authorization":"Bearer secret-api-key-value"}',
+      MESSAGING_HTTP_BODY: '{"to":"{{to}}","text":"{{text}}"}',
+    };
+    expect(checkBootEnvironment(http)).toEqual([]);
+    expect(checkBootEnvironment({ ...http, MESSAGING_HTTP_URL: undefined, MESSAGING_SMS_SENDER: undefined })).toEqual([
+      'MESSAGING_HTTP_URL is not set',
+      'MESSAGING_SMS_SENDER is not set',
+    ]);
+    expect(checkBootEnvironment({ ...http, MESSAGING_HTTP_URL: 'http://sms.example.pk/send' })).toEqual(['MESSAGING_HTTP_URL must be an https URL']);
+    expect(checkBootEnvironment({ ...http, MESSAGING_HTTP_HEADERS: '{not json' })).toEqual(['MESSAGING_HTTP_HEADERS must be a JSON object of text values']);
+    expect(checkBootEnvironment({ ...http, MESSAGING_HTTP_HEADERS: '["a"]' })).toEqual(['MESSAGING_HTTP_HEADERS must be a JSON object of text values']);
+    expect(checkBootEnvironment({ ...http, MESSAGING_HTTP_BODY: '{"text":"{{text}}"}' })).toEqual(['MESSAGING_HTTP_BODY must contain {{to}} and {{text}}']);
+    expect(checkBootEnvironment({ ...http, MESSAGING_SMS_TWO_WAY: 'true' })).toEqual(['MESSAGING_INBOUND_SECRET is required when MESSAGING_SMS_TWO_WAY=true']);
+    expect(checkBootEnvironment({ ...http, MESSAGING_SMS_TWO_WAY: 'true', MESSAGING_INBOUND_SECRET: 's'.repeat(32) })).toEqual([]);
+    // The inbound secret, when set, is at least 32 characters, with any provider.
+    expect(checkBootEnvironment({ ...GOOD_PRODUCTION, MESSAGING_INBOUND_SECRET: 's'.repeat(31) })).toEqual([
+      'MESSAGING_INBOUND_SECRET must be at least 32 characters',
+    ]);
+    // Never a value in the lines.
+    const lines = checkBootEnvironment({ ...http, MESSAGING_HTTP_URL: 'http://leaky.example/send', MESSAGING_HTTP_HEADERS: '{"Authorization":1}' }).join(' ');
+    expect(lines).not.toContain('leaky');
+    expect(lines).not.toContain('Authorization');
   });
 
   it('refuse an unknown APP_ENV', () => {

@@ -27,7 +27,7 @@ import JSZip from 'jszip';
 import {
   DAY_SHEET_ABOUT_KEYS,
   DAY_SHEET_CYLINDER_HEADERS,
-  DAY_SHEET_EXTRA_HEADERS,
+  DAY_SHEET_FORMAT,
   DAY_SHEET_LIMITS,
   DAY_SHEET_NAMES,
 } from '@smartfleet/shared-types';
@@ -36,7 +36,10 @@ import { inspectDayUpload } from '../../../src/modules/day-end/day-end-sheet-sha
 import { readDayUpload } from '../../../src/modules/day-end/day-end-upload-read';
 import { inspectZip } from '../../../src/modules/day-end/day-end-zip';
 
-/** A day-end workbook of `rows` cylinders, built like day-end-workbook.ts (one Cylinders row each, two dropdowns). */
+/**
+ * A day-end workbook of `rows` cylinders, built like day-end-workbook.ts (one Cylinders row each, two dropdowns).
+ * b1208: sheet format 2, as the sheet maker writes it: no Extra cylinders sheet, the About format `/2`.
+ */
 async function baseSheet(rows = 35): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const main = wb.addWorksheet(DAY_SHEET_NAMES.CYLINDERS);
@@ -53,10 +56,8 @@ async function baseSheet(rows = 35): Promise<Buffer> {
     allowBlank: true,
     formulae: ['"Full,Empty,Part-filled,Damaged"'],
   });
-  const extra = wb.addWorksheet(DAY_SHEET_NAMES.EXTRA);
-  extra.addRow([...DAY_SHEET_EXTRA_HEADERS]);
   const about = wb.addWorksheet(DAY_SHEET_NAMES.ABOUT, { state: 'veryHidden' });
-  for (const key of DAY_SHEET_ABOUT_KEYS) about.addRow([key, key === 'format' ? 'smart-fleet-day-end/1' : 'x']);
+  for (const key of DAY_SHEET_ABOUT_KEYS) about.addRow([key, key === 'format' ? DAY_SHEET_FORMAT : 'x']);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -231,7 +232,7 @@ describe('REV23 money-data-01 the day-end upload refuses ranges beyond the sheet
       expect({ name, ok: check.ok, why: check.ok ? null : check.why }).toEqual({ name, ok: true, why: null });
     }
     const read = await readDayUpload(base);
-    expect(read.about?.format).toBe('smart-fleet-day-end/1');
+    expect(read.about?.format).toBe(DAY_SHEET_FORMAT);
     expect(read.rows?.cylinders).toHaveLength(35);
   });
 });

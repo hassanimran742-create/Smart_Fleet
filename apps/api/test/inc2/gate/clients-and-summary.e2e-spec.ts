@@ -2,9 +2,11 @@
  * Increment 2 gate: the pieces the gate wired outside the lanes' files.
  * - `PATCH /clients/:id` (API_CONTRACT §9.4; Appendix B `client.update` [Inc 2]): the shop fixes a
  *   customer's name, mobile or notes. The phone is normalised and unique within the distributor, another
- *   shop's customer is a 404, and every change is audited in its own transaction. The pending-link flag
- *   (`confirmationNeedsNewLink`) is MSG-011's, in test/inc2/confirm/messaging.e2e-spec.ts.
- * - `GET /admin/summary` adds `problems: { open, oldestOpenAt }` from Inc 2 (§7.13, G07-22).
+ *   shop's customer is a 404, and every change is audited in its own transaction. b1208: also the second
+ *   number (`secondPhone`), and the answer never carries the old pending-link flag (`confirmationNeedsNewLink`,
+ *   deprecated, U-26.7).
+ * - `GET /admin/summary` adds `problems: { open, oldestOpenAt }` from Inc 2 (§7.13, G07-22); b1208: open cases of
+ *   every kind (U-20).
  */
 import type { INestApplication } from '@nestjs/common';
 import { AlertStatus, AlertType } from '@prisma/client';
@@ -41,7 +43,7 @@ describeDb('Inc 2 gate: editing a customer, and the office summary', () => {
 
     // Step 1: name and notes; the address is untouched and still listed.
     const one = await edit(std.DA, { name: 'Sana Bibi', notes: 'Gate code 12' }).expect(200);
-    expect(one.body).toMatchObject({ id: sana, name: 'Sana Bibi', notes: 'Gate code 12', phone: STANDARD_PHONES.C1 });
+    expect(one.body).toMatchObject({ id: sana, name: 'Sana Bibi', notes: 'Gate code 12', phone: STANDARD_PHONES.C1, secondPhone: null });
     expect(one.body.addresses).toEqual([expect.objectContaining({ id: std.C1.addressId, label: "Sana's house", zone: expect.objectContaining({ name: 'North' }) })]);
     expect(one.body).not.toHaveProperty('confirmationNeedsNewLink');
 
@@ -93,6 +95,17 @@ describeDb('Inc 2 gate: editing a customer, and the office summary', () => {
       after: { name: 'Sana', phone: STANDARD_PHONES.C1, notes: null },
     });
     for (const row of rows) expect(row).toMatchObject({ actor: { userId: std.DA.userId }, distributorId: std.DA.id, resourceType: 'client' });
+
+    // Step 8 (b1208): the second number is edited the same way, normalised and audited.
+    const second = await edit(std.DA, { secondPhone: '0321 5550601' }).expect(200);
+    expect(second.body).toMatchObject({ phone: STANDARD_PHONES.C1, secondPhone: '+923215550601' });
+    expect(second.body).not.toHaveProperty('confirmationNeedsNewLink');
+    const audited = (await f.as(std.SA1).get(`/audit-logs?action=client.update&resourceId=${sana}`).expect(200)).body;
+    const latest = (Array.isArray(audited) ? audited : audited.items)[0];
+    expect(latest.diff).toMatchObject({ changed: ['secondPhone'], before: { secondPhone: null }, after: { secondPhone: '+923215550601' } });
+    expect(((await f.as(std.DA).get('/clients').expect(200)).body as Array<{ id: string; secondPhone: string | null }>).find((c) => c.id === sana)?.secondPhone).toBe(
+      '+923215550601',
+    );
   });
 
   it('CUS-013 two edits to one number at once: one wins, the other gets CLIENT_PHONE_EXISTS (the distributor-row lock)', async () => {
@@ -112,14 +125,14 @@ describeDb('Inc 2 gate: editing a customer, and the office summary', () => {
     }
   });
 
-  it('OFF-002 (Inc 2) GET /admin/summary adds the open customer problems and the oldest one', async () => {
+  it('OFF-002 (Inc 2) GET /admin/summary adds the open customer problems and the oldest one (b1208: of every kind)', async () => {
     const { std, db } = f;
     expect((await f.as(std.SA1).get('/admin/summary').expect(200)).body.problems).toEqual({ open: 0, oldestOpenAt: null });
 
-    const problem = (createdAt: string, status: AlertStatus) =>
+    const problem = (createdAt: string, status: AlertStatus, alertType: AlertType = AlertType.CUSTOMER_PROBLEM) =>
       db.alert.create({
         data: {
-          alertType: AlertType.CUSTOMER_PROBLEM,
+          alertType,
           status,
           title: 'Customer problem',
           body: 'The customer said not received.',
@@ -138,6 +151,12 @@ describeDb('Inc 2 gate: editing a customer, and the office summary', () => {
 
     const summary = await f.as(std.SA1).get('/admin/summary').expect(200);
     expect(summary.body.problems).toEqual({ open: 2, oldestOpenAt: '2026-10-21T06:00:00.000Z' });
+
+    // b1208 (U-20): the new case kinds count as problems too; a sorted one doesn't.
+    await problem('2026-10-20T08:00:00.000Z', AlertStatus.OPEN, AlertType.CUSTOMER_HAD_NONE);
+    await problem('2026-10-23T09:00:00.000Z', AlertStatus.OPEN, AlertType.CUSTOMER_NO_ANSWER);
+    await problem('2026-10-18T09:00:00.000Z', AlertStatus.RESOLVED, AlertType.CUSTOMER_NO_ANSWER);
+    expect((await f.as(std.SA1).get('/admin/summary').expect(200)).body.problems).toEqual({ open: 4, oldestOpenAt: '2026-10-20T08:00:00.000Z' });
     expect((await f.as(std.DA).get('/admin/summary').expect(403)).body.code).toBe('PERMISSION_DENIED');
   });
 });

@@ -2,8 +2,9 @@
  * MIG-021: flat_delivery_cost (DATA_MODEL §5.7; ADR-08, 2026-10-26) on today's data. A database at the
  * users_app_seen release, loaded with Increment 2-shaped rows (inc3/db/fixtures/inc2-today.sql, then migrate.sh
  * with inc3 and with the follow-ups' release), with a per-size price row and order lines carrying size amounts
- * added the way the Inc 1–3 code wrote them, goes on through migrate.sh with the current release. Proves that it
- * applies with no drift from schema.prisma, that the per-size rows and their table are gone, that the order
+ * added the way the Inc 1–3 code wrote them, goes on through migrate.sh with the flat-cost release (the one that
+ * shipped flat_delivery_cost: b1208's owner_batch_1208 comes after it and has its own proofs, MIG-022…025). Proves
+ * that it applies with no drift from the schema it shipped (fixtures/schema.flatcost.prisma), that the per-size rows and their table are gone, that the order
  * lines lost only their two size amounts, that every other table is as it was (placed orders keep their cost),
  * and that no money moved. The file's own shape is checked in flat-delivery-cost-contracts.spec.ts.
  */
@@ -24,6 +25,7 @@ import {
   INC3_MIGRATION,
   makeRelease,
   prisma,
+  releaseSchema,
   removeScratchRoot,
   runMigrateSh,
   tableDigest,
@@ -40,6 +42,7 @@ const X_LINE = '20000000-0000-4000-8000-0000000001b1';
 
 describeDb('MIG-021 flat_delivery_cost on a users_app_seen database', () => {
   let today: ScratchDb;
+  let flatCost: string;
   let run: CommandResult;
   let before: { tables: string[]; digests: Record<string, { rows: number; md5: string }>; lines: unknown[]; orders: unknown[] };
 
@@ -86,7 +89,9 @@ describeDb('MIG-021 flat_delivery_cost on a users_app_seen database', () => {
     const digests: Record<string, { rows: number; md5: string }> = {};
     for (const table of tables) digests[table] = await tableDigest(db, table);
     before = { tables, digests, lines: (await lineRows(db)).map((r) => r.row), orders: (await orderCosts(db)).map((r) => r.row) };
-    run = runMigrateSh(makeRelease('current'), today.url);
+    // b1208: the release that shipped flat_delivery_cost (the current release adds owner_batch_1208 after it).
+    flatCost = makeRelease('flatcost');
+    run = runMigrateSh(flatCost, today.url);
   }, 600_000);
 
   afterAll(async () => {
@@ -95,7 +100,7 @@ describeDb('MIG-021 flat_delivery_cost on a users_app_seen database', () => {
     removeScratchRoot();
   });
 
-  it('MIG-021 migrate.sh applies flat_delivery_cost after users_app_seen, with no drift from schema.prisma', async () => {
+  it('MIG-021 migrate.sh applies flat_delivery_cost after users_app_seen, with no drift from the schema it shipped', async () => {
     expect({ code: run.code, output: run.code === 0 ? '' : run.output }).toEqual({ code: 0, output: '' });
     expect(run.output).toContain(FLAT_COST_MIGRATION);
     expect(await appliedMigrations(today.client())).toEqual([
@@ -107,7 +112,7 @@ describeDb('MIG-021 flat_delivery_cost on a users_app_seen database', () => {
       APP_SEEN_MIGRATION,
       FLAT_COST_MIGRATION,
     ]);
-    const live = prisma(['migrate', 'diff', '--from-url', today.url, '--to-schema-datamodel', 'prisma/schema.prisma', '--exit-code'], today.url);
+    const live = prisma(['migrate', 'diff', '--from-url', today.url, '--to-schema-datamodel', releaseSchema(flatCost), '--exit-code'], today.url);
     expect({ code: live.code, output: live.code === 0 ? '' : live.output }).toEqual({ code: 0, output: '' });
   });
 

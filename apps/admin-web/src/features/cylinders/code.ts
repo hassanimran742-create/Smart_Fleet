@@ -1,4 +1,4 @@
-import { formatNo, parseCylinderNo } from '@smartfleet/shared-utils';
+import { formatNo, normalizeSerial, parseCylinderNo } from '@smartfleet/shared-utils';
 
 /** How a typed cylinder number reads (API_CONTRACT §1.1, ADR-22). */
 export interface TypedCylinder {
@@ -28,4 +28,31 @@ export function codeOfNumber(shortCode: string | null | undefined): string | nul
   if (!shortCode) return null;
   const match = /^([A-Z][A-Z0-9]{1,5})-C\d+$/.exec(shortCode.trim().toUpperCase());
   return match ? (match[1] ?? null) : null;
+}
+
+/**
+ * b1208 (change 8, cylinders §8.2–§8.3): what to look a typed or scanned text up as, in order. A cylinder is found by
+ * its label ("FAS 240225"), its stamped serial ("240225"), an old full number ("AG-C0042") or an old QR value, all
+ * of which the server resolves as sent; only a bare old number ("42", "C0042") needs the distributor in context,
+ * which the office's lookups don't have, so it is written out ("AG-C0042"). A bare number that may also be a serial
+ * ("240225", "0042") is tried as typed first, then written out. An old number with its code ("ag-c42") is written
+ * out only.
+ */
+export function lookupCodes(text: string, contextCode: string | null | undefined): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const parsed = parseCylinderNo(trimmed);
+  if (parsed && parsed.code !== null) return [readCylinderNumber(trimmed, contextCode).code];
+  const codes: string[] = [];
+  if (!parsed || normalizeSerial(trimmed)) codes.push(trimmed);
+  if (parsed && contextCode?.trim()) {
+    const written = readCylinderNumber(trimmed, contextCode).code;
+    if (!codes.includes(written)) codes.push(written);
+  }
+  return codes.length > 0 ? codes : [trimmed];
+}
+
+/** b1208: a maker's label of a serial, "FAS 240225": it names one cylinder where the serial alone names several. */
+export function pickedLabel(maker: { shortName: string }, serial: string): string {
+  return `${maker.shortName} ${serial.trim()}`;
 }

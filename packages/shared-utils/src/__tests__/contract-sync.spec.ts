@@ -24,7 +24,11 @@ import {
   type OrderStage,
   type RefillCounts,
   type RefillStage,
+  type AnswerChipValue,
+  type ConfirmationResponse,
+  type ConfirmationStatus,
 } from '../../../shared-types/src';
+import type { ConfirmationResponseLike, ConfirmationStatusLike, DerivedAnswerChip } from '../answer-chip';
 import {
   appSaysWhere,
   daySheetPlaceWords,
@@ -137,6 +141,15 @@ describe('shared-utils matches shared-types', () => {
     fixes.add(deriveDayCloseFix(extra)?.fix ?? '');
     expect([...diffs].sort()).toEqual(Object.values(DayCloseDiff).sort());
     expect([...fixes].sort()).toEqual([...DAY_CLOSE_FIXES].sort());
+  });
+
+  it('b1208 the answer chip repeats the confirmation unions and derives exactly AnswerChipValue', () => {
+    const checks: true[] = [
+      true as Equals<ConfirmationStatusLike, ConfirmationStatus>,
+      true as Equals<ConfirmationResponseLike, ConfirmationResponse>,
+      true as Equals<DerivedAnswerChip, AnswerChipValue>,
+    ];
+    expect(checks.every(Boolean)).toBe(true);
   });
 
   it('renders every error template from its documented details', () => {

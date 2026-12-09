@@ -11,23 +11,40 @@ import type {
   PriceStatus,
 } from '@smartfleet/shared-types';
 import { normalizePkPhone } from '@smartfleet/shared-utils';
-import type { ClientAddressInput, CreateClientInput, UpdateClientInput } from '@smartfleet/shared-validation';
+import type { ClientAddressInput, CreateClientInput, UpdateClientInput, ValidationCode } from '@smartfleet/shared-validation';
 import type { UserActor } from '../../common/auth/actor';
 import { canSeeClient, type PolicyCaller } from '../../common/auth/policies';
+import { assertNotStaffPhone } from '../../common/auth/staff-phone';
 import { AppError } from '../../common/errors/app-error';
+import { validationMessage } from '../../common/errors/messages';
 import { isUniqueViolation } from '../../common/errors/prisma-errors';
 import { assertSameRequest, replayed, type IdempotentResponse } from '../../common/idempotency/idempotency';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { ConfirmationService } from '../confirmation/confirmation.interface';
 import { LOCKING_TX, type Db, type Tx } from '../orders/support/tx';
 import { PricingService } from '../pricing/pricing.service';
 
-/** The fields `PATCH /clients/:id` may change, as stored. */
-interface ClientContact {
+/** The fields `PATCH /clients/:id` may change, as stored (b1208: and the second number). */
+interface EditableFields {
   name: string;
   phone: string;
   notes: string | null;
+  secondPhone: string | null;
+}
+
+/** The customer columns every answer carries (`ClientDto` without the addresses). */
+const CLIENT_SELECT = { id: true, name: true, phone: true, secondPhone: true, area: true, notes: true } satisfies Prisma.ClientSelect;
+
+/** b1208 (contacts §2.6): 400 VALIDATION_FAILED on `secondPhone` with a field code (INVALID_PHONE, SAME_AS_MAIN). */
+function secondPhoneProblem(code: Extract<ValidationCode, 'INVALID_PHONE' | 'SAME_AS_MAIN'>): AppError {
+  return new AppError('VALIDATION_FAILED', { fields: [{ path: 'secondPhone', code, message: validationMessage(code) }] });
+}
+
+/** b1208: the second number a body sends, normalised (a Pakistani mobile), else 400 `INVALID_PHONE` on the field. */
+function normalizedSecondPhone(raw: string): string {
+  const e164 = normalizePkPhone(raw);
+  if (!e164) throw secondPhoneProblem('INVALID_PHONE');
+  return e164;
 }
 
 /** A row of `GET /clients`: the ClientDto plus the free-text fields installed 0.1.0 apps still read. */
@@ -80,7 +97,8 @@ function assertServiceable(quote: LocationQuote): asserts quote is LocationQuote
  * Customers (API_CONTRACT §7.4): a distributor's own data. Phones are stored normalised and unique
  * within the distributor; an address must be covered by an active zone with this distributor's price.
  * Adding a customer or an address writes no audit row (Appendix B); from Inc 2 an edit writes
- * `client.update`.
+ * `client.update`. b1208 (change 7, contacts §2.6): an optional second number, a Pakistani mobile that is
+ * never the main one and never a staff number, not unique across customers.
  */
 @Injectable()
 export class ClientsService {
@@ -88,7 +106,6 @@ export class ClientsService {
     private readonly prisma: PrismaService,
     private readonly pricing: PricingService,
     private readonly audit: AuditLogService,
-    private readonly confirmations: ConfirmationService,
   ) {}
 
   /** `GET /clients` (a bare array, newest first), each address with its live zone and price status. */
@@ -96,7 +113,7 @@ export class ClientsService {
     const clients = await this.prisma.client.findMany({
       where: { distributorId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, name: true, phone: true, area: true, notes: true, address: true, city: true },
+      select: { id: true, name: true, phone: true, secondPhone: true, area: true, notes: true, address: true, city: true },
     });
     if (clients.length === 0) return [];
     const byClient = new Map<string, ClientAddressDto[]>();
@@ -109,6 +126,7 @@ export class ClientsService {
       id: client.id,
       name: client.name,
       phone: client.phone,
+      secondPhone: client.secondPhone,
       area: client.area,
       notes: client.notes,
       addresses: byClient.get(client.id) ?? [],
@@ -119,9 +137,11 @@ export class ClientsService {
 
   /**
    * `POST /clients` (DISTRIBUTOR exact, Idempotency-Key). In order: the key (a retry gets the first
-   * customer back, compared on name and phone); the phone (400 CLIENT_PHONE_INVALID); unique within
-   * the distributor (409 CLIENT_PHONE_EXISTS, checked again under the distributor-row lock); with an
-   * address, its coverage (422). The customer and the address are saved in one transaction.
+   * customer back, compared on name, phone and, from b1208, the second number); the phone (400
+   * CLIENT_PHONE_INVALID); b1208: the second number, when sent (400 `secondPhone` INVALID_PHONE or
+   * SAME_AS_MAIN, 409 CLIENT_PHONE_IS_STAFF `{ field: 'secondPhone' }`); unique within the distributor (409
+   * CLIENT_PHONE_EXISTS, checked again under the distributor-row lock); with an address, its coverage (422).
+   * The customer and the address are saved in one transaction.
    */
   async create(
     distributorId: string,
@@ -138,6 +158,11 @@ export class ClientsService {
 
     const phone = normalizePkPhone(body.phone);
     if (!phone) throw new AppError('CLIENT_PHONE_INVALID');
+    const secondPhone = body.secondPhone === undefined ? null : normalizedSecondPhone(body.secondPhone);
+    if (secondPhone !== null) {
+      if (secondPhone === phone) throw secondPhoneProblem('SAME_AS_MAIN');
+      await assertNotStaffPhone(this.prisma, secondPhone, 'secondPhone');
+    }
     await this.assertPhoneFree(this.prisma, distributorId, phone);
 
     let quote: LocationQuote | null = null;
@@ -157,6 +182,7 @@ export class ClientsService {
             distributorId,
             name: body.name,
             phone,
+            secondPhone,
             area: body.area ?? null,
             notes: body.notes ?? null,
             address: body.legacyAddressText ?? null,
@@ -179,15 +205,20 @@ export class ClientsService {
       throw error;
     }
 
-    const client = await this.prisma.client.findUniqueOrThrow({
-      where: { id: created.clientId },
-      select: { id: true, name: true, phone: true, area: true, notes: true },
-    });
+    const client = await this.prisma.client.findUniqueOrThrow({ where: { id: created.clientId }, select: CLIENT_SELECT });
     const address =
       created.addressId && body.address && quote?.zone
         ? { id: created.addressId, label: body.address.label, lat: body.address.lat, lng: body.address.lng, zone: quote.zone }
         : null;
     return { id: client.id, name: client.name, phone: client.phone, client, address, price: quote?.price ?? null };
+  }
+
+  /**
+   * b1208: the customer when the caller may see it (`canSeeClient`: the owning distributor, or the office reading),
+   * else 404 CLIENT_NOT_FOUND. The contacts routes check this first (contacts §2.7).
+   */
+  async visibleClient(caller: PolicyCaller, clientId: string, access: 'read' | 'write'): Promise<{ id: string; distributorId: string }> {
+    return canSeeClient(caller, await this.prisma.client.findUnique({ where: { id: clientId }, select: { id: true, distributorId: true } }), { access });
   }
 
   /** `GET /clients/:id/addresses`: the owner, or the office reading; each with its live zone and price. */
@@ -210,40 +241,60 @@ export class ClientsService {
   }
 
   /**
-   * [Inc 2] `PATCH /clients/:id` (the owning distributor; API_CONTRACT §9.4) `{ name?, phone?, notes? }`.
-   * In order: the customer is the caller's (else 404 CLIENT_NOT_FOUND, as for an unknown id); the phone
-   * (400 CLIENT_PHONE_INVALID); then, under the distributor-row lock `POST /clients` takes, the phone is
-   * unique within the distributor (409 CLIENT_PHONE_EXISTS) and the change is saved with its
-   * `client.update` audit row in one transaction. A body that changes nothing writes nothing. Addresses
-   * are add-only (§7.4). When the phone changed while a confirmation is pending, the answer adds
-   * `confirmationNeedsNewLink: true`: a pending link keeps the number it was made for until the shop
-   * makes a new link (CUSTOMER_PAGE §10).
+   * [Inc 2] `PATCH /clients/:id` (the owning distributor; API_CONTRACT §9.4) `{ name?, phone?, notes?,
+   * secondPhone? }`. In order: the customer is the caller's (else 404 CLIENT_NOT_FOUND, as for an unknown id);
+   * the phone (400 CLIENT_PHONE_INVALID); b1208: a second number sent (400 `secondPhone` INVALID_PHONE; 409
+   * CLIENT_PHONE_IS_STAFF `{ field: 'secondPhone' }` when it changes); then, under the distributor-row lock
+   * `POST /clients` takes, the phone is unique within the distributor (409 CLIENT_PHONE_EXISTS) and the change
+   * is saved with its `client.update` audit row in one transaction. A body that changes nothing writes nothing.
+   * Addresses are add-only (§7.4).
+   *
+   * b1208 (contacts §2.6) the second number: absent keeps it, except when the new main number equals it (an older
+   * shop app moving the main number onto the second): then it is cleared; `null` or blank clears it; a number must
+   * differ from the main number after the change, else 400 SAME_AS_MAIN and nothing is saved. b1208 (U-26.7): the
+   * answer never carries `confirmationNeedsNewLink` any more: sends resolve the main number from the current one.
    */
   async update(actor: UserActor, clientId: string, body: UpdateClientInput): Promise<ClientUpdateResult> {
     const owned = canSeeClient(
       actor,
-      await this.prisma.client.findUnique({ where: { id: clientId }, select: { id: true, distributorId: true } }),
+      await this.prisma.client.findUnique({ where: { id: clientId }, select: { id: true, distributorId: true, secondPhone: true } }),
       { access: 'write' },
     );
     const phone = body.phone === undefined ? undefined : normalizePkPhone(body.phone);
     if (phone === null) throw new AppError('CLIENT_PHONE_INVALID');
+    // b1208: undefined = absent (keep), null = clear, else the new second number.
+    const second = body.secondPhone === undefined || body.secondPhone === null ? body.secondPhone : normalizedSecondPhone(body.secondPhone);
+    // A number the customer already has is not checked again: a saved one that became staff later stays (edge 4).
+    if (second && second !== owned.secondPhone) await assertNotStaffPhone(this.prisma, second, 'secondPhone');
 
-    let phoneChanged = false;
     try {
-      phoneChanged = await this.prisma.$transaction(async (tx): Promise<boolean> => {
+      await this.prisma.$transaction(async (tx): Promise<void> => {
         // The lock POST /clients takes: an add and an edit to one number can't both pass the check.
         await tx.$queryRaw`SELECT id FROM distributors WHERE id = ${owned.distributorId}::uuid FOR UPDATE`;
-        const current = await tx.client.findUniqueOrThrow({ where: { id: clientId }, select: { name: true, phone: true, notes: true } });
-        const before: ClientContact = { name: current.name, phone: current.phone, notes: current.notes };
-        const after: ClientContact = {
+        const current = await tx.client.findUniqueOrThrow({
+          where: { id: clientId },
+          select: { name: true, phone: true, notes: true, secondPhone: true },
+        });
+        const before: EditableFields = { name: current.name, phone: current.phone, notes: current.notes, secondPhone: current.secondPhone };
+        // A parallel edit changed the stored second number since the check above skipped this one as unchanged: check it
+        // now, under the lock, so a staff number is never saved anew.
+        if (second && second !== before.secondPhone && second === owned.secondPhone) await assertNotStaffPhone(tx, second, 'secondPhone');
+        const afterPhone = phone ?? before.phone;
+        const afterSecond = second === undefined ? (before.secondPhone === afterPhone ? null : before.secondPhone) : second;
+        if (afterSecond !== null && afterSecond === afterPhone) throw secondPhoneProblem('SAME_AS_MAIN');
+        const after: EditableFields = {
           name: body.name ?? before.name,
-          phone: phone ?? before.phone,
+          phone: afterPhone,
           notes: body.notes === undefined ? before.notes : body.notes,
+          secondPhone: afterSecond,
         };
-        const changed = (Object.keys(before) as Array<keyof ClientContact>).filter((key) => before[key] !== after[key]);
-        if (changed.length === 0) return false;
+        const changed = (Object.keys(before) as Array<keyof EditableFields>).filter((key) => before[key] !== after[key]);
+        if (changed.length === 0) return;
         if (after.phone !== before.phone) await this.assertPhoneFree(tx, owned.distributorId, after.phone, clientId);
-        await tx.client.update({ where: { id: clientId }, data: { name: after.name, phone: after.phone, notes: after.notes } });
+        await tx.client.update({
+          where: { id: clientId },
+          data: { name: after.name, phone: after.phone, notes: after.notes, secondPhone: after.secondPhone },
+        });
         await this.audit.record(
           {
             action: 'client.update',
@@ -257,7 +308,6 @@ export class ClientsService {
           },
           tx,
         );
-        return after.phone !== before.phone;
       }, LOCKING_TX);
     } catch (error) {
       if (phone && isUniqueViolation(error, 'clients_distributor_id_phone_key')) {
@@ -266,14 +316,9 @@ export class ClientsService {
       throw error;
     }
 
-    const client = await this.prisma.client.findUniqueOrThrow({
-      where: { id: clientId },
-      select: { id: true, name: true, phone: true, area: true, notes: true },
-    });
+    const client = await this.prisma.client.findUniqueOrThrow({ where: { id: clientId }, select: CLIENT_SELECT });
     const addresses = (await this.liveAddresses(this.prisma, owned.distributorId, clientId)).map(toAddressDto);
-    const result: ClientUpdateResult = { ...client, addresses };
-    if (phoneChanged && (await this.confirmations.hasPendingForClient(clientId))) result.confirmationNeedsNewLink = true;
-    return result;
+    return { ...client, addresses };
   }
 
   // ---------- internals ----------
@@ -320,19 +365,17 @@ export class ClientsService {
   }
 
   /**
-   * A retried `POST /clients`: the key fields (name, normalised phone) must match the first request
-   * (409 IDEMPOTENCY_CONFLICT otherwise); the answer is the first customer, its first address and
-   * today's price there.
+   * A retried `POST /clients`: the key fields (name, normalised phone and, from b1208, the normalised second
+   * number; absent and null are equal) must match the first request (409 IDEMPOTENCY_CONFLICT otherwise); the
+   * answer is the first customer, its first address and today's price there.
    */
   private async replay(distributorId: string, clientId: string, body: CreateClientInput): Promise<ClientCreateResponse> {
-    const client = await this.prisma.client.findUniqueOrThrow({
-      where: { id: clientId },
-      select: { id: true, name: true, phone: true, area: true, notes: true },
-    });
+    const client = await this.prisma.client.findUniqueOrThrow({ where: { id: clientId }, select: CLIENT_SELECT });
+    const secondPhone = body.secondPhone === undefined ? null : (normalizePkPhone(body.secondPhone) ?? body.secondPhone);
     assertSameRequest(
-      { name: client.name, phone: client.phone },
-      { name: body.name, phone: normalizePkPhone(body.phone) ?? body.phone },
-      ['name', 'phone'],
+      { name: client.name, phone: client.phone, secondPhone: client.secondPhone },
+      { name: body.name, phone: normalizePkPhone(body.phone) ?? body.phone, secondPhone },
+      ['name', 'phone', 'secondPhone'],
     );
     const first = (await this.liveAddresses(this.prisma, distributorId, clientId))[0];
     let address: ClientCreateResult['address'] = null;

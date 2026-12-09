@@ -336,7 +336,7 @@ export async function registerCylinders(
     );
     out.push({
       id: cylinder.id,
-      qrCode: cylinder.qrCode,
+      qrCode: cylinder.qrCode ?? cylinder.serial, // b1208 F: qr_code is nullable (this helper always writes one)
       serial: cylinder.serial,
       distributorId: opts.distributor.id,
       cylinderTypeId: opts.cylinderTypeId,

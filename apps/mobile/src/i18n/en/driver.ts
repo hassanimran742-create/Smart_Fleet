@@ -104,8 +104,12 @@ export const driver = {
     cylinders_plural: '{{count}} cylinders',
     cylindersBack: '{{count}} cylinder · take back {{back}}',
     cylindersBack_plural: '{{count}} cylinders · take back {{back}}',
-    onVan: '{{count}} on the van',
-    onVan_plural: '{{count}} on the van',
+    /**
+     * b1208 (trips §2.6): the Unload row's line, what comes back to the store. Fulls still owed to an open visit stay
+     * on the van, so they aren't counted. Replaces "{{count}} on the van".
+     */
+    toUnload: '{{count}} to unload',
+    toUnload_plural: '{{count}} to unload',
     /** A step's line once it has begun (R3). */
     loadedOf: '{{done}} of {{total}} loaded',
     deliveredOf: '{{done}} of {{total}} delivered',
@@ -122,6 +126,12 @@ export const driver = {
       confirm: 'Finish trip',
       cancel: 'Not yet',
     },
+    /**
+     * b1208 (U-18): the finish sheet's neutral line while a delivered customer hasn't answered and the visit didn't
+     * finish without answer. True whether the trip-end switch is on or off.
+     */
+    finishUnanswered: "{{count}} customer hasn't confirmed yet.",
+    finishUnanswered_plural: "{{count}} customers haven't confirmed yet.",
     /**
      * Finishing with cylinders still on the van, when the office allows it (the server answers
      * TRIP_VAN_NOT_EMPTY with `leftoversAllowed`). The picked reason's English words are what is
@@ -185,6 +195,11 @@ export const driver = {
     left_plural: '{{count}} more to load',
     /** The way out when the store is short, last on the screen. */
     missing: 'Missing some? Call office',
+    /** b1208 (trips §2.6): a customer joined the trip while it loads (the 15 s poll brought a new visit). */
+    added: '{{name}} added to this trip',
+    added_plural: '{{count}} customers added to this trip',
+    /** b1208: every customer left the trip: nothing to load, and "Done loading" stays on. */
+    noCustomers: 'No customers left on this trip.',
   },
 
   /** The visit (R5): on the way, deliver, take back, done. */
@@ -192,8 +207,37 @@ export const driver = {
     /** Why "Finish visit" is off while giving. */
     left: '{{count}} more to deliver',
     left_plural: '{{count}} more to deliver',
-    /** Under the disabled "Could not deliver" once a cylinder is given. */
+    /** Under the disabled "Could not deliver" once a cylinder is given (a server without Undo: change 2b off). */
     locked: 'You already gave some. Call office.',
+    /** b1208 (visit §2.6): the same line while Undo is there: undoing every hand-over brings the button back. */
+    lockedUndo: 'Undo the delivered ones to use this.',
+    /** b1208: the Deliver step's footer while fewer than ordered may be delivered (`features.partialDelivery`). */
+    doneDelivering: 'Done delivering',
+    /** b1208: the Delivered list's heading, with `driver.groupCount`: "Delivered · 2". */
+    delivered: 'Delivered',
+    /** b1208 (U-12.3): a Delivered row's Undo puts the step in undo mode: the next read of that cylinder undoes it. */
+    undo: 'Undo',
+    undoA11y: 'Undo {{shortCode}}',
+    /** b1208: the undo mode's strip, in place of the step's hint, with a ghost Cancel. */
+    undoScan: 'Scan {{shortCode}} to put it back on the van.',
+    undoCancel: 'Cancel',
+    /** b1208: an undo recorded (the toast and the strip). */
+    undone: '{{shortCode}} back on the van',
+    /** b1208: the take-back notice after a short give; Edit goes back to Deliver (the list and Undo). */
+    deliveredOf: 'Delivered {{given}} of {{ordered}}',
+    edit: 'Edit',
+    editA11y: 'Change what was delivered',
+    /** b1208: "Done delivering" or "Finish visit" with fewer given than ordered. The reason's code is sent, not these words. */
+    giveShort: {
+      title: 'Delivered {{given}} of {{ordered}}',
+      reason: {
+        CUSTOMER_DID_NOT_NEED: "Customer didn't need them",
+        OTHER: 'Other',
+      },
+      note: 'What happened?',
+      confirm: 'Done delivering',
+      cancel: 'Go back',
+    },
     allDelivered: 'All {{count}} delivered',
     allDelivered_plural: 'All {{count}} delivered',
     /** A taken-back row: "AG-C0012 · 11.8 kg". */
@@ -233,11 +277,102 @@ export const driver = {
   /** Unload (R7): the shop scans each cylinder in; the driver hands them over. */
   unload: {
     hint: 'Give each cylinder to the shop to scan.',
+    /** b1208 (trips §2.6): mid-trip, the fulls still owed to open visits stay on the van. */
+    keep: 'Keep {{count}} full for your customers.',
+    keep_plural: 'Keep {{count}} full for your customers.',
+    /** b1208: mid-trip, nothing is coming back yet. */
+    nothingNow: 'Nothing to unload now.',
     group: {
       NOT_DELIVERED: 'Not delivered',
       EMPTY: 'Empty',
       PART_FILLED: 'Part-filled',
       FULL: 'Full',
+    },
+  },
+
+  /**
+   * b1208 (confirm §2.7, contacts §2.15, U-21, U-31): "Customer's OK", the step after a visit while customer
+   * confirmation is on: the driver sends the customer's link from his phone (WhatsApp) or by text, at most
+   * {{limit}} times; the office can send it again. No money, ever.
+   */
+  ok: {
+    title: 'Ask {{name}} to confirm',
+    /** The Done visit's row that opens the step. */
+    row: "Customer's OK",
+    waiting: 'Waiting for {{name}}',
+    /** The last send, under "Waiting for …". */
+    sent: {
+      WHATSAPP: 'Sent on WhatsApp · {{time}}',
+      SMS: 'Text sent · {{time}}',
+      OTHER: 'Link sent · {{time}}',
+    },
+    sending: 'Sending text…',
+    byOffice: 'Sent by the office · {{time}}',
+    /** The last text didn't go out (one warning line before a new send). */
+    textOff: 'Text not sent · texts are off',
+    textFailed: "Text didn't send · {{reason}}",
+    failReason: {
+      INVALID_NUMBER: 'the number looks wrong',
+      REJECTED: 'the SMS company refused it',
+      TIMEOUT: 'the SMS company did not answer',
+      AUTH: 'SMS account problem',
+      UNAVAILABLE: 'the SMS company is down',
+      UNKNOWN: 'something went wrong',
+    },
+    byOther: 'Confirmed by {{name}} · other person',
+    /** b1208 review (SRV-5): another person nobody saved (e.g. the customer's old number) has no name. */
+    byOtherUnnamed: 'Confirmed by other person',
+    closed: 'Finished without answer',
+    officeWillCheck: 'The office will look into it.',
+    linkClosed: 'Link closed',
+    /** The "Send to" row: who gets the link. */
+    to: 'To {{name}} · {{phone}}',
+    pick: 'Pick a number',
+    kind: {
+      SECOND: 'Second number',
+      OTHER: 'Other person',
+    },
+    btn: {
+      whatsapp: 'Send on WhatsApp',
+      whatsappShort: 'WhatsApp',
+      sms: 'Text message',
+      sending: 'Sending…',
+    },
+    count: '{{used}} of {{limit}} sent',
+    noSends: 'No sends left. The office can send it.',
+    noAnswer: {
+      open: 'Finish without answer',
+      title: 'Finish without answer?',
+      body: 'The shop and the office will see it.',
+      confirm: 'Finish without answer',
+      keep: 'Keep waiting',
+    },
+    /** The "Send to" sheet: the customer's numbers, the saved other people, and "Someone else". */
+    sheet: {
+      title: 'Send to',
+      customer: '{{phone}} · Customer',
+      second: 'Second number',
+      others: 'Other people',
+      other: '{{phone}} · Other person',
+      badNumber: 'Number looks wrong',
+      staff: 'Staff number',
+      someoneElse: 'Someone else',
+    },
+    /** "Someone else": a name (one tap fills it) and a mobile number; the person is saved on the customer. */
+    someone: {
+      title: 'Someone else',
+      quick: {
+        FAMILY: 'Family',
+        NEIGHBOUR: 'Neighbour',
+        GUARD: 'Guard',
+        WORKER: 'Worker',
+      },
+      name: 'Name',
+      nameRequired: 'Write a name or tap one.',
+      mobile: 'Mobile number',
+      use: 'Use this number',
+      saving: 'Saving…',
+      back: 'Go back',
     },
   },
 

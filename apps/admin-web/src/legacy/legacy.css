@@ -1,6 +1,6 @@
 /*
  * The legacy screens' light pass (website spec §3 J): the small layout pieces of the rebuilt legacy
- * screens (`sf-legacy-*`, `sf-live*`, `qr-*`).
+ * screens (`sf-legacy-*`, `sf-live*`; b1208: the QR label sheet moved to features/cylinders/cylinders.css).
  *
  * The design system's components look the same inside a legacy screen as anywhere else: the old
  * bare-element styles (src/styles.css) now apply only inside `.legacy-old` containers (the parts
@@ -222,35 +222,6 @@
   gap: var(--sp-2);
 }
 
-/* QR labels: a batch's size, its − / + count and "Add to print list". */
-.sf-legacy-batch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0 var(--sp-4);
-}
-
-.sf-legacy-batch > .sf-field {
-  min-inline-size: 180px;
-}
-
-/* The button, or the tooltip wrapper of a disabled one, lines up with the boxes beside it. */
-.sf-legacy-batch > .sf-btn,
-.sf-legacy-batch > .sf-tip {
-  margin-block-end: var(--sp-4);
-}
-
-.sf-legacy-stepper {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.legacy .sf-legacy-stepper .sf-input {
-  inline-size: 96px;
-  text-align: center;
-}
-
 /* Cylinder stock: one table per store. */
 .sf-legacy-stock {
   display: grid;
@@ -315,67 +286,6 @@
   .sf-legacy-form__grid,
   .sf-legacy-form__grid--three {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* QR labels to print. */
-.qr-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--sp-3);
-}
-
-.qr-label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  break-inside: avoid;
-}
-
-.qr-label__text {
-  margin-block-start: var(--sp-2);
-  font-size: 11px;
-  text-align: center;
-}
-
-.qr-label__size {
-  font-weight: 700;
-}
-
-.qr-label__owner {
-  color: var(--text-muted);
-}
-
-.qr-label__serial {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  word-break: break-all;
-}
-
-@media print {
-  .no-print,
-  .sf-shell__nav,
-  .sf-topbar,
-  .sf-env,
-  .sf-tabs {
-    display: none !important;
-  }
-
-  .sf-main {
-    padding: 0 !important;
-  }
-
-  .qr-grid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--sp-2);
-  }
-
-  .sf-shell {
-    grid-template-columns: 1fr !important;
   }
 }
 

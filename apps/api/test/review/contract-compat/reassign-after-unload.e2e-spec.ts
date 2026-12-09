@@ -18,6 +18,10 @@
  * back the Inc 2 way. A hand-over without a load can't happen any more ("no IN, no OUT", 409
  * SCAN_NOT_ON_YOUR_VAN); that case was retired for 'ASG-012 (Inc 2)' in
  * test/inc2/scan/assign-and-steps-inc2.e2e-spec.ts, where a real hand-over blocks the driver change.
+ *
+ * b1208 (change 1, R5): rule 4 and REASSIGN are per order now: the order's own `loadStartedAt`, or a cylinder
+ * given to or taken back from its customer for this order (any trip). The expectations below hold: the
+ * hand-back carries no order, and the take-back is for this order.
  */
 import type { INestApplication } from '@nestjs/common';
 import { CustodyType, CylinderState } from '@prisma/client';
@@ -94,7 +98,7 @@ describeDb('REVIEW contract-compat: reassign after an unload scan', () => {
       .send({ qrCode: empty.qrCode, eventType: 'SCAN_IN', tripId })
       .expect(403);
     expect(legacy.body.code).toBe('SCAN_USE_STORE_RECEIVE');
-    await storeReceive(empty.qrCode).expect(201);
+    await storeReceive(empty.qrCode as string).expect(201); // b1208 F: qr_code is nullable
 
     // Nothing was loaded: the order is still ASSIGNED, refundable, and the office is offered REASSIGN.
     const view = await http(app).get(`${API}/orders/${orderId}`).set(office).expect(200);
@@ -120,7 +124,7 @@ describeDb('REVIEW contract-compat: reassign after an unload scan', () => {
     const placed = await http(app).post(`${API}/orders`).set(authHeader(std.DA.actor)).send(x1OrderBody(std)).expect(201);
     const assigned = await http(app).post(`${API}/orders/${placed.body.id}/assign-driver`).set(authHeader(std.SA1.actor)).send({ driverId: std.DR2.id }).expect(200);
     const empty = await leftover('AG-C0951', CylinderState.EMPTY, std.DR2.vehicleId as string);
-    await storeReceive(empty.qrCode).expect(201);
+    await storeReceive(empty.qrCode as string).expect(201); // b1208 F: qr_code is nullable
 
     const cancelled = await http(app).post(`${API}/orders/${placed.body.id}/cancel`).set(authHeader(std.DA.actor)).send({ reasonCode: 'DUPLICATE' }).expect(200);
     expect(cancelled.body.refundedPaisa).toBe('25000');
@@ -157,7 +161,8 @@ describeDb('REVIEW contract-compat: reassign after an unload scan', () => {
     const row = await db().order.findUniqueOrThrow({ where: { id: orderId } });
     expect({ loadStartedAt: row.loadStartedAt, status: row.status }).toEqual({ loadStartedAt: null, status: 'ASSIGNED' });
 
-    // Nothing loaded and nothing handed over, but a cylinder moved on the trip: rule 4 refuses, so REASSIGN isn't offered.
+    // Nothing loaded and nothing handed over, but a cylinder was taken back from the customer for this order:
+    // rule 4 refuses (b1208 R5, per order), so REASSIGN isn't offered.
     const view = await http(app).get(`${API}/orders/${orderId}`).set(office).expect(200);
     expect(view.body.allowedActions).not.toContain('REASSIGN');
     const reassign = await http(app).post(`${API}/orders/${orderId}/assign-driver`).set(office).send({ driverId: std.DR2.id });

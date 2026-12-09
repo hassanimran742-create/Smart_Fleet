@@ -1,6 +1,17 @@
 import { z } from 'zod';
-import { latSchema, lngSchema, optionalUuidSchema, requireBothCoordinates, textSchema, uuidSchema } from './common.schema';
-import { LEGACY_SCAN_EVENT_TYPES } from './internal/codes';
+import {
+  booleanQuerySchema,
+  isoDateSchema,
+  latSchema,
+  lngSchema,
+  optionalTextSchema,
+  optionalUuidSchema,
+  pageQuerySchema,
+  requireBothCoordinates,
+  textSchema,
+  uuidSchema,
+} from './common.schema';
+import { LEGACY_SCAN_EVENT_TYPES, SCAN_ENTRY_METHODS } from './internal/codes';
 
 /**
  * Legacy `POST /custody/scan` (driver), locked down for Inc 1 (API_CONTRACT §7.7). Installed apps send
@@ -91,3 +102,112 @@ export const createCylinderTypeSchema = z.object({
   capacityUnits: z.number().int().min(1).max(100),
 });
 export type CreateCylinderTypeInput = z.infer<typeof createCylinderTypeSchema>;
+
+// ---------- b1208 (change 8): cylinder identity = maker + stamped serial (cylinders.md §4.2) ----------
+// The service normalises serials (normalizeSerial, INVALID_SERIAL) and checks the month range
+// (isTestMonthInRange, INVALID_TEST_DATE): shared-validation depends on zod only.
+
+/** The most cylinders one `POST /cylinders/register` may add. */
+export const CYLINDER_REGISTER_MAX = 100;
+
+/** A test month (T.D), "YYYY-MM". */
+export const testMonthSchema = z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'INVALID_TEST_DATE');
+
+/** A tare weight (T.W) in kg: 1.0–150.0, at most one decimal (13.25 is refused). */
+export const tareKgSchema = z
+  .number({ invalid_type_error: 'INVALID_TARE' })
+  .finite()
+  .refine((v) => v >= 1 && v <= 150 && Math.abs(v * 10 - Math.round(v * 10)) < 1e-9, 'INVALID_TARE');
+
+/** A serial as read or typed; normalised by the service (INVALID_SERIAL). */
+export const serialTextSchema = textSchema(1, 60);
+
+/**
+ * `POST /cylinders/register` (DISTRIBUTOR for its own store, or the office with `distributorId`). One batch: one
+ * maker, size, test month and state; each cylinder its serial and tare (and its own test month when it differs).
+ */
+export const registerCylindersSchema = z.object({
+  /** Office: required; shop: refused (NOT_ALLOWED), by the service. */
+  distributorId: optionalUuidSchema,
+  makerId: uuidSchema,
+  cylinderTypeId: uuidSchema,
+  /** The batch's T.D. */
+  testDate: testMonthSchema,
+  state: z.enum(['FULL', 'EMPTY']).default('FULL'),
+  cylinders: z
+    .array(
+      z.object({
+        serial: serialTextSchema,
+        tareKg: tareKgSchema,
+        /** This cylinder's own T.D, when it differs. */
+        testDate: testMonthSchema.optional(),
+        /** QR: the serial came from the camera. */
+        entryMethod: z.enum(SCAN_ENTRY_METHODS).default('TYPED'),
+      }),
+    )
+    .min(1)
+    .max(CYLINDER_REGISTER_MAX),
+});
+export type RegisterCylindersInput = z.infer<typeof registerCylindersSchema>;
+
+/** `PATCH /cylinders/:id/stamps`: add or fix a cylinder's stamps. */
+export const cylinderStampsSchema = z.object({
+  makerId: uuidSchema,
+  serial: serialTextSchema,
+  testDate: testMonthSchema,
+  tareKg: tareKgSchema,
+  /** A size change (cylinders §5.2 c). */
+  cylinderTypeId: optionalUuidSchema,
+  /** The office, when it replaces stamps already set. */
+  reason: optionalTextSchema(300, 5),
+});
+export type CylinderStampsInput = z.infer<typeof cylinderStampsSchema>;
+
+/** `POST /cylinder-makers` (office). */
+export const createCylinderMakerSchema = z.object({
+  name: textSchema(2, 60),
+  shortName: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z][A-Z0-9]{1,5}$/, 'INVALID_FORMAT'),
+});
+export type CreateCylinderMakerInput = z.infer<typeof createCylinderMakerSchema>;
+
+/** `PATCH /cylinder-makers/:id` (office): rename, change the short name, archive or restore. */
+export const updateCylinderMakerSchema = z
+  .object({
+    name: textSchema(2, 60).optional(),
+    shortName: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z][A-Z0-9]{1,5}$/, 'INVALID_FORMAT')
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((b) => b.name !== undefined || b.shortName !== undefined || b.isActive !== undefined, {
+    message: 'REQUIRED',
+    path: ['name'],
+  });
+export type UpdateCylinderMakerInput = z.infer<typeof updateCylinderMakerSchema>;
+
+/** `GET /cylinder-makers?includeArchived=true` (office only; ignored for others). */
+export const cylinderMakersQuerySchema = z.object({ includeArchived: booleanQuerySchema.optional() });
+export type CylinderMakersQuery = z.infer<typeof cylinderMakersQuerySchema>;
+
+/** `GET /cylinders/:code/history?makerId=`: the maker picked on "Which maker?". */
+export const cylinderHistoryQuerySchema = z.object({ makerId: optionalUuidSchema });
+export type CylinderHistoryQuery = z.infer<typeof cylinderHistoryQuerySchema>;
+
+/** `GET /admin/cylinders` (office), newest first, with the §1.3 cursor rules (`cursor`, `limit` 1–100). */
+export const adminCylindersQuerySchema = pageQuerySchema.extend({
+  distributorId: uuidSchema,
+  makerId: optionalUuidSchema,
+  /** A business date. */
+  addedFrom: isoDateSchema.optional(),
+  /** Registered by a typed serial. */
+  typed: booleanQuerySchema.optional(),
+  q: optionalTextSchema(60, 1),
+});
+export type AdminCylindersQuery = z.infer<typeof adminCylindersQuerySchema>;

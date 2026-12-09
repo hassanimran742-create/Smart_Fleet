@@ -1,11 +1,14 @@
 /**
  * [Inc 2] The office's manual delivery naming the cylinders: the forgotten-IN rule (ADR-13, API_CONTRACT
  * §9.5, G06-08, G06-09): HLD-004 to HLD-006, plus the Inc 2 forms of ORD-015 and ORD-019.
+ * b1208: fewer than ordered needs a reason (U-12.2, HLD-005), and codes name cylinders by label or serial
+ * (change 8, HLD-004).
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { createStampedCylinder } from '../../helpers/factories';
 import { registerCylinders } from '../../helpers/runs';
 import { buildWorld, X1, X2, type World } from './support/world';
 
@@ -97,11 +100,17 @@ describeDb('inc2 scan: the office names the cylinders of a manual delivery', () 
     expect(short.status).toBe(400);
     expect(short.body.code).toBe('VALIDATION_FAILED');
 
+    // b1208 (U-12.2): fewer than ordered is the give-short rule now: without a reason, 409 GIVE_SHORT and nothing moves.
     const two = await ask(['AG-C0001', 'AG-C0031']);
     expect(two.status).toBe(409);
-    expect(two.body).toMatchObject({ code: 'MANUAL_DELIVERY_CYLINDERS_MISMATCH', message: "The cylinders don't match the order." });
-    expect(two.body.details.problems).toEqual([]);
-    expect(two.body.details.sizes).toEqual(expect.arrayContaining([{ cylinderTypeId: std.sizes.kg11_8, sizeLabel: '11.8 kg', needed: 2, named: 1 }]));
+    expect(two.body).toMatchObject({ code: 'GIVE_SHORT', message: 'You delivered 2 of 3. Say why to finish.', details: { ordered: 3, given: 2 } });
+
+    // More than the order needs is still a mismatch.
+    const more = await ask(['AG-C0001', 'AG-C0002', 'AG-C0003', 'AG-C0031']);
+    expect(more.status).toBe(409);
+    expect(more.body).toMatchObject({ code: 'MANUAL_DELIVERY_CYLINDERS_MISMATCH', message: "The cylinders don't match the order." });
+    expect(more.body.details.problems).toEqual([]);
+    expect(more.body.details.sizes).toEqual(expect.arrayContaining([{ cylinderTypeId: std.sizes.kg11_8, sizeLabel: '11.8 kg', needed: 2, named: 3 }]));
 
     const wrongSize = await ask(['AG-C0001', 'AG-C0002', 'AG-C0021']);
     expect(wrongSize.status).toBe(409);
@@ -122,6 +131,63 @@ describeDb('inc2 scan: the office names the cylinders of a manual delivery', () 
     for (const n of [1, 2, 31]) expect(await w.holder(n)).toMatchObject({ custodyType: 'VEHICLE' });
     expect(await w.db.cylinderEvent.count({ where: { source: 'MANUAL' } })).toBe(0);
     expect(await w.db.auditLog.count({ where: { action: 'order.manual_delivery' } })).toBe(0);
+
+    // b1208 (U-12.2): with a reason, the office delivers the two: DELIVERED by MANUAL, "2 of 3" with its reason.
+    const fewer = await scans.manualDelivery(std.SA1, x1.id, {
+      reason: REASON,
+      cylinders: [{ code: 'AG-C0001' }, { code: 'AG-C0031' }],
+      giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' },
+    });
+    expect(fewer.status).toBe(200);
+    expect(fewer.body).toMatchObject({
+      status: 'DELIVERED',
+      deliveryMethod: 'MANUAL',
+      visitResult: { ordered: 3, given: 2, giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED', note: null } },
+    });
+    for (const n of [1, 31]) expect(await w.holder(n)).toMatchObject({ custodyType: 'CLIENT', custodyId: std.C1.id });
+    expect(await w.holder(2)).toMatchObject({ custodyType: 'VEHICLE' });
+    const shortRows = await w.db.auditLog.findMany({ where: { action: 'order.delivered_short', resourceId: x1.id } });
+    expect(shortRows).toHaveLength(1);
+    expect(shortRows[0].diff).toMatchObject({ ordered: 3, given: 2, reasonCode: 'CUSTOMER_DID_NOT_NEED', method: 'MANUAL' });
+    await w.walletClean();
+  });
+
+  it('HLD-004 (b1208) The office names cylinders by label or by serial; a serial two makers share asks which maker first', async () => {
+    const { std, scans } = w;
+    const stamped = async (makerId: string, serial: string) =>
+      (await createStampedCylinder(w.db, { distributorId: std.DA.id, makerId, serial, cylinderTypeId: std.sizes.kg11_8, testDate: '2025-12', tareKg: 13.5 })).id;
+    const alp240225 = await stamped(std.makers.ALP.id, '240225');
+    await stamped(std.makers.BET.id, '240225');
+    const alp240226 = await stamped(std.makers.ALP.id, '240226');
+    const x1 = await w.placeOrder([{ size: '11.8', full: 2 }]);
+    await w.assign(x1, std.DR1);
+
+    // "240225" is ALP's and BET's: 409 CYLINDER_PICK_MAKER with the code, the serial and the makers; nothing moves.
+    const ask = await scans.manualDelivery(std.SA1, x1.id, { reason: REASON, cylinders: [{ code: '240225' }, { code: '240226' }] });
+    expect(ask.status).toBe(409);
+    expect(ask.body).toMatchObject({
+      code: 'CYLINDER_PICK_MAKER',
+      details: {
+        code: '240225',
+        serial: '240225',
+        makers: [
+          { id: std.makers.ALP.id, name: 'Alpha Cylinders', shortName: 'ALP' },
+          { id: std.makers.BET.id, name: 'Beta Cylinders', shortName: 'BET' },
+        ],
+      },
+    });
+    expect(await w.db.cylinderEvent.count({ where: { source: 'MANUAL' } })).toBe(0);
+
+    // The label "ALP 240225" and the bare serial "240226" (one maker) each name one cylinder.
+    const res = await scans.manualDelivery(std.SA1, x1.id, { reason: REASON, cylinders: [{ code: 'ALP 240225' }, { code: '240226' }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: 'DELIVERED', deliveryMethod: 'MANUAL' });
+    for (const id of [alp240225, alp240226]) {
+      expect(await w.db.cylinder.findUniqueOrThrow({ where: { id } })).toMatchObject({ custodyType: 'CLIENT', custodyId: std.C1.id });
+    }
+    const moves = await w.db.auditLog.findMany({ where: { action: 'custody.manual_event', resourceId: { in: [alp240225, alp240226] } } });
+    expect(moves.map((move) => (move.diff as { label: string }).label).sort()).toEqual(['ALP 240225', 'ALP 240226']);
+    await w.walletClean();
   });
 
   it('HLD-006 Only the office can record a manual delivery', async () => {

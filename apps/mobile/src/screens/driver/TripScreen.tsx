@@ -22,17 +22,14 @@ import {
   space,
 } from '../../ui';
 import { DriverScreen, NextStepButton, NoticeStrip, useCallOfficeAction, usePullToRefresh } from './components';
+import { DeliverRow } from './DeliverRow';
 import { useTripFinish } from './FinishTripSheet';
 import { fetchTrip, useStartTrip } from './tripApi';
 import {
   STEP_ICON,
-  cylindersToGive,
-  cylindersToTakeBack,
-  customerNameOf,
-  deliveryOf,
+  comingBackOf,
   isTripOpen,
   nextStep,
-  orderOf,
   pickupOf,
   stopStepState,
   storeNameOf,
@@ -50,7 +47,9 @@ type Nav = NativeStackNavigationProp<DriverStackParams, 'Trip'>;
  * store, Deliver to each customer, Unload at the store), each with its chip and, once begun, its count
  * ("2 of 3 loaded"), and one footer button chosen by progress: Start trip, Load at store, Deliver to
  * {{name}}, Unload at store, Finish trip, or Back to home once it has closed. Any visit still to do can
- * be opened from its row.
+ * be opened from its row: visits can be done in any order, and the footer goes to the visit in progress,
+ * else the first still to do (b1208, trips §2.6). b1208: the Unload row counts what comes back ("2 to
+ * unload"), and a done visit shows its customer's answer chip (DeliverRow).
  */
 export function TripScreen() {
   const { t } = useTranslation();
@@ -148,6 +147,8 @@ function TripSteps({
   const store = storeNameOf(trip, t);
   // The Unload row counts what this trip has to unload, like its chip (holder-scans-02).
   const onVan = tripVanLeftOf(trip);
+  // b1208 (trips §2.6): only what comes back: fulls still owed to an open visit stay on the van.
+  const toUnload = comingBackOf(trip)?.length ?? onVan;
 
   return (
     <View style={styles.stack}>
@@ -158,7 +159,7 @@ function TripSteps({
               <ListRow
                 key="unload"
                 title={t('driver.trip.unloadAt', { store })}
-                subtitle={onVan > 0 && isTripOpen(trip) ? t('driver.trip.onVan', { count: onVan }) : undefined}
+                subtitle={toUnload > 0 && isTripOpen(trip) ? t('driver.trip.toUnload', { count: toUnload }) : undefined}
                 leadingIcon={STEP_ICON.UNLOAD}
                 below={<StatusChip kind="step" value={unloadStepState(trip)} stepIcon={STEP_ICON.UNLOAD} />}
                 chevron
@@ -170,28 +171,8 @@ function TripSteps({
           }
           const stop = step.stop as TripStop;
           if (step.kind === 'DELIVER') {
-            const order = orderOf(trip, stop);
-            const give = deliveryOf(stop)?.give;
-            const back = cylindersToTakeBack(order);
-            const count = give?.neededCount ?? cylindersToGive(order);
-            let line: string;
-            if (give && give.doneCount > 0) line = t('driver.trip.deliveredOf', { done: give.doneCount, total: give.neededCount });
-            else if (back > 0) line = t('driver.trip.cylindersBack', { count, back });
-            else line = t('driver.trip.cylinders', { count });
-            return (
-              <ListRow
-                key={stop.id}
-                title={t('driver.trip.deliverTo', { name: customerNameOf(stop, order, t) })}
-                subtitle={stop.address ?? order?.deliveryAddressLabel ?? undefined}
-                meta={line}
-                leadingIcon={STEP_ICON.DELIVER}
-                below={<StatusChip kind="step" value={stopStepState(trip, stop)} stepIcon={STEP_ICON.DELIVER} />}
-                chevron
-                onPress={() => onOpenStop(stop)}
-                style={styles.row}
-                testID={`trip.stop.${stop.id}`}
-              />
-            );
+            // b1208: with its answer chip once done, so the row has its own file (DeliverRow.tsx).
+            return <DeliverRow key={stop.id} trip={trip} stop={stop} onPress={() => onOpenStop(stop)} />;
           }
           const loads = pickupOf(stop);
           const line =

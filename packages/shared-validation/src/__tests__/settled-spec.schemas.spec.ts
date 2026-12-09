@@ -224,11 +224,15 @@ describe('G05-12 bulk registration', () => {
 });
 
 describe('G06-08 manual delivery v2 (Inc 2)', () => {
-  it('needs a reason of 10–300, 1–100 named cylinders and at most 100 taken back', () => {
+  it('needs a reason of 10–300, at most 100 named cylinders and at most 100 taken back', () => {
     const body = { reason: 'Store forgot to scan', cylinders: [{ code: 'AG-C0042' }], takenBack: [{ code: '7', returnState: 'EMPTY' }] };
     expect(ok(manualDeliveryV2Schema, body)).toEqual(body);
-    expect(fail(manualDeliveryV2Schema, { ...body, cylinders: [] }).fields).toEqual([
-      { path: 'cylinders', code: 'TOO_FEW_ITEMS', params: { min: 1 } },
+    // b1208 (U-12.2): the list may be empty (the driver's own hand-overs can cover the visit); the service then
+    // needs at least one given (DELIVERY_NONE_GIVEN). Was: 1–100 named cylinders (TOO_FEW_ITEMS on []).
+    expect(ok(manualDeliveryV2Schema, { ...body, cylinders: [] })).toEqual({ ...body, cylinders: [] });
+    expect(ok(manualDeliveryV2Schema, { reason: body.reason })).toEqual({ reason: body.reason, cylinders: [] });
+    expect(fail(manualDeliveryV2Schema, { ...body, cylinders: Array.from({ length: 101 }, () => ({ code: '1' })) }).fields).toEqual([
+      { path: 'cylinders', code: 'TOO_MANY_ITEMS', params: { max: 100 } },
     ]);
     expect(fail(manualDeliveryV2Schema, { ...body, takenBack: [{ code: '7' }] }).fields).toEqual([
       { path: 'takenBack.0.returnState', code: 'REQUIRED' },

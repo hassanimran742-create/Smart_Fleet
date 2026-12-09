@@ -6,6 +6,7 @@
  * cylinder or extra number; this pins that.
  */
 import type { INestApplication } from '@nestjs/common';
+import { CylinderState } from '@prisma/client';
 import { describeDb } from '../../helpers/describe-db';
 import { dayCloseOf } from '../../helpers/day-end';
 import { authHeader } from '../../helpers/auth';
@@ -15,6 +16,7 @@ import {
   BOOT_TIMEOUT_MS,
   CASE_TIMEOUT_MS,
   D21,
+  addFormat1Extra,
   approve,
   createDayEndApp,
   download,
@@ -44,11 +46,13 @@ describeDb('review23 verify: day-end lines after a reopen and a re-upload', () =
 
   it('REV23 holder-scans-07 the re-upload after a reopen keeps the applied REGISTER line and the history keeps its day-end link', async () => {
     const { std, calls } = w;
-    const filled = await fill(await download(w), {}, { extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }] });
+    // b1208 (sheet format 2): a format-1 day, whose extra number AG-C0099 is inserted as that upload stored it.
+    const filled = await fill(await download(w), {});
     const first = await upload(w, filled);
     expect(first.status).toBe(200);
-    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const day = await dayCloseOf(std.DA.id, D21);
+    await addFormat1Extra(w, day!.id, { number: 'AG-C0099', size: 'kg11_8', state: CylinderState.EMPTY });
+    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const approved = await approve(w, day!.id, first.body.version);
     expect(approved.body.registered.map((c: { shortCode: string }) => c.shortCode)).toEqual(['AG-C0036']);
     const history = async () =>
@@ -64,14 +68,17 @@ describeDb('review23 verify: day-end lines after a reopen and a re-upload', () =
     expect(again.status).toBe(200);
     const appliedAfter = await w.db.dayCloseLine.count({ where: { dayCloseId: day!.id, appliedEventId: { not: null } } });
     const unknownAfter = await w.db.dayCloseLine.findMany({ where: { dayCloseId: day!.id, diff: 'UNKNOWN_CYLINDER' }, select: { sheetKey: true, appliedEventId: true } });
+    // b1208: the format-2 re-upload has no extra line; the REGISTER link passes to the new cylinder's own line.
+    const madeLine = await w.db.dayCloseLine.findFirst({ where: { dayCloseId: day!.id, sheetKey: 'AG-C0036' }, select: { cylinderId: true, appliedEventId: true } });
     const linkAfter = (await history()).find((e) => e.action === 'REGISTERED')?.dayEnd ?? null;
     // eslint-disable-next-line no-console
     console.log(`[verify-07] applied lines before ${appliedBefore} after ${appliedAfter}; unknown after ${JSON.stringify(unknownAfter)}; link ${JSON.stringify(linkBefore)} -> ${JSON.stringify(linkAfter)}`);
     expect({ appliedBefore, linkBefore }).toEqual({ appliedBefore: 1, linkBefore: { businessDate: D21 } });
-    expect({ appliedAfter, unknownAfter, linkAfter }).toEqual({
+    expect({ appliedAfter, unknownAfter, linkAfter, madeLine }).toEqual({
       appliedAfter: 1,
-      unknownAfter: [{ sheetKey: 'AG-C0099', appliedEventId: expect.any(String) }],
+      unknownAfter: [],
       linkAfter: { businessDate: D21 },
+      madeLine: { cylinderId: approved.body.registered[0].id, appliedEventId: expect.any(String) },
     });
   });
 });

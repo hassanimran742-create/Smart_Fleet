@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import { pageQuerySchema, reasonSchema, toWellFormedText } from './common.schema';
-import { CASE_STATUSES, CONFIRMATION_RESPONSES, CONFIRMATION_SHARE_VIAS } from './internal/codes';
+import { optionalTextSchema, pageQuerySchema, phoneInputSchema, reasonSchema, textSchema, toWellFormedText, uuidSchema } from './common.schema';
+import {
+  CASE_LIST_TYPES,
+  CASE_STATUSES,
+  CONFIRM_SEND_CHANNELS,
+  CONFIRMATION_RESPONSES,
+  CONFIRMATION_SHARE_VIAS,
+} from './internal/codes';
 
 /**
  * [Inc 2] Confirmation and case bodies (API_CONTRACT §9.6-§9.7, CUSTOMER_PAGE §4). Unknown fields follow
@@ -29,16 +35,66 @@ export type ResolveCaseInput = z.infer<typeof resolveCaseSchema>;
  * `GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN|RESOLVED&cursor&limit` (office): the cases as
  * `Page<CaseDto>`. `status` defaults to OPEN (oldest first; RESOLVED newest resolved first). Any other
  * `type`, or none, is the legacy array (`alertsQuerySchema`).
+ * b1208 (U-20): `type` is one case kind, or CASES for every kind.
  */
 export const casesQuerySchema = pageQuerySchema.extend({
-  type: z.literal('CUSTOMER_PROBLEM'),
+  type: z.enum(CASE_LIST_TYPES),
   status: z.enum(CASE_STATUSES).default('OPEN'),
 });
 export type CasesQuery = z.infer<typeof casesQuerySchema>;
 
-/** `GET /alerts/mine?cursor&limit` (DISTRIBUTOR exact): the caller's OPEN cases, oldest first. */
-export const myCasesQuerySchema = pageQuerySchema;
+/**
+ * `GET /alerts/mine?type&cursor&limit` (DISTRIBUTOR exact): the caller's OPEN cases, oldest first.
+ * b1208: `type` is one case kind or CASES; absent → CUSTOMER_PROBLEM only (0.1.1 shop builds).
+ */
+export const myCasesQuerySchema = pageQuerySchema.extend({
+  type: z.enum(CASE_LIST_TYPES).optional(),
+});
 export type MyCasesQuery = z.infer<typeof myCasesQuerySchema>;
+
+/**
+ * b1208: who should get the link (`POST /orders/:id/confirmation/recipients`, the send's `recipient`). The
+ * server decides the kind from the number (NEW with the main number → MAIN).
+ */
+export const confirmationRecipientSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('MAIN') }),
+  z.object({ kind: z.literal('SECOND') }),
+  z.object({ kind: z.literal('OTHER'), contactId: uuidSchema }),
+  z.object({ kind: z.literal('NEW'), name: textSchema(1, 80), phone: phoneInputSchema }),
+]);
+export type ConfirmationRecipientBody = z.infer<typeof confirmationRecipientSchema>;
+
+/**
+ * b1208: `POST /orders/:id/confirmation/send` (Idempotency-Key required) `{ channel, recipient? }`. WHATSAPP and
+ * SMS need a recipient; COPY carries the primary link, so a recipient sent along is ignored.
+ */
+export const sendConfirmationSchema = z
+  .object({
+    channel: z.enum(CONFIRM_SEND_CHANNELS),
+    recipient: confirmationRecipientSchema.optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.channel !== 'COPY' && !body.recipient) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['recipient'], message: 'REQUIRED' });
+    }
+  });
+export type SendConfirmationInput = z.infer<typeof sendConfirmationSchema>;
+
+/** b1208: `POST /orders/:id/confirmation/no-answer`: no fields (unknown ones are dropped). */
+export const noAnswerSchema = z.object({});
+export type NoAnswerInput = z.infer<typeof noAnswerSchema>;
+
+/**
+ * b1208: `POST /admin/messaging/sms-replies/simulate` (office, test servers): the text exactly as a customer would
+ * type it (not trimmed: the parser's tolerance is what is tested).
+ */
+export const smsReplySimulateSchema = z.object({
+  from: phoneInputSchema,
+  text: z.string().min(1).max(320),
+  /** To replay a delivery in tests. */
+  providerMessageId: optionalTextSchema(200),
+});
+export type SmsReplySimulateInput = z.infer<typeof smsReplySimulateSchema>;
 
 /** The longest comment a customer's answer keeps (code points; `delivery_confirmations.comment` is VARCHAR(300)). */
 export const CUSTOMER_COMMENT_MAX = 300;

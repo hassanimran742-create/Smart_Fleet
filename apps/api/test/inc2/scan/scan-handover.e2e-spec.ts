@@ -1,6 +1,6 @@
 /**
  * [Inc 2] Deliver at the customer (API_CONTRACT §9.2 HANDOVER, §9.3): DRV-018 to DRV-020, and DRV-008
- * (could not deliver once a cylinder was handed over).
+ * (could not deliver once a cylinder was handed over; b1208: allowed again once every hand-over is undone).
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
@@ -47,6 +47,8 @@ describeDb('inc2 scan: deliver at the customer', () => {
       doneCount: 1,
       neededCount: 3,
       complete: false,
+      // b1208 (change 2b): the Delivered list, each with its label (change 8).
+      items: [{ code: w.ag(1).qrCode, shortNo: 1, shortCode: 'AG-C0001', makerId: null, sizeLabel: '11.8 kg', cylinderTypeId: std.sizes.kg11_8 }],
     });
 
     const detail = await scans.stop(std.DR1, t1.id, sana).expect(200);
@@ -114,7 +116,8 @@ describeDb('inc2 scan: deliver at the customer', () => {
     const { std, scans } = w;
     const outcomes: string[] = [];
     for (let round = 1; round <= 20; round += 1) {
-      await w.topUp(880);
+      // Pays for this round's X1 and Y1, one flat cost per order (ADR-08): North Rs 250 + South Rs 400 = Rs 650.
+      await w.topUp(650);
       const x1 = await w.placeOrder(X1);
       const y1 = await w.placeOrder(Y1, 'C2');
       const t1 = await w.assign(x1, std.DR1);
@@ -163,5 +166,16 @@ describeDb('inc2 scan: deliver at the customer', () => {
     expect((await w.db.order.findUniqueOrThrow({ where: { id: x1.id } })).status).toBe('IN_TRANSIT');
     expect(await w.holder(1)).toMatchObject({ custodyType: 'CLIENT', custodyId: std.C1.id });
     expect(await w.balance()).toBe(475_000n);
+
+    // b1208 (change 2b, U-13): the driver undoes that hand-over (a scan of the cylinder); with no hand-over in
+    // force, "Could not deliver" goes through, and no money moves.
+    const sana = await t1.stopFor(x1.id);
+    await scans.undo(std.DR1, t1.id, { stopId: sana, code: w.ag(1).qrCode }).expect(201);
+    expect(await w.holder(1)).toMatchObject({ custodyType: 'VEHICLE', custodyId: std.DR1.vehicleId, state: 'FULL' });
+    const failed = await scans.failOrder(std.DR1, x1.id, { reasonCode: 'CUSTOMER_REFUSED' }).expect(200);
+    expect(failed.body).toMatchObject({ status: 'FAILED' });
+    expect((await w.db.tripStop.findUniqueOrThrow({ where: { id: sana } })).status).toBe('FAILED');
+    expect(await w.balance()).toBe(475_000n);
+    await w.walletClean();
   });
 });

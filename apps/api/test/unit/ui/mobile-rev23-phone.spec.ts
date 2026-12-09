@@ -38,10 +38,14 @@ describe('REV23 ux-11 Phone numbers stay on one line in the apps', () => {
     for (const file of ['screens/distributor/OrderDetailScreen.tsx', 'screens/distributor/NewOrderScreen.tsx', 'screens/distributor/shared/CustomerList.tsx']) {
       expect(read(file)).toMatch(/phoneText\(/);
     }
-    // The customer answer card prints the server's number: kept together too.
-    const answer = read('screens/distributor/confirm/CustomerAnswer.tsx');
-    expect(answer.match(/phone: keepTogether\(line\.phone\)/g)?.length).toBe(3);
-    expect(answer).not.toMatch(/phone: line\.phone\b/);
+    // The customer answer card prints the server's numbers: kept together too. b1208 (U-30): the card is view-only
+    // and its words come from pure models: who answered (confirm/answeredBy.ts, one number per kind) and an
+    // older send's number (confirm/cardModel.ts); the card itself prints no number of its own.
+    const answeredBy = read('screens/distributor/confirm/answeredBy.ts');
+    expect(answeredBy.match(/phone: phoneText\(who\.phone\)/g)?.length).toBe(3);
+    expect(answeredBy).not.toMatch(/phone: who\.phone\b/);
+    expect(read('screens/distributor/confirm/cardModel.ts').match(/keepTogether\(to\.phoneDisplay\)/g)?.length).toBe(2);
+    expect(read('screens/distributor/confirm/CustomerAnswer.tsx')).not.toMatch(/phoneDisplay|phoneE164|line\.phone/);
     // The driver's Help and the shop's menu header.
     expect(read('screens/driver/HelpScreen.tsx').match(/keepTogether\(formatPkPhone\(/g)?.length).toBe(2);
     expect(read('navigation/menus/distributorMenu.ts')).toMatch(/keepTogether\(formatPkPhone\(me\.data\.phone\)\)/);

@@ -71,6 +71,17 @@ export function resolveUploadPurpose(requested: StoredFilePurpose | undefined, r
   return purpose;
 }
 
+/**
+ * The `uploads/…` key inside a stored link or bare key (the part after the first `uploads/`, up to `?`), as
+ * `signStoredUrl` reads it; null when there is none.
+ */
+export function storageKeyOf(storedUrl: string): string | null {
+  const at = storedUrl.indexOf('uploads/');
+  if (at === -1) return null;
+  const key = storedUrl.slice(at).split('?')[0];
+  return key.length > 'uploads/'.length ? key : null;
+}
+
 /** A display name kept for the office (never used as a key): no folders, no control characters. */
 function safeOriginalName(name: string | undefined): string | null {
   if (!name) return null;
@@ -305,6 +316,47 @@ export class FilesService implements OnModuleInit {
       this.logger.warn(`Could not sign ${key}: ${(e as Error).message}`);
       return storedUrl;
     }
+  }
+
+  /**
+   * b1208 review (SEC-1 = SRV-2): the profile photos of users, each as a fresh 1-hour signed URL, without making the
+   * stored value a signing oracle. A stored value with an `uploads/…` key is signed only when that key is a
+   * `stored_files` row of purpose OTHER uploaded by the photo's owner or by an office user (SUPER_ADMIN); any other key
+   * answers null (also rows stored before this check: a driver could write any key into his own photo). A value
+   * without a key (a link outside the bucket) is answered as it is, as before F1; null stays null. At most two queries
+   * per call, however many photos.
+   */
+  async signStoredPhotos(items: ReadonlyArray<{ url: string | null; ownerUserId: string }>): Promise<Array<string | null>> {
+    const keys = items.map((item) => (item.url ? storageKeyOf(item.url) : null));
+    const wanted = [...new Set(keys.filter((key): key is string => key !== null))];
+    const files = wanted.length
+      ? await this.prisma.storedFile.findMany({
+          where: { storageKey: { in: wanted }, purpose: 'OTHER' },
+          select: { storageKey: true, uploadedByUserId: true },
+        })
+      : [];
+    const uploaders = [...new Set(files.map((file) => file.uploadedByUserId))];
+    const office = new Set(
+      uploaders.length
+        ? (await this.prisma.user.findMany({ where: { id: { in: uploaders }, role: UserRole.SUPER_ADMIN }, select: { id: true } })).map((user) => user.id)
+        : [],
+    );
+    const uploaderOf = new Map(files.map((file) => [file.storageKey, file.uploadedByUserId]));
+    return Promise.all(
+      items.map(async (item, index) => {
+        if (!item.url) return null;
+        const key = keys[index];
+        if (key === null) return item.url;
+        const uploader = uploaderOf.get(key);
+        if (!uploader || (uploader !== item.ownerUserId && !office.has(uploader))) return null;
+        try {
+          return await this.urlFor({ storageKey: key });
+        } catch (e) {
+          this.logger.warn(`Could not sign a photo: ${(e as Error).message}`);
+          return null;
+        }
+      }),
+    );
   }
 
   private async toUploadResult(file: StoredFile): Promise<FileUploadResult> {

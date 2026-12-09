@@ -1,20 +1,24 @@
 import { existsSync, readFileSync } from 'fs';
 import * as path from 'path';
-import { normalizePkPhone } from '@smartfleet/shared-utils';
+import { isTestMonthInRange, normalizePkPhone, normalizeSerial, serialReadsAsOldNumber } from '@smartfleet/shared-utils';
 import {
   PROMOTED_ERROR_CODES,
+  isListedStock,
   pilotSetupFileSchema,
   toFieldIssues,
   validationErrorMap,
   type PilotSetupFile,
 } from '@smartfleet/shared-validation';
+import { SERIAL_READS_AS_OLD_NUMBER } from '../../cylinders/old-number-serial';
 import { PilotRefusal, type JsonPath } from '../refusal';
 
 /**
  * Reading and checking the setup file without the database (API_CONTRACT §10.3): the JSON, the shared
  * `pilotSetupFileSchema` (shapes, strict keys, unique natural keys, references inside the file), then the
  * rules that need the whole file: normalised phones are unique across the logins and per shop's
- * customers, one cylinder type per size, and opening balances only with `--test`.
+ * customers, one cylinder type per size, and opening balances only with `--test`. b1208 (change 8): no
+ * distributor code is a maker's short name; stock by count only with `--test`; each listed cylinder's serial
+ * and test month are valid, and its maker + serial is listed once.
  */
 
 /** The file's sections in the order the run checks and writes them; a refusal names the first bad one. */
@@ -25,6 +29,7 @@ export const SETUP_SECTIONS = [
   'officeUsers',
   'distributors',
   'cylinderTypes',
+  'makers',
   'prices',
   'drivers',
   'stations',
@@ -95,12 +100,57 @@ export function entryLabel(raw: unknown, entryPath: JsonPath): string | undefine
     case 'prices':
       return text(entry.distributor) && text(entry.zone) ? `${text(entry.distributor)} in ${text(entry.zone)}` : undefined;
     case 'stock':
+      if (Array.isArray(entry.cylinders)) return text(entry.distributor) ? `${text(entry.distributor)} cylinders` : undefined;
       return text(entry.distributor) && text(entry.cylinderType) ? `${text(entry.distributor)} ${text(entry.cylinderType)}` : undefined;
+    case 'makers':
+      return text(entry.shortName) ?? text(entry.name) ?? undefined;
     case 'openingBalances':
       return text(entry.distributor) ?? undefined;
     default:
       return text(entry.name) ?? undefined;
   }
+}
+
+/**
+ * b1208 (change 8, cylinders.md §5.8): the stock rules. Stock by count makes old-style labels, so only a test
+ * server may load it (`--test`). A listed cylinder's serial must read as a stamped serial (INVALID_SERIAL) and,
+ * with its maker, not as a full old number (INVALID_SERIAL, b1208 review SRV-4), its test month be no later than
+ * December of next year (INVALID_TEST_DATE), and its maker + serial be listed once in the file (DUPLICATE_ITEM).
+ */
+function checkStock(file: PilotSetupFile, raw: unknown, options: { test: boolean }): PilotRefusal | null {
+  const listed = new Map<string, { where: JsonPath; display: string }>();
+  for (const [i, stock] of file.stock.entries()) {
+    const label = entryLabel(raw, ['stock', i]);
+    if (!isListedStock(stock)) {
+      if (!options.test) {
+        return PilotRefusal.field(['stock', i, 'count'], 'NOT_ALLOWED', {
+          label,
+          detail: 'Stock by count makes old-style labels. List each cylinder, or add them in the shop app.',
+        });
+      }
+      continue;
+    }
+    for (const [j, cylinder] of stock.cylinders.entries()) {
+      const where: JsonPath = ['stock', i, 'cylinders', j];
+      const forms = normalizeSerial(cylinder.serial);
+      if (!forms) return PilotRefusal.field([...where, 'serial'], 'INVALID_SERIAL', { label });
+      // b1208 review (SRV-4): a serial (or its label with this maker) that reads as a full old number.
+      if (serialReadsAsOldNumber(forms.display, cylinder.maker.trim().toUpperCase())) {
+        return PilotRefusal.field([...where, 'serial'], 'INVALID_SERIAL', { label, detail: SERIAL_READS_AS_OLD_NUMBER });
+      }
+      if (!isTestMonthInRange(cylinder.testDate)) return PilotRefusal.field([...where, 'testDate'], 'INVALID_TEST_DATE', { label });
+      const key = `${cylinder.maker.trim().toUpperCase()}|${forms.norm}`;
+      const earlier = listed.get(key);
+      if (earlier) {
+        return PilotRefusal.field([...where, 'serial'], 'DUPLICATE_ITEM', {
+          label,
+          detail: `${pathText(earlier.where)} is the same cylinder (${cylinder.maker.trim().toUpperCase()} ${earlier.display}).`,
+        });
+      }
+      listed.set(key, { where, display: forms.display });
+    }
+  }
+  return null;
 }
 
 function sectionRank(issuePath: JsonPath): number {
@@ -191,6 +241,15 @@ export function checkSetupFile(file: PilotSetupFile, raw: unknown, options: { te
     if (phone instanceof PilotRefusal) return phone;
     phones.distributors.push(phone);
   }
+  // b1208 (U-27.8): a shop code is never a maker's short name (a label "FAS 240225" and an old number "AG-C0042"
+  // must stay apart); the database's makers and shops are checked again under the shared lock as the run writes.
+  const makerShortNames = new Set(file.makers.map((maker) => maker.shortName.trim().toUpperCase()));
+  for (const [index, shop] of file.distributors.entries()) {
+    const code = shop.code.trim().toUpperCase();
+    if (makerShortNames.has(code)) {
+      return PilotRefusal.of(['distributors', index, 'code'], 'DISTRIBUTOR_CODE_IN_USE', { label: entryLabel(raw, ['distributors', index]), details: { code } });
+    }
+  }
   const weights = new Map<number, number>();
   for (const [index, type] of file.cylinderTypes.entries()) {
     const earlier = weights.get(type.weightKg);
@@ -207,6 +266,8 @@ export function checkSetupFile(file: PilotSetupFile, raw: unknown, options: { te
     if (phone instanceof PilotRefusal) return phone;
     phones.drivers.push(phone);
   }
+  const stockProblem = checkStock(file, raw, options);
+  if (stockProblem) return stockProblem;
   const customerPhones = new Map<string, number>();
   for (const [index, customer] of file.customers.entries()) {
     const where: JsonPath = ['customers', index, 'phone'];

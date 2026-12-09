@@ -8,6 +8,7 @@ import { systemActor } from '../../../src/common/auth/actor';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { seedProofFile } from '../../helpers/factories';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT } from '../../helpers/standard-data';
 import { OrdersFixture, newKey, together } from '../../orders/support/fixture';
 import { createOrdersTestApp, freshSettings } from '../../orders/support/orders-app';
@@ -59,9 +60,11 @@ describeDb('review money-data: races that hold', () => {
 
   it('approve, reject, an order and two corrections racing on one wallet stay consistent', async () => {
     const { std } = f;
+    // b1208 (change 9): the requests carry their screenshot, so the approval races the rejection as before.
+    const screenshot = await seedProofFile(f.db, { userId: std.DA.userId, distributorId: std.DA.id });
     for (let round = 0; round < 10; round++) {
       const pay = await f.as(std.DA).post('/payments/topup-requests').set('Idempotency-Key', randomUUID())
-        .send({ amountPaisa: '50000', payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' }).expect(201);
+        .send({ amountPaisa: '50000', payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: screenshot.id }).expect(201);
       const results = await together(
         f.as(std.SA1).post(`/payments/${pay.body.id}/approve`)
           .send({ bankReference: `FT${round}X${Date.now()}`, bankAmountPaisa: '50000', bankTime: new Date(Date.now() - 60_000).toISOString() }),

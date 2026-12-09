@@ -284,6 +284,9 @@ export const SETTINGS: SettingsRegistry = {
     inc: 1,
     type: 'json',
   },
+  // b1208 (change 9): tech-team safety switch (CLI only): off lets the office approve a top-up without its screenshot
+  // while photo uploads are broken. On is the owner's rule (batch 2026-12-08 #9).
+  'topup.proofRequired': boolSetting('topup.proofRequired', true, { public: false, editable: false, inc: 3 }),
   'refill.maxCylinders': {
     key: 'refill.maxCylinders',
     schema: intRange(1, 30),
@@ -373,6 +376,25 @@ export const SETTINGS: SettingsRegistry = {
     type: 'enum[]',
     options: CONFIRMATION_ANSWERS,
   },
+  // ---- b1208 (changes 4–6; owner batch 2026-12-08) ----
+  // The driver's sends of one order's link (WhatsApp or text); skipped texts don't count, failed ones do.
+  'confirmation.driverSendLimit': {
+    key: 'confirmation.driverSendLimit',
+    schema: intRange(1, 20),
+    default: 5,
+    public: false,
+    editable: true,
+    inc: 2,
+    type: 'integer',
+    min: 1,
+    max: 20,
+  },
+  // Text the main number when a visit ends (U-23); off: only the driver or the office sends.
+  'confirmation.autoSms': boolSetting('confirmation.autoSms', false, { public: false, editable: true, inc: 2 }),
+  // Offer numbered text replies (v2 text) when the provider takes replies (U-22).
+  'confirmation.smsReplies.enabled': boolSetting('confirmation.smsReplies.enabled', true, { public: false, editable: true, inc: 2 }),
+  // Owner question 2026-12-09 Q1: off = only 'Finish without answer' opens a no-answer problem.
+  'confirmation.noAnswerAtTripEnd': boolSetting('confirmation.noAnswerAtTripEnd', false, { public: false, editable: true, inc: 2 }),
   'messaging.testMode': boolSetting('messaging.testMode', true, { public: false, editable: true, inc: 2 }),
   'messaging.allowlist': {
     key: 'messaging.allowlist',
@@ -407,6 +429,9 @@ export const SETTINGS: SettingsRegistry = {
   // release. The office can still switch it off (setting switch `dayEnd`: every day-end route then answers
   // 403 FEATURE_DISABLED, §3.4).
   'dayEnd.enabled': boolSetting('dayEnd.enabled', RELEASE_INCREMENT >= 3, { public: true, editable: true, inc: 3 }),
+  // ---- b1208 (change 8) ----
+  // Shops add new cylinders by scanning in the app (`features.addCylinders`); the office always can.
+  'cylinders.shopRegistration.enabled': boolSetting('cylinders.shopRegistration.enabled', true, { public: true, editable: true, inc: 3 }),
 };
 
 export function isSettingKey(key: string): key is SettingKey {

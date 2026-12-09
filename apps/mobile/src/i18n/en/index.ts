@@ -2,6 +2,7 @@ import { auth } from './auth';
 import { common } from './common';
 import { confirm } from './confirm';
 import { customers } from './customers';
+import { cylinders } from './cylinders';
 import { dayEnd } from './dayEnd';
 import { driver } from './driver';
 import { errors } from './errors';
@@ -23,10 +24,10 @@ import { wallet } from './wallet';
  * | Owner | Namespaces |
  * |---|---|
  * | foundation | common, auth, stages, errors, validation, money |
- * | mobile-distributor (shop) | home, wallet, topup, customers, orders, refill, receive, confirm, dayEnd |
+ * | mobile-distributor (shop) | home, wallet, topup, customers, orders, refill, receive, confirm, dayEnd, cylinders |
  * | mobile-driver | driver, scan |
  *
- * Inc 2 adds `receive` and `confirm` (shop); Inc 3 adds `dayEnd` (shop).
+ * Inc 2 adds `receive` and `confirm` (shop); Inc 3 adds `dayEnd` (shop); b1208 adds `cylinders` (shop).
  * `typeof en` types every `t()` call (i18n/types.d.ts), so a missing key fails the typecheck.
  */
 export const en = {
@@ -45,6 +46,7 @@ export const en = {
   receive,
   confirm,
   dayEnd,
+  cylinders,
   driver,
   scan,
 };

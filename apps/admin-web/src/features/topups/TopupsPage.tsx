@@ -1,12 +1,13 @@
 import { useCallback, useMemo } from 'react';
 import { getRouteApi, useParams } from '@tanstack/react-router';
-import { CircleCheck, Search } from 'lucide-react';
+import { CircleCheck, ImagePlus, Search } from 'lucide-react';
 import { ADMIN_TOPUP_TABS, type AdminTopupTab, type PaymentDto } from '@smartfleet/shared-types';
 import { useTranslation } from 'react-i18next';
 import type { TopupsSearch } from '../../app/search';
 import { formatDateTime, formatRs } from '../../i18n/format';
 import {
   Button,
+  Chip,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -23,7 +24,7 @@ import {
   type TableColumn,
 } from '../../ui';
 import { TOPUPS_FLASH, useTopupList } from './api';
-import { paidFromWords } from './words';
+import { paidFromWords, waitingForProof } from './words';
 import './topups.css';
 
 const route = getRouteApi('/topups');
@@ -134,7 +135,8 @@ export function TopupsPage() {
         chevron={tab === 'to-check' ? false : (row) => !toCheck(row)}
         selectedKey={params.paymentId ?? null}
         highlightKey={flashed}
-        rowTone={(row) => (tab === 'to-check' && isLate(row) ? 'warning' : null)}
+        // b1208 (uploads §2.7): a request waiting for its screenshot is the shop's wait, never late for the office.
+        rowTone={(row) => (tab === 'to-check' && !waitingForProof(row) && isLate(row) ? 'warning' : null)}
         state={list.isPending ? 'loading' : list.isError && !list.data ? 'error' : 'ready'}
         error={<ErrorState error={list.error} onRetry={() => void list.refetch()} retrying={list.isFetching} title={t('page.loadFailed')} />}
         empty={empty}
@@ -176,7 +178,12 @@ function useColumns(tab: AdminTopupTab, open: (row: PaymentDto) => void): TableC
       header: <span className="sr-only">{t('table.action')}</span>,
       align: 'end',
       cell: (row) =>
-        toCheck(row) ? (
+        // b1208 (uploads §2.7): waiting for the shop's screenshot: a chip instead of Review (the row still opens).
+        waitingForProof(row) ? (
+          <Chip tone="warning" icon={ImagePlus}>
+            {t('table.noScreenshot')}
+          </Chip>
+        ) : toCheck(row) ? (
           <Button size="sm" variant="secondary" onClick={() => open(row)}>
             {t('table.review')}
           </Button>
@@ -191,7 +198,12 @@ function useColumns(tab: AdminTopupTab, open: (row: PaymentDto) => void): TableC
 
     if (tab === 'to-check') {
       return [
-        { id: 'waiting', header: t('table.waiting'), sticky: true, cell: (row) => <WaitTime since={row.createdAt} warnAfterMin={WAIT_WARN_MIN} /> },
+        {
+          id: 'waiting',
+          header: t('table.waiting'),
+          sticky: true,
+          cell: (row) => <WaitTime since={row.createdAt} warnAfterMin={waitingForProof(row) ? undefined : WAIT_WARN_MIN} />,
+        },
         distributor,
         amount,
         { id: 'paidFrom', header: t('table.paidFrom'), priority: 2, cell: (row) => <span className="sf-topups__wrap">{paidFromWords(row)}</span> },

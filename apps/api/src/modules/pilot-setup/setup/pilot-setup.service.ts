@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { CustodyType, CylinderState, DistributorStatus, Prisma, UserRole, UserStatus } from '@prisma/client';
 import type { SettingKey } from '@smartfleet/shared-types';
-import type { PilotSetupFile } from '@smartfleet/shared-validation';
+import { formatNo, formatTestMonth, normalizeSerial, type SerialForms } from '@smartfleet/shared-utils';
+import { isListedStock, type PilotSetupFile, type PilotStockCountEntry, type PilotStockCylindersEntry } from '@smartfleet/shared-validation';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { systemActor, type SystemActor, type UserActor } from '../../../common/auth/actor';
@@ -11,9 +12,10 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import { CitiesService } from '../../cities/cities.service';
 import { ClientsService } from '../../clients/clients.service';
-import { cylinderShortCode } from '../../custody/cylinder-codes';
 import { ScanService } from '../../custody/scan.service';
 import { CylinderTypesService } from '../../cylinder-types/cylinder-types.service';
+import { CylinderMakersService } from '../../cylinders/cylinder-makers.service';
+import { CylinderRegistrationService, type PreparedCylinder } from '../../cylinders/cylinder-registration.service';
 import { DistributorsService } from '../../distributors/distributors.service';
 import { DriversService } from '../../drivers/drivers.service';
 import { FillingStationsService } from '../../filling-stations/filling-stations.service';
@@ -46,6 +48,7 @@ export const SETUP_KINDS = [
   'zones',
   'officeUsers',
   'cylinderTypes',
+  'makers',
   'distributors',
   'prices',
   'drivers',
@@ -59,7 +62,7 @@ export const SETUP_KINDS = [
 export type SetupKind = (typeof SETUP_KINDS)[number];
 
 export interface KindTally {
-  /** What was created, by name ("North", "AG", "AG-C0001"…). */
+  /** What was created, by name ("North", "AG", "ALP", "AG-C0001", "ALP 240225"…). */
   created: string[];
   changed: string[];
   unchanged: number;
@@ -124,6 +127,9 @@ function key(value: string): string {
   return value.trim().toUpperCase();
 }
 
+/** {@link key}, for places where a local `key` name is in scope. */
+const key_ = key;
+
 function sameNumber(a: number, b: number): boolean {
   return Math.abs(a - b) < 1e-9;
 }
@@ -172,6 +178,8 @@ export class PilotSetupService {
     private readonly clients: ClientsService,
     private readonly wallet: WalletService,
     private readonly scans: ScanService,
+    private readonly makers: CylinderMakersService,
+    private readonly registration: CylinderRegistrationService,
   ) {}
 
   /**
@@ -312,6 +320,10 @@ export class PilotSetupService {
     for (const [index, type] of file.cylinderTypes.entries()) {
       await this.step(['cylinderTypes', index], type.code, () => this.writeCylinderType(run, type, index));
     }
+    // b1208 (change 8): the makers, after the sizes and before the shops (a shop code is never a maker's short name).
+    for (const [index, maker] of file.makers.entries()) {
+      await this.step(['makers', index], maker.shortName, () => this.writeMaker(run, maker));
+    }
     for (const [index, shop] of file.distributors.entries()) {
       await this.step(['distributors', index], shop.businessName, () => this.writeDistributor(run, shop, checked.phones.distributors[index], index));
     }
@@ -328,7 +340,8 @@ export class PilotSetupService {
       await this.step(['settings', settingKey], settingKey, () => this.writeSetting(run, settingKey, value));
     }
     for (const [index, stock] of file.stock.entries()) {
-      await this.step(['stock', index], `${stock.distributor} ${stock.cylinderType}`, () => this.writeStock(run, stock));
+      const label = isListedStock(stock) ? `${stock.distributor} cylinders` : `${stock.distributor} ${stock.cylinderType}`;
+      await this.step(['stock', index], label, () => (isListedStock(stock) ? this.writeListedStock(run, stock, index) : this.writeStock(run, stock)));
     }
     for (const [index, customer] of file.customers.entries()) {
       await this.step(['customers', index], customer.name, () => this.writeCustomer(run, customer, checked.phones.customers[index]));
@@ -516,6 +529,26 @@ export class PilotSetupService {
     const created = await this.cylinderTypes.create({ code: type.code, name: type.name, weightKg: type.weightKg, capacityUnits: type.capacityUnits });
     run.types.set(key(type.code), created);
     this.created(run, 'cylinderTypes', type.code);
+  }
+
+  /**
+   * b1208 (change 8, cylinders.md §5.8): a maker, upserted by its short name through CylinderMakersService (its
+   * rules and audit rows): a new one is created (a short name that is a shop code, or a name another maker has,
+   * refuses the run); a changed name is updated. An archived maker stays archived.
+   */
+  private async writeMaker(run: RunState, maker: PilotSetupFile['makers'][number]): Promise<void> {
+    const existing = await run.tx.cylinderMaker.findUnique({ where: { shortName: maker.shortName }, select: { id: true, name: true } });
+    if (!existing) {
+      await this.makers.create(this.actor, { name: maker.name, shortName: maker.shortName });
+      this.created(run, 'makers', maker.shortName);
+      return;
+    }
+    if (existing.name !== maker.name.trim()) {
+      await this.makers.update(this.actor, existing.id, { name: maker.name });
+      this.changed(run, 'makers', maker.shortName);
+      return;
+    }
+    this.unchanged(run, 'makers');
   }
 
   /**
@@ -714,12 +747,16 @@ export class PilotSetupService {
    * Labelled stock, topped up to the file's count per shop and size and never removed. New cylinders are
    * registered as bulk registration makes them (API_CONTRACT §9.5): FULL or EMPTY in the shop's one store,
    * each with the next short number and one REGISTERED move (ScanService.registerMoves, in the run's
-   * transaction), audited `cylinders.bulk_register`.
+   * transaction), audited `cylinders.bulk_register`. b1208: old-style labels, so only with `--test` (the file
+   * check refuses it otherwise).
    */
-  private async writeStock(run: RunState, stock: PilotSetupFile['stock'][number]): Promise<void> {
+  private async writeStock(run: RunState, stock: PilotStockCountEntry): Promise<void> {
     const shop = this.shopOf(run, stock.distributor);
     const type = this.typeOf(run, stock.cylinderType);
-    const have = await run.tx.cylinder.count({ where: { distributorId: shop.id, cylinderTypeId: type.id } });
+    // b1208: the count is of old-label cylinders, those with an old number (AG-C0042), stamped later or not: listed
+    // cylinders and those a shop added by maker + serial have none and are their own entries. So a re-run tops nothing
+    // up after the shop adds the stamps of an old label.
+    const have = await run.tx.cylinder.count({ where: { distributorId: shop.id, cylinderTypeId: type.id, shortNo: { not: null } } });
     const need = stock.count - have;
     const sizeLabel = sizeLabelOf(type);
     if (need <= 0) {
@@ -747,9 +784,9 @@ export class PilotSetupService {
       })),
     });
     const created = await run.tx.cylinder.findMany({
-      where: { serial: { in: serials } },
+      where: { qrCode: { in: serials } }, // b1208 F: re-read by the unique qr_code (serial is no longer unique)
       orderBy: [{ shortNo: 'asc' }],
-      select: { id: true, qrCode: true, shortNo: true },
+      select: { id: true, qrCode: true, serial: true, shortNo: true }, // b1208 F: serial, as qr_code is nullable
     });
     await this.scans.registerMoves(run.tx, { actorUserId: await this.eventActor(run, shop), storeId: shop.homeStoreId, cylinderIds: created.map((row) => row.id) });
     await run.tx.inventoryLot.upsert({
@@ -759,8 +796,8 @@ export class PilotSetupService {
       update: { count: { increment: created.length } },
       create: { holderType: CustodyType.STORE, holderId: shop.homeStoreId, distributorId: shop.id, cylinderTypeId: type.id, state, count: created.length },
     });
-    const from = cylinderShortCode(shop.code, start) as string;
-    const to = cylinderShortCode(shop.code, start + created.length - 1) as string;
+    const from = formatNo(shop.code, 'CYLINDER', start);
+    const to = formatNo(shop.code, 'CYLINDER', start + created.length - 1);
     await this.audit.record(
       {
         action: 'cylinders.bulk_register',
@@ -774,11 +811,11 @@ export class PilotSetupService {
     );
     for (const row of created) {
       const shortNo = row.shortNo as number;
-      const shortCode = cylinderShortCode(shop.code, shortNo) as string;
+      const shortCode = formatNo(shop.code, 'CYLINDER', shortNo);
       run.outcome.labels.push({
         shortNo,
         shortCode,
-        qrValue: row.qrCode,
+        qrValue: row.qrCode ?? row.serial, // b1208 F: qr_code is nullable
         sizeLabel,
         state: state === CylinderState.EMPTY ? 'EMPTY' : 'FULL',
         distributorCode: shop.code,
@@ -786,6 +823,79 @@ export class PilotSetupService {
       });
       this.created(run, 'cylinders', shortCode);
     }
+  }
+
+  /**
+   * b1208 (change 8, cylinders.md §5.8): stock listed cylinder by cylinder, registered by maker + serial through
+   * CylinderRegistrationService.registerTx (its rules: the maker active, maker + serial once across every shop),
+   * one batch per maker and size, in the run's transaction: REGISTERED with source REGISTRATION, the event actor
+   * as for the count form, the audit actor SYSTEM `cli:pilot-setup`. A re-run leaves an identical cylinder alone;
+   * another cylinder with the same maker + serial, or one of another shop, refuses the run naming
+   * `stock[i].cylinders[j]`.
+   */
+  private async writeListedStock(run: RunState, stock: PilotStockCylindersEntry, index: number): Promise<void> {
+    const shop = this.shopOf(run, stock.distributor);
+    const state = stock.state === 'EMPTY' ? CylinderState.EMPTY : CylinderState.FULL;
+    const groups = new Map<string, Array<{ j: number; cylinder: PilotStockCylindersEntry['cylinders'][number]; forms: SerialForms }>>();
+    for (const [j, cylinder] of stock.cylinders.entries()) {
+      const forms = normalizeSerial(cylinder.serial);
+      if (!forms) throw PilotRefusal.field(['stock', index, 'cylinders', j, 'serial'], 'INVALID_SERIAL');
+      const key = `${key_(cylinder.maker)}|${key_(cylinder.cylinderType)}`;
+      groups.set(key, [...(groups.get(key) ?? []), { j, cylinder, forms }]);
+    }
+    let added = 0;
+    for (const entries of groups.values()) {
+      const first = entries[0];
+      const where = (j: number): JsonPath => ['stock', index, 'cylinders', j];
+      const maker = await run.tx.cylinderMaker.findUnique({ where: { shortName: key_(first.cylinder.maker) }, select: { id: true, name: true, shortName: true } });
+      if (!maker) throw PilotRefusal.of([...where(first.j), 'maker'], 'NOT_FOUND', { details: { field: 'maker' } });
+      const type = this.typeOf(run, first.cylinder.cylinderType);
+      const items: PreparedCylinder[] = entries.map(({ cylinder, forms }) => ({
+        raw: forms.display,
+        forms,
+        tareKg: cylinder.tareKg,
+        testDate: cylinder.testDate,
+        source: 'REGISTRATION',
+      }));
+      let outcome: Awaited<ReturnType<CylinderRegistrationService['registerTx']>>;
+      try {
+        outcome = await this.registration.registerTx(run.tx, {
+          actor: this.actor,
+          eventActorUserId: await this.eventActor(run, shop),
+          distributor: { id: shop.id, code: shop.code, businessName: shop.businessName, homeStoreId: shop.homeStoreId },
+          makerId: maker.id,
+          cylinderType: type,
+          state,
+          testDate: first.cylinder.testDate,
+          items,
+        });
+      } catch (error) {
+        // The refusal names the cylinder: the first conflict's (or, for the maker, the batch's first) entry.
+        const conflict = AppError.is(error, 'CYLINDER_ALREADY_REGISTERED') ? error.details.items?.[0]?.index ?? 0 : 0;
+        const at = AppError.is(error, 'CYLINDER_MAKER_ARCHIVED') ? [...where(first.j), 'maker'] : where(entries[conflict]?.j ?? first.j);
+        throw PilotRefusal.from(error, at, `${maker.shortName} ${entries[conflict]?.forms.display ?? first.forms.display}`);
+      }
+      for (const item of outcome.result.items) {
+        if (item.alreadyRegistered) continue;
+        added += 1;
+        run.outcome.labels.push({
+          shortNo: null,
+          shortCode: item.label,
+          qrValue: item.stamps.serial ?? item.label,
+          sizeLabel: item.sizeLabel,
+          state: state === CylinderState.EMPTY ? 'EMPTY' : 'FULL',
+          distributorCode: shop.code,
+          distributorName: shop.businessName,
+          maker: item.stamps.maker ? { name: item.stamps.maker.name, shortName: item.stamps.maker.shortName } : null,
+          serial: item.stamps.serial,
+          serialNorm: normalizeSerial(item.stamps.serial ?? '')?.norm ?? null,
+          testDate: item.stamps.testDate ? formatTestMonth(item.stamps.testDate) : null,
+          tareKg: item.stamps.tareKg === null ? null : item.stamps.tareKg.toFixed(1),
+        });
+        this.created(run, 'cylinders', item.label);
+      }
+    }
+    if (added === 0) this.unchanged(run, 'cylinders');
   }
 
   /**

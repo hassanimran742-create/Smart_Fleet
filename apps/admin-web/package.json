@@ -19,19 +19,22 @@
     "testRegex": ".*\\.spec\\.ts$",
     "testEnvironment": "node",
     "transform": {
-      "^.+\\.ts$": [
+      "^.+\\.tsx?$": [
         "ts-jest",
         {
           "tsconfig": {
             "module": "commonjs",
             "moduleResolution": "node",
             "allowImportingTsExtensions": false,
-            "isolatedModules": true
+            "isolatedModules": true,
+            "jsx": "react-jsx",
+            "esModuleInterop": true
           }
         }
       ]
     },
     "moduleNameMapper": {
+      "\\.css$": "<rootDir>/src/test/styleStub.ts",
       "^@smartfleet/(.*)$": "<rootDir>/../../packages/$1/src"
     }
   },

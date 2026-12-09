@@ -10,6 +10,8 @@ export const wallet = {
     balance: 'Balance',
     beingChecked: 'Being checked',
     beingCheckedHint: 'Opens the top-up being checked',
+    /** b1208 (change 9): the row reads "Screenshot needed" (`topup.status.needsScreenshot`) while one waits for it. */
+    needsScreenshotHint: 'Opens the top-up that needs its screenshot',
     addMoney: 'Add money',
     loadError: "Couldn't load your balance.",
   },

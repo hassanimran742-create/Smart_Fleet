@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Boxes } from 'lucide-react';
-import type { DistributorDto } from '@smartfleet/shared-types';
-import { BULK_REGISTER_MAX } from '@smartfleet/shared-validation';
 import { api } from '../api/client';
 import { messageFor } from '../api/errors';
 import { useModule } from '../app/modules';
@@ -28,12 +26,14 @@ import { sizeLabelOf, useLegacyT } from './i18n';
 import './legacy.css';
 
 /**
- * Legacy inventory screen (Cylinders & labels → Cylinder stock; and `/accessories` while that module is
+ * Legacy inventory screen (Cylinders & labels → In stores; and `/accessories` while that module is
  * on). Light pass (website spec W47): it opens on "In stores", the stock of every store; the sub-tabs
- * read In stores · On vans · Add stock; sizes read "15 kg", never a size code; counts are plain numbers.
- * A registration is at most 500 cylinders and always starts in the store's own distributor's store
- * (G05-12). The accessory tabs and cards show only while `features.accessories` is on (their old words
- * stay until that module is rebuilt).
+ * read In stores · On vans; sizes read "15 kg", never a size code; counts are plain numbers. The
+ * accessory tabs and cards show only while `features.accessories` is on (their old words stay until that
+ * module is rebuilt).
+ *
+ * b1208 (cylinders §8.1): cylinders are added on the Add cylinders tab, by maker and serial (with their stamps), so
+ * the "Add cylinders" card is gone; "Add stock" stays only for accessories, while that module is on.
  */
 
 interface Store { id: string; name: string }
@@ -102,17 +102,21 @@ export function InventoryScreen() {
   const tabs: { id: Tab; label: string }[] = [
     { id: 'stores', label: lt('stock.tabs.stores') },
     { id: 'vans', label: lt('stock.tabs.vans') },
-    { id: 'add', label: lt('stock.tabs.add') },
-    ...(accessoriesOn ? [{ id: 'catalog' as const, label: lt('stock.tabs.catalog') }] : []),
+    ...(accessoriesOn
+      ? [
+          { id: 'add' as const, label: lt('stock.tabs.add') },
+          { id: 'catalog' as const, label: lt('stock.tabs.catalog') },
+        ]
+      : []),
   ];
-  const current: Tab = tab === 'catalog' && !accessoriesOn ? 'stores' : tab;
+  const current: Tab = (tab === 'catalog' || tab === 'add') && !accessoriesOn ? 'stores' : tab;
 
   return (
     <div className="sf-legacy-page">
       <Tabs<Tab> label={lt('stock.title')} items={tabs} value={current} onChange={setTab} className="sf-legacy__subtabs" />
       {current === 'stores' && <ViewTab accessoriesOn={accessoriesOn} />}
       {current === 'vans' && <VehiclesInventoryTab />}
-      {current === 'add' && <AddTab accessoriesOn={accessoriesOn} />}
+      {current === 'add' && accessoriesOn && <AddTab />}
       {current === 'catalog' && accessoriesOn && <CatalogTab />}
     </div>
   );
@@ -183,7 +187,8 @@ function VehiclesInventoryTab() {
   );
 }
 
-function AddTab({ accessoriesOn }: { accessoriesOn: boolean }) {
+/** "Add stock" while accessories are on: an accessory receipt into a store (cylinders are added on their own tab). */
+function AddTab() {
   const lt = useLegacyT();
   const qc = useQueryClient();
   const stores = useQuery({ queryKey: ['stores'], queryFn: async () => (await api.get<Store[]>('/stores')).data });
@@ -203,12 +208,7 @@ function AddTab({ accessoriesOn }: { accessoriesOn: boolean }) {
       </FilterBar>
       {stores.data && stores.data.length === 0 ? <p className="sf-legacy__muted">{lt('stock.noStores')}</p> : null}
 
-      {storeId && (
-        <>
-          <AddCylindersCard storeId={storeId} qc={qc} />
-          {accessoriesOn && <AddAccessoriesCard storeId={storeId} qc={qc} />}
-        </>
-      )}
+      {storeId && <AddAccessoriesCard storeId={storeId} qc={qc} />}
     </>
   );
 }
@@ -239,100 +239,6 @@ function ViewTab({ accessoriesOn }: { accessoriesOn: boolean }) {
         <AllStoresOverview />
       )}
     </>
-  );
-}
-
-function AddCylindersCard({ storeId, qc }: { storeId: string; qc: QueryClient }) {
-  const lt = useLegacyT();
-  const distributors = useQuery({ queryKey: ['distributors'], queryFn: async () => (await api.get<DistributorDto[]>('/distributors')).data });
-  // A distributor has exactly one store, and new cylinders always start there (ADR-01): only the
-  // store's own distributor can register cylinders into it.
-  const owners = (distributors.data ?? []).filter((d) => d.store?.id === storeId);
-  const types = useQuery({ queryKey: ['cylinder-types'], queryFn: async () => (await api.get<CylinderTypeFull[]>('/cylinder-types')).data });
-
-  const [form, setForm] = useState({ distributorId: '', cylinderTypeId: '', quantity: '' });
-  const [err, setErr] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
-  const distributorId = form.distributorId || (owners.length === 1 ? owners[0].id : '');
-
-  const register = useMutation({
-    mutationFn: () => {
-      const qty = Math.floor(Number(form.quantity));
-      if (!distributorId) throw new Error(lt('stock.addCard.distributorMissing'));
-      if (!form.cylinderTypeId) throw new Error(lt('stock.addCard.sizeMissing'));
-      if (!Number.isFinite(qty) || qty <= 0) throw new Error(lt('stock.addCard.countMissing'));
-      if (qty > BULK_REGISTER_MAX) throw new Error(lt('stock.addCard.tooMany', { max: BULK_REGISTER_MAX }));
-      return api.post('/cylinders/bulk-register', {
-        distributorId,
-        cylinderTypeId: form.cylinderTypeId,
-        quantity: qty,
-        initialCustodyType: 'STORE',
-        initialCustodyId: storeId,
-      });
-    },
-    onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ['inventory-by-store-all'] });
-      qc.invalidateQueries({ queryKey: ['inventory-by-store-filtered'] });
-      const count = Array.isArray(r.data) ? r.data.length : 0;
-      setResult(lt('stock.addCard.added', { count }));
-      setErr(null);
-      setForm({ ...form, quantity: '' });
-    },
-    onError: (e: unknown) => {
-      setErr(errMsg(e));
-      setResult(null);
-    },
-  });
-
-  return (
-    <section className="sf-legacy-card">
-      <h3 className="sf-legacy-card__title">{lt('stock.addCard.title')}</h3>
-      <p className="sf-legacy__muted">{lt('stock.addCard.hint')}</p>
-      <div className="sf-legacy-form__grid sf-legacy-form__grid--three">
-        <Field label={lt('stock.addCard.distributor')}>
-          <Select
-            value={distributorId}
-            placeholder={lt('stock.addCard.pickDistributor')}
-            options={owners.map((d) => ({ value: d.id, label: d.businessName }))}
-            onChange={(e) => setForm({ ...form, distributorId: e.target.value })}
-          />
-        </Field>
-        <Field label={lt('stock.addCard.size')}>
-          <Select
-            value={form.cylinderTypeId}
-            placeholder={lt('stock.addCard.pickSize')}
-            options={(types.data ?? []).map((t) => ({ value: t.id, label: sizeLabelOf(t) }))}
-            onChange={(e) => setForm({ ...form, cylinderTypeId: e.target.value })}
-          />
-        </Field>
-        <Field label={lt('stock.addCard.count')} hint={lt('stock.addCard.max', { max: BULK_REGISTER_MAX })}>
-          <TextInput
-            type="number"
-            min={1}
-            max={BULK_REGISTER_MAX}
-            inputMode="numeric"
-            value={form.quantity}
-            onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-          />
-        </Field>
-      </div>
-      {distributors.data && owners.length === 0 ? <p className="sf-legacy__muted">{lt('stock.addCard.noOwner')}</p> : null}
-      {err ? (
-        <InlineAlert tone="danger" live>
-          {err}
-        </InlineAlert>
-      ) : null}
-      {result ? (
-        <InlineAlert tone="success" live>
-          {result}
-        </InlineAlert>
-      ) : null}
-      <div>
-        <Button variant="primary" onClick={() => register.mutate()} loading={register.isPending}>
-          {lt('stock.addCard.submit')}
-        </Button>
-      </div>
-    </section>
   );
 }
 

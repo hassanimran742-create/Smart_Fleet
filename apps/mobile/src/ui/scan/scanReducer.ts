@@ -10,7 +10,16 @@
  *   the whole list, in order, each with its first scan id;
  * - a refusal shows with its code (the counter doesn't move);
  * - the camera re-arms 600 ms after an answer and 1.2 seconds after a refusal or no answer. A typed
- *   number is a deliberate tap, so it is never held back by the re-arm or the 2.5 seconds.
+ *   number is a deliberate tap, so it is never held back by the re-arm or the 2.5 seconds;
+ * - b1208: a read can carry the maker picked on "Which maker?" (`makerId`) and what the step meant it for
+ *   (`intent`, the Deliver step's undo mode). Both are kept on every resend of that read. The re-read after
+ *   "Which maker?" is deliberate too (`deliberate`): the same label again at once, never held back.
+ * - b1208 review (MOB-3): a "Not saved" read is resent only for a read of the same label meant for the same action
+ *   with the same maker; a read for another action or another maker (two makers' cylinders share a QR text) is a
+ *   new read, and the unsaved one stays for Retry.
+ * - b1208 review (MOB-2, MOB-X1): the deliberate re-read holds its label too, and the hold outlasts the camera's
+ *   stops (a sheet, a question, the next step's panel; `CameraHold`): when the camera is back, a label still in
+ *   front of it is ignored until it leaves the view.
  *
  * `scanReducer` is the pure state change; `createScanLoop` runs it, sends each read and feeds the answers
  * back. ScanPanel wraps one loop per step screen.
@@ -36,6 +45,12 @@ export const REARM_AFTER_SUCCESS_MS = 600;
 export const REARM_AFTER_REFUSAL_MS = 1_200;
 /** At most this many reads wait behind the one in flight; more are dropped (the label is read again). */
 export const MAX_WAITING = 10;
+/**
+ * b1208 review (MOB-2, MOB-X1): a camera stopped by the panel (or the next step's panel just mounted) needs a moment
+ * to start again. The label held when it stopped stays held this long after it is back, plus HELD_GAP_MS, so a label
+ * still in front of it is not read as new.
+ */
+export const CAMERA_START_MS = 2_000;
 
 /** One read on its way to the server. */
 export interface PendingScan {
@@ -46,6 +61,13 @@ export interface PendingScan {
   entryMethod: ScanEntryMethod;
   /** The tapped state, for a take-back: the one shown when the read was made. */
   returnState?: ScanReturnState;
+  /** b1208 (change 8): the maker picked on "Which maker?", kept on every resend of the read. */
+  makerId?: string;
+  /**
+   * b1208 (U-12.3): what the step meant the read for when it was made (the Deliver step's undo mode sends it as
+   * UNDO_HANDOVER), kept on every resend, like the tapped state. Absent: the step's own action.
+   */
+  intent?: string;
   lat?: number;
   lng?: number;
   /** When it was read (ms). */
@@ -81,8 +103,11 @@ export interface ScanLoopState<R> {
 }
 
 export type ScanLoopEvent<R> =
-  /** `held`: the same label was in view a moment ago (the controller tracks every sighting). */
-  | { type: 'read'; scan: PendingScan; held?: boolean }
+  /**
+   * `held`: the same label was in view a moment ago (the controller tracks every sighting). `deliberate`: a tap made
+   * it (b1208: the re-read after "Which maker?"), so a camera read is never held back by the re-arm or the 2.5 s.
+   */
+  | { type: 'read'; scan: PendingScan; held?: boolean; deliberate?: boolean }
   | { type: 'start' }
   | { type: 'answered'; scanId: string; outcome: 'recorded' | 'already'; reply: R; at: number }
   | { type: 'refused'; scanId: string; error: unknown; code: string; at: number }
@@ -108,6 +133,24 @@ function isQueued<R>(state: ScanLoopState<R>, code: string): boolean {
   return state.inFlight?.code === code || state.waiting.some((scan) => scan.code === code);
 }
 
+/**
+ * b1208 review (MOB-3): a "Not saved" read read again: the same label, meant for the same action (`intent`) with the
+ * same maker. Only then is it resent with its first scan id; any other read of that label is a read of its own.
+ */
+function isSameRead(saved: PendingScan, code: string, read: Pick<PendingScan, 'intent' | 'makerId'>): boolean {
+  return saved.code === code && saved.intent === read.intent && saved.makerId === read.makerId;
+}
+
+/**
+ * b1208 review (MOB-1): the reads not saved yet: the "Not saved" ones, the ones waiting, and the one being sent (once,
+ * when it is a "Not saved" read sent again). A screen that would drop the loop asks first while there are any.
+ */
+export function pendingReads<R>(state: ScanLoopState<R>): number {
+  const sending = state.inFlight;
+  const sendingNew = sending !== null && !state.unsaved.some((scan) => scan.scanId === sending.scanId) ? 1 : 0;
+  return state.unsaved.length + state.waiting.length + sendingNew;
+}
+
 /** The next read to send: the Retry run first, then the waiting reads. */
 export function nextToSend<R>(state: ScanLoopState<R>): { scan: PendingScan; fromRetry: boolean } | null {
   for (const id of state.retrying) {
@@ -124,15 +167,17 @@ export function scanReducer<R>(state: ScanLoopState<R>, event: ScanLoopEvent<R>)
     case 'read': {
       const code = event.scan.code.trim();
       if (!code) return state;
-      const camera = event.scan.entryMethod === 'QR';
+      // A typed number and a deliberate re-read are taps: only an unattended camera read is held back.
+      const camera = event.scan.entryMethod === 'QR' && !event.deliberate;
       if (camera && event.held) return state;
       if (camera && event.scan.at < state.armedAt) return state;
       if (camera && state.lastRead && state.lastRead.code === code && event.scan.at - state.lastRead.at < SAME_CODE_IGNORE_MS) {
         return state;
       }
       if (isQueued(state, code)) return state;
-      // A label that wasn't saved, read again: it is resent with its first scan id, never as a new move.
-      const unsaved = state.unsaved.find((scan) => scan.code === code);
+      // A label that wasn't saved, read again the same way: it is resent with its first scan id, never as a new move.
+      // Read for another action or with another maker (b1208 review MOB-3), it is a new read; the unsaved one stays.
+      const unsaved = state.unsaved.find((scan) => isSameRead(scan, code, event.scan));
       if (unsaved) {
         if (state.retrying.includes(unsaved.scanId)) return state;
         return { ...state, lastRead: { code, at: event.scan.at }, retrying: [unsaved.scanId, ...state.retrying] };
@@ -211,6 +256,23 @@ export function scanReducer<R>(state: ScanLoopState<R>, event: ScanLoopEvent<R>)
 /** How a failed send reads: no answer (keep it to send again), or a refusal with its code. */
 export type ScanFailure = { kind: 'notSent' } | { kind: 'refused'; code: string };
 
+/**
+ * b1208 review (MOB-2, MOB-X1): the label held in front of the camera, kept out of the loop's state so a label in view
+ * doesn't re-render the screen on every frame. It outlasts the camera's stops. A screen whose steps each have a panel
+ * (the visit's Deliver and Take back) gives their loops one, so the next step's camera ignores the label still in
+ * view; otherwise each loop has its own.
+ */
+export interface CameraHold {
+  /** The label taken last, while it stays in view: `at` is when it was last seen (ahead of now while the camera starts). */
+  label: { code: string; at: number } | null;
+  /** When the camera stopped; null while it runs. */
+  pausedAt: number | null;
+}
+
+export function createCameraHold(): CameraHold {
+  return { label: null, pausedAt: null };
+}
+
 export interface ScanLoopOptions<R> {
   /** Sends one read. Resolves with the server's answer; rejects with the error. */
   send: (scan: PendingScan) => Promise<R>;
@@ -220,11 +282,19 @@ export interface ScanLoopOptions<R> {
   newScanId: () => string;
   /** The clock (ms); `Date.now` by default. */
   now?: () => number;
+  /** b1208 review (MOB-2): the camera's hold, shared with the other steps' loops of the screen; the loop's own by default. */
+  hold?: CameraHold;
 }
 
 export interface ReadInput {
   entryMethod?: ScanEntryMethod;
   returnState?: ScanReturnState;
+  /** b1208: the maker picked on "Which maker?". */
+  makerId?: string;
+  /** b1208: what the step meant the read for (see `PendingScan.intent`). */
+  intent?: string;
+  /** b1208: a tap made this read (the re-read after "Which maker?"): never held back by the re-arm or the 2.5 s. */
+  deliberate?: boolean;
   lat?: number;
   lng?: number;
 }
@@ -236,10 +306,20 @@ export interface ScanLoop<R> {
   retry: () => void;
   getState: () => ScanLoopState<R>;
   subscribe: (listener: () => void) => () => void;
-  /** Stops feeding answers in (the screen has gone). A read still in flight is left to finish. */
+  /** Stops feeding answers in (the screen has gone). A read still in flight is left to finish. The camera stops with it. */
   dispose: () => void;
   /** Starts again after `dispose` (a screen mounted again with the same loop). */
   resume: () => void;
+  /**
+   * b1208 review (MOB-2, MOB-X1): the camera stopped (false) or runs again (true). The label held when it stopped is
+   * still held when it is back: ignored until it leaves the view (CAMERA_START_MS for the camera to start).
+   */
+  camera: (on: boolean) => void;
+  /**
+   * b1208 review (MOB-X1): holds this label as if the camera had just seen it, so the camera ignores it until it leaves
+   * the view ("Which maker?" closed, by a pick or "Not now", with the cylinder still in front of the camera).
+   */
+  hold: (code: string) => void;
 }
 
 /** Runs the read loop: one request at a time, the answers fed back into `scanReducer`. */
@@ -249,8 +329,12 @@ export function createScanLoop<R>(options: ScanLoopOptions<R>): ScanLoop<R> {
   let disposed = false;
   const listeners = new Set<() => void>();
   // The label taken last, while it stays in view (seen again within HELD_GAP_MS). Kept out of the state,
-  // so a label held in front of the camera doesn't re-render the screen on every frame.
-  let holding: { code: string; at: number } | null = null;
+  // so a label held in front of the camera doesn't re-render the screen on every frame. b1208 review (MOB-2): it
+  // outlasts the camera's stops, and the screen may share it between its steps' loops.
+  const inView = options.hold ?? createCameraHold();
+  const stopCamera = () => {
+    if (inView.pausedAt === null) inView.pausedAt = now();
+  };
 
   const dispatch = (event: ScanLoopEvent<R>) => {
     const next = scanReducer(state, event);
@@ -294,32 +378,39 @@ export function createScanLoop<R>(options: ScanLoopOptions<R>): ScanLoop<R> {
         code,
         entryMethod: input.entryMethod ?? 'QR',
         returnState: input.returnState,
+        ...(input.makerId ? { makerId: input.makerId } : {}),
+        ...(input.intent ? { intent: input.intent } : {}),
         lat: input.lat,
         lng: input.lng,
         at: now(),
       };
       const trimmed = code.trim();
-      const camera = scan.entryMethod === 'QR';
+      const deliberate = input.deliberate === true;
+      const camera = scan.entryMethod === 'QR' && !deliberate;
       let held = false;
+      const holding = inView.label;
       if (camera && holding) {
         if (holding.code === trimmed && scan.at - holding.at < HELD_GAP_MS) {
           held = true;
-          holding = { code: trimmed, at: scan.at };
+          // Seen again: held on. A hold the camera's restart set ahead keeps its time until then.
+          inView.label = { code: trimmed, at: Math.max(scan.at, holding.at) };
         } else {
           // Out of view for a moment, or another label in front of the camera: the hold is over.
-          holding = null;
+          inView.label = null;
         }
       }
       // The camera reports a label many times a second: most reads are ignored, and only a read that is
       // taken gets an id.
-      if (scanReducer(state, { type: 'read', scan, held }) === state) return null;
+      if (scanReducer(state, { type: 'read', scan, held, deliberate }) === state) return null;
       const scanId = options.newScanId();
-      dispatch({ type: 'read', scan: { ...scan, scanId }, held });
-      // The read waits as a new scan, or resends the unsaved read of the same label (its first id).
+      dispatch({ type: 'read', scan: { ...scan, scanId }, held, deliberate });
+      // The read waits as a new scan, or resends the unsaved read of the same label, action and maker (its first id).
       const taken = state.waiting.some((candidate) => candidate.scanId === scanId)
         ? scanId
-        : (state.unsaved.find((candidate) => candidate.code === trimmed)?.scanId ?? null);
-      if (camera && taken) holding = { code: trimmed, at: scan.at };
+        : (state.unsaved.find((candidate) => isSameRead(candidate, trimmed, scan))?.scanId ?? null);
+      // b1208 review (MOB-2): the re-read after "Which maker?" holds its label too: the camera that comes back after
+      // the sheet still sees it, and must not read it again without the maker.
+      if ((camera || deliberate) && taken) inView.label = { code: trimmed, at: scan.at };
       pump();
       return taken;
     },
@@ -337,11 +428,31 @@ export function createScanLoop<R>(options: ScanLoopOptions<R>): ScanLoop<R> {
     },
     dispose() {
       disposed = true;
+      // The panel has gone, and its camera with it: a shared hold keeps the label for the next step's camera.
+      stopCamera();
     },
     resume() {
       if (!disposed) return;
       disposed = false;
       pump();
+    },
+    camera(on) {
+      if (!on) {
+        stopCamera();
+        return;
+      }
+      if (inView.pausedAt === null) return;
+      inView.pausedAt = null;
+      // The label held when the camera stopped may still be in front of it: held until it leaves the view, counted
+      // from when the camera can have started again.
+      const label = inView.label;
+      if (label) inView.label = { code: label.code, at: Math.max(label.at, now() + CAMERA_START_MS) };
+    },
+    hold(code) {
+      const trimmed = code.trim();
+      if (!trimmed) return;
+      // Seen now. While the camera is stopped, its restart moves the time ahead (`camera(true)`).
+      inView.label = { code: trimmed, at: now() };
     },
   };
 }

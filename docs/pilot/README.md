@@ -2,7 +2,7 @@
 
 The design for the **happy-path pilot** of Smart Fleet, a Pakistan LPG-cylinder delivery platform. It is written against branch `pilot/happy-path` at commit `af889bf` (the same code as `origin/claude/general-session-3CQVX`). Every `path:line` reference is relative to the repo root and was read on that commit.
 
-Status: **Increments 1, 2 and 3 built, server and screens, reviewed and fixed; the device walk and the over-the-air switch-over wait for the pilot phones.** On 2026-10-22 these docs were reconciled with the test cases in [TEST_CASES.md](TEST_CASES.md) (513 when the gaps were found) and with the code. On 2026-10-23 the Increment 1 review's fixes were applied, and the simple-UX pass rebuilt every Inc 1 screen of the three apps to [UX_PRINCIPLES.md](UX_PRINCIPLES.md) and redesigned the Inc 2 and Inc 3 screens to it. On 2026-10-24 the Increment 2 and 3 server was merged into that build (API_CONTRACT §9.12 and §10.5 say what was built). On 2026-10-25 the Inc 2 and Inc 3 screens were built and checked, the Inc 2/3 review's findings were fixed, and the follow-ups made the switch-over's phone check one look at the office website (API_CONTRACT §8.5 step 10); TEST_CASES.md now has 604 cases. [CHANGELOG.md](CHANGELOG.md) lists every change.
+Status: **Increments 1, 2 and 3 built, server and screens, reviewed and fixed; the device walk and the over-the-air switch-over wait for the pilot phones.** On 2026-10-22 these docs were reconciled with the test cases in [TEST_CASES.md](TEST_CASES.md) (513 when the gaps were found) and with the code. On 2026-10-23 the Increment 1 review's fixes were applied, and the simple-UX pass rebuilt every Inc 1 screen of the three apps to [UX_PRINCIPLES.md](UX_PRINCIPLES.md) and redesigned the Inc 2 and Inc 3 screens to it. On 2026-10-24 the Increment 2 and 3 server was merged into that build (API_CONTRACT §9.12 and §10.5 say what was built). On 2026-10-25 the Inc 2 and Inc 3 screens were built and checked, the Inc 2/3 review's findings were fixed, and the follow-ups made the switch-over's phone check one look at the office website (API_CONTRACT §8.5 step 10). [CHANGELOG.md](CHANGELOG.md) lists every change. On 2026-12-08 the owner approved a batch of nine flow changes: one trip carries many orders; the driver may deliver fewer with a reason, undo a delivery by scanning it again, and report "Customer had none"; the driver sends the customer's link at the door and may finish without an answer; customers can answer a text with 1 to 4 (once an SMS company is connected); a customer can have a second number and other people; a cylinder is known by its maker and stamped serial; a top-up waits for its screenshot. On 2026-12-09 the server for the batch was built and checked, then the driver app, the shop app and the office website, each checked on its own; these docs are written as built (CHANGELOG "Owner batch, 2026-12-08"), and the phone apps ship over the air as JS 0.1.2. On 2026-12-10 the test cases were regenerated for the batch: TEST_CASES.md now has 719 cases. Two owner questions are open: "Not confirmed at trip end" ships off (Q1), and a WhatsApp "All received" closes a no-answer problem by itself (Q2).
 
 This blueprint applies the **client clarification of 2026-10-21**. It replaces every earlier hold, charge-on-delivery and refund design:
 
@@ -19,7 +19,7 @@ This blueprint applies the **client clarification of 2026-10-21**. It replaces e
 | Distributor, shop-keeper, store (one user) | `UserRole.DISTRIBUTOR` + `Distributor` + its one `Store` | Holds the wallet, adds customers, places and cancels orders, scans in what drivers bring back (Inc 2), uploads the day-end sheet (Inc 3). The shop app (`APP_VARIANT=distributor`). |
 | Super admin, "the office" | `UserRole.SUPER_ADMIN` (two named logins) | Approves top-ups, sets delivery prices, assigns drivers, records expenses, fixes mistakes. The website `apps/admin-web`. |
 | Driver | `UserRole.DRIVER` + `Driver` + a `Vehicle` | Loads at the distributor's store, delivers, takes cylinders back. The driver app (`APP_VARIANT=driver`). |
-| Customer | `Client` | No app. Confirms a delivery on a one-time web link (Inc 2, optional). |
+| Customer | `Client` | No app. Confirms a delivery on a one-time web link (Inc 2, optional), [b1208] or by answering our text with 1 to 4. |
 
 Driver words map to scan codes like this (the code names read backwards from the driver's side):
 
@@ -39,21 +39,21 @@ Driver words map to scan codes like this (the code names read backwards from the
 - **The cost is quoted** when a customer is added and when an order is reviewed. It is **deducted when the order is placed**, and **returned only on a cancel before delivery has started** (setting `orders.deliveryStartedAt`, default the first load scan).
 - **Wallet card** (balance plus money being checked) and a wallet history.
 - **A super-admin wallet correction**, with a reason, for genuine mistakes.
-- **Upgraded manual top-up:** payer name, plus an optional transaction ID and screenshot. The super admin approves by typing the bank reference, which can be used only once.
+- **Upgraded manual top-up:** payer name, plus an optional transaction ID and screenshot. The super admin approves by typing the bank reference, which can be used only once. [b1208] The screenshot may come later, but the office approves only once it is there.
 - **Expenses:** types the super admin manages (seeded with Petrol, Maintenance, Repairs, Tyres, Toll/Parking and Other), with van, driver and receipt photo. Filters, totals by type and month, and the drivers' fuel logs shown alongside.
-- **Driver assignment:** automatic assignment off by a setting. Manual assignment creates the trip, which begins at the distributor's store.
+- **Driver assignment:** automatic assignment off by a setting. Manual assignment creates the trip, which begins at the distributor's store. [b1208] Manual assignment puts the order on the driver's trip from the distributor's store, joining it while loading isn't done; one trip carries many orders.
 - **Refills:** keep working, with no money. Do-it-yourself refills are retired.
 - **Design systems** for the shop and driver apps and for the website, with every string behind an i18n key and stable error codes.
 
-Exit: the Inc 1 contract tests pass (API_CONTRACT.md §8.6). A full day runs on the test server: top-up, approve, add customer, order (cost deducted), assign, deliver, and cancel before and after loading (refund and no refund). The nightly wallet check is clean: its `wallet.check` row in Activity shows that every wallet matches.
+Exit: the Inc 1 contract tests pass (API_CONTRACT.md §8.6). A full day runs on the test server: top-up ([b1208] with its screenshot), approve, add customer, order (cost deducted), assign, deliver, and cancel before and after loading (refund and no refund). The nightly wallet check is clean: its `wallet.check` row in Activity shows that every wallet matches.
 
 ### Increment 2: Driver flow and confirmation
-- **Driver runs on scans:** Load at the distributor's store; Deliver from that van only; Take back, with Empty, Part-filled or Full as separate lists. A cylinder given on a visit can't be taken back on the same visit.
+- **Driver runs on scans:** Load at the distributor's store; Deliver from that van only; Take back, with Empty, Part-filled or Full as separate lists. A cylinder given on a visit can't be taken back on the same visit. [b1208] The driver may give fewer than ordered, with a reason, and undoes a delivery before finishing the visit by scanning that cylinder again; "Customer had none" opens a problem for the office.
 - **The store scans IN** the labelled cylinders the driver brings back. Unlabelled returns are counted by size and state at the door: they count as taken back, but they never get a holder, so the store doesn't scan them and they never block Finish trip.
 - **Holder rules:** one holder at all times; no IN, no OUT. The responsible driver is whoever last scanned the cylinder IN onto a van; once the store scans it in, no driver is. A forgotten IN blocks the OUT, and the super admin records a logged manual delivery naming the cylinders.
 - **Could not deliver** moves no money.
 - **Customer confirmation** is built last and can be deferred. It is switched off by default (`confirmation.enabled`). It records Yes, Partly, No or Other. "No" and "Other" open a case for the super admin.
-- **Messaging** goes through a provider interface: mock now, with a share-link fallback from the shop app.
+- **Messaging** goes through a provider interface: mock now, with a share-link fallback from the shop app. [b1208] The driver sends the link at the door (max 5), the office resends; the shop only watches. A generic SMS company is set up by configuration, and customers can answer its text with 1 to 4.
 
 Exit: a full run on real phones, every holder change by scan, no money moved after placement except an approved correction.
 
@@ -89,7 +89,7 @@ Rules when the docs and the code disagree:
 ## Conventions used everywhere
 - **Money** is integer paisa: `BigInt` in the database, a digit string in JSON (money out carries a leading `-`, `"-25000"`), and shown as "Rs 3,450" or "−Rs 250" by `formatRs()`.
 - **Time** is ISO-8601 UTC on the wire. The business day is Asia/Karachi with a 03:00 cut-off (settings `day.timezone` and `day.cutoffLocalTime`). Expense dates are plain Asia/Karachi calendar dates, with no cut-off.
-- **Human numbers** come from `Distributor.code`: order `AG-0142`, top-up `AG-T031`, refill `AG-R007`, cylinder `AG-C0042`, C for cylinder, typed as `42`, `0042`, `C0042` or `AG-C0042` (`formatNo()` and `parseCylinderNo()` in shared-utils).
+- **Human numbers** come from `Distributor.code`: order `AG-0142`, top-up `AG-T031`, refill `AG-R007`, cylinder `AG-C0042`, C for cylinder, typed as `42`, `0042`, `C0042` or `AG-C0042` (`formatNo()` and `parseCylinderNo()` in shared-utils). [b1208] A cylinder is shown by its label, the maker's short name and its stamped serial, `FAS 240225` (`formatCylinderLabel()`), and is typed as its serial or label; `AG-C` numbers remain only for old labels.
 - **Plain words on screen.** No enum values, UUIDs or words like `PAID_VIA_LEDGER`.
 
 ## Increment 1 build order

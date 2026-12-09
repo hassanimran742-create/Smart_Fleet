@@ -16,4 +16,4 @@
  *
  * This file imports nothing, so the API's unit tests can read it.
  */
-export const JS_RELEASE_VERSION = '0.1.1';
+export const JS_RELEASE_VERSION = '0.1.2';

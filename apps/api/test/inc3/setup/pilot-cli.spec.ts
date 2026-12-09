@@ -6,7 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import * as path from 'path';
-import { pilotSetupFileSchema } from '@smartfleet/shared-validation';
+import { isListedStock, pilotSetupFileSchema } from '@smartfleet/shared-validation';
 import { cylinderRanges, parsePilotSetupArgs } from '../../../src/modules/pilot-setup/cli/pilot-setup';
 import { isProductionForReset, parsePilotResetArgs } from '../../../src/modules/pilot-setup/cli/pilot-reset';
 import { PilotRefusal, formatPath } from '../../../src/modules/pilot-setup/refusal';
@@ -35,7 +35,17 @@ describe('SET-003 the setup file', () => {
     if (!parsed.ok) return;
     expect(parsed.file.zones.map((zone) => zone.name)).toEqual(['North', 'South', 'East']);
     expect(parsed.file.distributors.map((shop) => shop.code)).toEqual(['AG', 'BG']);
-    expect(parsed.file.stock.reduce((sum, row) => sum + row.count, 0)).toBe(35);
+    // b1208: 35 old-label cylinders by count (AG-C0001…AG-C0035), and the three listed by maker + serial.
+    expect(parsed.file.stock.reduce((sum, row) => sum + (isListedStock(row) ? 0 : row.count), 0)).toBe(35);
+    expect(parsed.file.stock.flatMap((row) => (isListedStock(row) ? row.cylinders.map((cylinder) => `${cylinder.maker} ${cylinder.serial}`) : []))).toEqual([
+      'ALP 240225',
+      'BET 240225',
+      'ALP 240226',
+    ]);
+    expect(parsed.file.makers).toEqual([
+      { name: 'Alpha Cylinders', shortName: 'ALP' },
+      { name: 'Beta Cylinders', shortName: 'BET' },
+    ]);
     const checked = checkSetupFile(parsed.file, json, { test: true });
     expect(checked).not.toBeInstanceOf(PilotRefusal);
     if (checked instanceof PilotRefusal) return;
@@ -96,7 +106,10 @@ describe('SET-003 the setup file', () => {
   });
 
   it('SET-005 opening balances need --test, and logins and customers need good, unique phones', () => {
-    expect(refusalOf(sample(), false).lines()).toEqual([
+    // b1208: the sample's stock by count needs --test first (SET-015); without it, the opening balances.
+    const live = sample();
+    live.stock = live.stock.filter((row: { cylinders?: unknown }) => row.cylinders);
+    expect(refusalOf(live, false).lines()).toEqual([
       'Refused at openingBalances[0] (AG): VALIDATION_FAILED: Some details need fixing.',
       "  NOT_ALLOWED: This can't be sent here.",
       '  Opening balances are for a test server: run with --test. On live, balances come only from top-ups and office corrections.',
@@ -135,6 +148,70 @@ describe('SET-003 the setup file', () => {
   });
 });
 
+describe('SET-015 makers and listed stock (b1208, change 8)', () => {
+  /** The sample's listed stock entry (the last one): Ahmed Gas's ALP 240225, BET 240225 and ALP 240226. */
+  const listedIndex = (json: Record<string, unknown>) => (json.stock as Array<{ cylinders?: unknown }>).findIndex((row) => row.cylinders);
+
+  it('SET-015 stock by count makes old-style labels, so it needs --test; listed stock does not', () => {
+    const json = sample();
+    expect(refusalOf(json, false).lines()).toEqual([
+      'Refused at stock[0].count (AG STD_11_8KG): VALIDATION_FAILED: Some details need fixing.',
+      "  NOT_ALLOWED: This can't be sent here.",
+      '  Stock by count makes old-style labels. List each cylinder, or add them in the shop app.',
+    ]);
+    const live = sample();
+    live.stock = live.stock.filter((row: { cylinders?: unknown }) => row.cylinders);
+    live.openingBalances = [];
+    const parsed = parseSetupFile(live);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(checkSetupFile(parsed.file, live, { test: false })).not.toBeInstanceOf(PilotRefusal);
+  });
+
+  it('SET-015 a listed cylinder needs a stamped serial, a test month up to next year and a maker of the file, once each', () => {
+    const at = (edit: (cylinders: Array<Record<string, unknown>>, json: Record<string, any>) => void) => {
+      const json = sample();
+      edit(json.stock[listedIndex(json)].cylinders, json);
+      return refusalOf(json);
+    };
+    const i = listedIndex(sample());
+    const serial = at((cylinders) => (cylinders[1].serial = 'http://x.io/1'));
+    expect(serial.lines().slice(0, 2)).toEqual([
+      `Refused at stock[${i}].cylinders[1].serial (AG cylinders): VALIDATION_FAILED: Some details need fixing.`,
+      '  INVALID_SERIAL: Type the S.NO serial from the stamp.',
+    ]);
+    const month = at((cylinders) => (cylinders[0].testDate = '2099-01'));
+    expect(month.path).toEqual(['stock', i, 'cylinders', 0, 'testDate']);
+    expect(month.lines()[1]).toBe('  INVALID_TEST_DATE: Pick the month and year of the T.D test date.');
+    // The same maker + serial twice, written another way: the second is named.
+    const twice = at((cylinders) => cylinders.push({ ...cylinders[0], serial: 'S.NO: 24-0225' }));
+    expect(twice.path).toEqual(['stock', i, 'cylinders', 3, 'serial']);
+    expect(twice.lines().join('\n')).toContain('DUPLICATE_ITEM');
+    expect(twice.lines().join('\n')).toContain(`stock[${i}].cylinders[0] is the same cylinder (ALP 240225).`);
+    // A maker the file doesn't list, and a tare with two decimals (the schema).
+    const maker = at((cylinders) => (cylinders[0].maker = 'FAS'));
+    expect(maker.lines()).toEqual([
+      `Refused at stock[${i}].cylinders[0].maker (AG cylinders): VALIDATION_FAILED: Some details need fixing.`,
+      '  INVALID_CHOICE: Pick one of the options.',
+    ]);
+    const tare = at((cylinders) => (cylinders[2].tareKg = 13.25));
+    expect(tare.path).toEqual(['stock', i, 'cylinders', 2, 'tareKg']);
+    expect(tare.lines()[1]).toBe('  INVALID_TARE: Type the T.W tare weight, like 13.5.');
+  });
+
+  it('SET-015 a shop code equal to a maker short name refuses the run, naming the shop (U-27.8)', () => {
+    const json = sample();
+    json.makers.push({ name: 'AG Cylinder Works', shortName: 'BG' });
+    expect(refusalOf(json).lines()[0]).toBe('Refused at distributors[1].code (Bilal Gas): DISTRIBUTOR_CODE_IN_USE: Another shop already uses the code BG.');
+    // Makers are unique by short name and by name key ("Alpha-Cylinders" is "Alpha Cylinders").
+    const short = sample();
+    short.makers.push({ name: 'Another Alpha', shortName: 'alp' });
+    expect(refusalOf(short).path).toEqual(['makers', 2, 'shortName']);
+    const name = sample();
+    name.makers.push({ name: 'Alpha-Cylinders', shortName: 'ALC' });
+    expect(refusalOf(name).path).toEqual(['makers', 2, 'name']);
+  });
+});
+
 describe('SET-007 passwords and labels', () => {
   it('SET-007 each password is 12 random characters that read unambiguously', () => {
     const seen = new Set<string>();
@@ -151,20 +228,43 @@ describe('SET-007 passwords and labels', () => {
   });
 
   it('SET-007 the labels CSV lists each cylinder once, in number order, safe to open in a spreadsheet', () => {
+    const stamped = (serial: string, maker: { name: string; shortName: string }) => ({
+      shortNo: null,
+      shortCode: `${maker.shortName} ${serial}`,
+      qrValue: serial,
+      sizeLabel: '11.8 kg',
+      state: 'FULL' as const,
+      distributorCode: 'AG',
+      distributorName: 'Ahmed Gas',
+      maker,
+      serial,
+      serialNorm: serial,
+      testDate: '12.25',
+      tareKg: '13.5',
+    });
     const csv = labelsCsv([
+      stamped('240226', { name: 'Alpha Cylinders', shortName: 'ALP' }),
       { shortNo: 2, shortCode: 'AG-C0002', qrValue: 'STD-2', sizeLabel: '11.8 kg', state: 'FULL', distributorCode: 'AG', distributorName: 'Ahmed Gas' },
+      stamped('240225', { name: 'Beta Cylinders', shortName: 'BET' }),
       { shortNo: 1, shortCode: 'AG-C0001', qrValue: 'STD-1', sizeLabel: '11.8 kg', state: 'EMPTY', distributorCode: 'AG', distributorName: '=HYPERLINK("x")' },
+      stamped('240225', { name: 'Alpha Cylinders', shortName: 'ALP' }),
       { shortNo: 1, shortCode: 'BG-C0001', qrValue: 'STD-3', sizeLabel: '15 kg', state: 'FULL', distributorCode: 'BG', distributorName: 'Bilal, "Gas"' },
     ]);
+    // b1208 (change 8): the six columns, then the stamps; old labels first by number, then by maker and serial.
     expect(csv.split('\r\n')).toEqual([
-      'Cylinder number,QR value,Size,State,Shop code,Shop',
-      `AG-C0001,STD-1,11.8 kg,Empty,AG,"'=HYPERLINK(""x"")"`,
-      'AG-C0002,STD-2,11.8 kg,Full,AG,Ahmed Gas',
-      'BG-C0001,STD-3,15 kg,Full,BG,"Bilal, ""Gas"""',
+      'Cylinder number,QR value,Size,State,Shop code,Shop,Maker,Serial,Test date,Tare kg',
+      `AG-C0001,STD-1,11.8 kg,Empty,AG,"'=HYPERLINK(""x"")",,,,`,
+      'AG-C0002,STD-2,11.8 kg,Full,AG,Ahmed Gas,,,,',
+      'ALP 240225,240225,11.8 kg,Full,AG,Ahmed Gas,Alpha Cylinders,240225,12.25,13.5',
+      'ALP 240226,240226,11.8 kg,Full,AG,Ahmed Gas,Alpha Cylinders,240226,12.25,13.5',
+      'BET 240225,240225,11.8 kg,Full,AG,Ahmed Gas,Beta Cylinders,240225,12.25,13.5',
+      'BG-C0001,STD-3,15 kg,Full,BG,"Bilal, ""Gas""",,,,',
       '',
     ]);
     expect(defaultLabelsFileName(new Date('2026-10-24T15:30:12.345Z'))).toBe('pilot-labels-20261024-153012.csv');
     expect(cylinderRanges(['AG-C0001', 'AG-C0002', 'AG-C0003', 'AG-C0007', 'BG-C0001'])).toBe('AG-C0001–AG-C0003, AG-C0007, BG-C0001');
+    // b1208: a label of a cylinder registered by maker + serial is listed as it is, in its place.
+    expect(cylinderRanges(['AG-C0036', 'AG-C0037', 'ALP 240225', 'BET 240225', 'BG-C0001'])).toBe('AG-C0036–AG-C0037, ALP 240225, BET 240225, BG-C0001');
   });
 });
 

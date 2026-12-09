@@ -35,17 +35,17 @@ import { ZodBody } from '../../common/pipes/zod-body.pipe';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { ConfirmationService } from '../confirmation/confirmation.interface';
-import { orderVisit } from '../custody/order-visit';
-import { pickupCounts } from '../custody/progress';
+import { orderVisit, visitResults } from '../custody/order-visit';
+import { orderLoadCounts } from '../custody/progress';
 import { ScanService } from '../custody/scan.service';
 import { toDeliveryQuote, type FeeQuote } from '../pricing/delivery-fee.strategy';
 import { PricingService } from '../pricing/pricing.service';
 import { SettingsService } from '../settings/settings.service';
-import { lockTripRow, tripHasLoadOrHandover } from '../trips/trip-writes';
+import { lockDriverAssignments, lockTripRow, orderHasHandOrTakeBack } from '../trips/trip-writes';
 import { TripsService } from '../trips/trips.service';
 import { WalletService } from '../wallet/wallet.service';
 import { boardTabAscending, boardTabWhere, CANCELLED_FAILED_DAYS_BEFORE, listTabWhere } from './order-tabs';
-import { lockOrder, markOrderDeliveredManually } from './order-writes';
+import { lockOrder, markOrderDeliveredManually, recordVisitShortfalls } from './order-writes';
 import { loadOrdersForPolicy, OrdersFeePolicy, isDeliveryStarted } from './orders-fee.policy';
 import { ORDER_VIEW_INCLUDE, orderShortCode, toOrderDtos, type OrderViewRow } from './orders.mapper';
 import { currentBusinessDays } from './support/business-day';
@@ -572,12 +572,16 @@ export class OrdersService {
   }
 
   /**
-   * `POST /orders/:id/assign-driver` (office). Rules in order (§7.6): lock the order; PENDING,
+   * `POST /orders/:id/assign-driver` (office). Rules in order (§7.6; b1208 trips §2.5.1): lock the order; PENDING,
    * CONFIRMED or ASSIGNED (409 ORDER_NOT_ASSIGNABLE), and the same driver again changes nothing (200
-   * `X-Already-Applied`); the driver ACTIVE and AVAILABLE (409 ASSIGN_DRIVER_NOT_AVAILABLE) with a van
-   * (409 ASSIGN_DRIVER_NO_VEHICLE); the origin is the home store; a loaded order can't change driver
-   * (409 ASSIGN_ORDER_LOADED), else its old stop is cancelled and an idle old trip aborted; then a new
-   * trip from the home store. Audited `order.assign` or `order.reassign`. No money.
+   * `X-Already-Applied`); the per-driver advisory lock (assignments to one driver are serial); the driver ACTIVE
+   * and AVAILABLE (409 ASSIGN_DRIVER_NOT_AVAILABLE) with a van (409 ASSIGN_DRIVER_NO_VEHICLE); the origin is the
+   * home store; the old trip and the join candidates locked in id order; an order whose own delivery started (its
+   * `load_started_at`, or a cylinder given to or taken back from its customer for it) can't change driver (409
+   * ASSIGN_ORDER_LOADED, R5), else its old stop is cancelled and an idle old trip aborted; then the order joins the
+   * driver's open trip from the home store whose loading isn't done (R2), else a new trip. Audited `order.assign`
+   * or `order.reassign` (`appended`, `joinedWhileLoading`). No money. A rare three-way deadlock answers 409
+   * CONFLICT_STALE_STATE (the existing mapping).
    */
   async assignDriver(actor: Actor, id: string, body: AssignDriverInput): Promise<AssignDriverResult | IdempotentResponse<AssignDriverResult>> {
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -609,6 +613,9 @@ export class OrdersService {
       if (order.status === OrderStatus.ASSIGNED && order.trip && OPEN_TRIP.includes(order.trip.status) && order.trip.driverId === body.driverId) {
         return { applied: false, result: { tripId: order.trip.id, driverId: body.driverId, originStoreId: order.trip.originStoreId } };
       }
+      // b1208 (trips §2.5.1 step 2): every assignment to one driver is serial from here, so two can't both see "no
+      // trip to join" and both make one. Lock order: the order → this lock → the driver → the trips (id order).
+      await lockDriverAssignments(tx, body.driverId);
 
       // The driver row is share-locked before its van is read: a van change (`PATCH /drivers/:id/vehicle`,
       // which locks it FOR UPDATE and refuses while a run is open on the van) then waits for this
@@ -629,11 +636,18 @@ export class OrdersService {
       if (!homeStoreId) throw new AppError('DISTRIBUTOR_NO_STORE');
       const store = await this.storePin(tx, homeStoreId);
 
+      // b1208 (trips §2.5.1 step 4): the join candidates (read), then the old trip and the candidates locked together in
+      // id order, so two crossing reassignments never deadlock on trip rows.
+      const target = { driverId: driver.id, vehicleId: driver.currentVehicleId, storeId: homeStoreId };
+      const candidates = await this.trips.joinCandidates(tx, target);
+      await this.trips.lockTrips(tx, [order.tripId, ...candidates]);
+
       let fromTripId: string | null = null;
       if (order.tripId && order.trip) {
-        await lockTripRow(tx, order.tripId);
-        // A hand-back (SCAN_IN) of an earlier run's empties loads nothing: it doesn't block (§7.6 rule 4).
-        if (order.loadStartedAt || (await tripHasLoadOrHandover(tx, order.tripId))) {
+        // b1208 (R5): per order. Its own delivery started: a load scan on its trip while it was on it, or a cylinder
+        // given to or taken back from its customer for it (an undone hand-over still counts, U-13). Loads made on
+        // the trip before it joined don't; nor does a hand-back (SCAN_IN) of an earlier run's empties.
+        if (order.loadStartedAt || (await orderHasHandOrTakeBack(tx, id))) {
           throw new AppError('ASSIGN_ORDER_LOADED', { plateNo: order.trip.vehicle.plateNo });
         }
         await this.trips.closeOrderStop(tx, order.tripId, id, 'CANCELLED');
@@ -643,9 +657,10 @@ export class OrdersService {
 
       const destination = await this.pinOf(tx, id);
       if (!destination) throw new AppError('NOT_FOUND');
-      // [Inc 2] assign-driver v2 (§9.5): join the driver's PLANNED trip from the same store while it has
-      // no load scan; otherwise a new trip.
-      const joinTripId = await this.trips.appendableTrip(tx, { driverId: driver.id, vehicleId: driver.currentVehicleId, storeId: homeStoreId });
+      // b1208 (R2, trips §2.5.1 step 6): join the driver's open trip from this store, on his van, whose loading isn't
+      // done (re-read under the locks); otherwise a new trip. The visit gets the next seq (R3).
+      const join = await this.trips.pickJoinTrip(tx, candidates.filter((tripId) => tripId !== fromTripId), target);
+      const joinTripId = join?.tripId ?? null;
       let tripId: string;
       if (joinTripId) {
         await this.trips.appendOrder(tx, joinTripId, id, destination);
@@ -665,6 +680,8 @@ export class OrdersService {
       });
       const no = orderShortCode(order.distributor.code, order.orderNo);
       const appended = joinTripId !== null;
+      // b1208 (trips §2.10): joined a trip whose loading had begun, so its refund window ends at the next load.
+      const joinedWhileLoading = join?.loadingStarted ?? false;
       await this.audit.record(
         {
           action: fromTripId ? 'order.reassign' : 'order.assign',
@@ -674,8 +691,8 @@ export class OrdersService {
           distributorId: order.distributorId,
           reason: body.reason ?? null,
           diff: fromTripId
-            ? { no, from: order.trip?.driver.user.name ?? '', to: driver.user.name, fromTripId, toTripId: tripId, driverId: driver.id, appended }
-            : { no, driver: driver.user.name, tripId, driverId: driver.id, appended },
+            ? { no, from: order.trip?.driver.user.name ?? '', to: driver.user.name, fromTripId, toTripId: tripId, driverId: driver.id, appended, joinedWhileLoading }
+            : { no, driver: driver.user.name, tripId, driverId: driver.id, appended, joinedWhileLoading },
         },
         tx,
       );
@@ -688,13 +705,16 @@ export class OrdersService {
 
   /**
    * `POST /orders/:id/manual-delivery` v2 (office, the forgotten-IN path; API_CONTRACT §9.5) `{ reason,
-   * cylinders, takenBack? }`. Checks in order: the body (400); the status: ASSIGNED or IN_TRANSIT, a
+   * cylinders, takenBack?, giveShort? }`. Checks in order: the body (400); the status: ASSIGNED or IN_TRANSIT, a
    * repeat of this office delivery 200 `X-Already-Applied`, anything else (a driver's delivery included)
-   * 409 ORDER_INVALID_TRANSITION; every code resolves (404 SCAN_CYLINDER_UNKNOWN `{code}`); the named
-   * cylinders must fit the order exactly (409 MANUAL_DELIVERY_CYLINDERS_MISMATCH), else nothing moves.
-   * Then one transaction: the cylinders move (source MANUAL), the visit is DONE, the order DELIVERED by
-   * MANUAL, one `order.manual_delivery` audit row plus one `custody.manual_event` row per cylinder moved,
-   * and the customer confirmation when `confirmation.enabled`. No money.
+   * 409 ORDER_INVALID_TRANSITION; every code resolves (404 SCAN_CYLINDER_UNKNOWN `{code}`; b1208: a serial two
+   * makers share 409 CYLINDER_PICK_MAKER `{code, serial, makers}`); the named cylinders must fit the order (409
+   * MANUAL_DELIVERY_CYLINDERS_MISMATCH: never more than ordered), else nothing moves. b1208 (U-12.2): the visit's
+   * give is the cylinders named plus those the driver already gave on it: nothing at all is 409
+   * DELIVERY_NONE_GIVEN, fewer than ordered needs `giveShort` (409 GIVE_SHORT). Then one transaction: the
+   * cylinders move (source MANUAL), the visit is DONE, the order DELIVERED by MANUAL with the give-short reason,
+   * one `order.manual_delivery` audit row (and `order.delivered_short` when short) plus one `custody.manual_event`
+   * row per cylinder moved, and the customer confirmation when `confirmation.enabled`. No money.
    */
   async manualDelivery(actor: UserActor, id: string, body: ManualDeliveryV2Input): Promise<OrderDto | IdempotentResponse<OrderDto>> {
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -721,7 +741,7 @@ export class OrdersService {
       await lockTripRow(tx, order.trip.id);
       const stop = await this.trips.lockOrderStop(tx, order.trip.id, id);
       if (!stop) throw new AppError('ORDER_INVALID_TRANSITION', { from: order.status, to: OrderStatus.DELIVERED, currentStatus: order.status });
-      const moves = await this.scans.officeManualDelivery(tx, actor, {
+      const outcome = await this.scans.officeManualDelivery(tx, actor, {
         order: { id, clientId: order.clientId, distributorId: order.distributorId, lines: order.lines },
         distributor: { id: order.distributorId, code: order.distributor.code, homeStoreId: order.distributor.homeStoreId },
         trip: { id: order.trip.id, vehicleId: order.trip.vehicleId },
@@ -729,11 +749,38 @@ export class OrdersService {
         reason: body.reason,
         cylinders: body.cylinders,
         takenBack: body.takenBack ?? [],
+        giveShort: body.giveShort ?? null,
       });
+      const moves = outcome.moves;
       const deliveredAt = await markOrderDeliveredManually(tx, id, actor.userId, body.reason);
       if (!deliveredAt) throw new AppError('CONFLICT_STALE_STATE');
       await this.trips.closeOrderStop(tx, order.trip.id, id, 'DONE');
       const no = orderShortCode(order.distributor.code, order.orderNo);
+      // b1208 (U-12.2): fewer than ordered, with its reason (the schema made OTHER carry a note).
+      const short = outcome.given < outcome.ordered && body.giveShort ? { reasonCode: body.giveShort.reasonCode, note: body.giveShort.note ?? null } : null;
+      if (short) {
+        await recordVisitShortfalls(tx, id, { giveShort: short });
+        await this.audit.record(
+          {
+            action: 'order.delivered_short',
+            actor,
+            resourceType: 'order',
+            resourceId: id,
+            distributorId: order.distributorId,
+            reason: short.note ?? short.reasonCode,
+            diff: {
+              no,
+              ordered: outcome.ordered,
+              given: outcome.given,
+              reasonCode: short.reasonCode,
+              ...(short.note ? { note: short.note } : {}),
+              lines: outcome.lines.map((line) => ({ sizeLabel: line.sizeLabel, ordered: line.ordered, given: line.given })),
+              method: 'MANUAL',
+            },
+          },
+          tx,
+        );
+      }
       await this.audit.record(
         {
           action: 'order.manual_delivery',
@@ -759,7 +806,7 @@ export class OrdersService {
             resourceId: move.cylinderId,
             distributorId: order.distributorId,
             reason: body.reason,
-            diff: { eventId: move.eventId, from: move.from, to: move.to, orderId: id, no, code: move.code, direction: move.direction },
+            diff: { eventId: move.eventId, from: move.from, to: move.to, orderId: id, no, code: move.code, label: move.label, direction: move.direction },
           },
           tx,
         );
@@ -961,21 +1008,25 @@ export class OrdersService {
    * owning shop and the office, read with one query per list (API_CONTRACT §9.7; null when there is
    * none, as for an order delivered while `confirmation.enabled` was off). A driver never gets it: the
    * driver never receives anything of the customer's link (CUSTOMER_PAGE §1, CNF-040).
+   * b1208: `load` is the order's own share of its trip's load (trips §2.5.5), and `visitResult` (changes 2 and 3) what
+   * its visit came to: null unless DELIVERED; neither is sent to a driver.
    */
   private async views(caller: PolicyCaller, rows: OrderViewRow[]): Promise<OrderDto[]> {
     const rule = await this.feePolicy.deliveryStartedRule();
     const dtos = await toOrderDtos(this.prisma, rows, caller, rule);
     if (caller.role === UserRole.DRIVER || dtos.length === 0) return dtos;
-    const loadingTrips = dtos.filter((dto) => dto.stage === 'LOADING' && dto.trip).map((dto) => (dto.trip as { id: string }).id);
-    const [summaries, loads] = await Promise.all([
+    const loading = dtos.filter((dto) => dto.stage === 'LOADING' && dto.trip).map((dto) => dto.id);
+    const [summaries, loads, results] = await Promise.all([
       this.confirmations.summariesFor(dtos.map((dto) => dto.id)),
-      pickupCounts(this.prisma, loadingTrips),
+      orderLoadCounts(this.prisma, loading),
+      visitResults(this.prisma, rows),
     ]);
     return dtos.map((dto) => ({
       ...dto,
       confirmation: summaries.get(dto.id) ?? null,
-      // [Inc 2] "Loading · 3 of 5 loaded": the trip's load so far, only while the order is loading.
-      load: dto.stage === 'LOADING' && dto.trip ? (loads.get(dto.trip.id) ?? null) : null,
+      // "Loading · 2 of 3 loaded": the order's own cylinders loaded so far, only while the order is loading.
+      load: dto.stage === 'LOADING' && dto.trip ? (loads.get(dto.id) ?? null) : null,
+      visitResult: results.get(dto.id) ?? null,
     }));
   }
 
@@ -1004,7 +1055,11 @@ export class OrdersService {
     return toPage(items, limit, (dto) => [dto.createdAt, dto.id]);
   }
 
-  /** The office search `q`: the order number, the customer's name or phone, or the delivery label. */
+  /**
+   * The office search `q`: the order number, the customer's name or phone, or the delivery label. b1208 (U-26.8):
+   * also the customer's second number (exact and digits-contains, like the main one) and a saved other person's
+   * number (exact, not archived).
+   */
   private searchWhere(q: string | undefined): Prisma.OrderWhereInput {
     const text = q?.trim();
     if (!text) return {};
@@ -1016,9 +1071,16 @@ export class OrdersService {
     if (shortCode) or.push({ distributor: { code: shortCode[1].toUpperCase() }, orderNo: Number(shortCode[2]) });
     if (/^[+\d\s().-]+$/.test(text)) {
       const phone = normalizePkPhone(text);
-      if (phone) or.push({ client: { phone } });
+      if (phone) {
+        or.push({ client: { phone } });
+        or.push({ client: { secondPhone: phone } });
+        or.push({ client: { contacts: { some: { phoneE164: phone, archivedAt: null } } } });
+      }
       const digits = text.replace(/\D/g, '').replace(/^0+/, '');
-      if (digits.length >= 4) or.push({ client: { phone: { contains: digits } } });
+      if (digits.length >= 4) {
+        or.push({ client: { phone: { contains: digits } } });
+        or.push({ client: { secondPhone: { contains: digits } } });
+      }
       if (/^\d{1,6}$/.test(text)) or.push({ orderNo: Number(text) });
     }
     return { OR: or };

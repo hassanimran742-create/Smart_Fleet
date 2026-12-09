@@ -16,6 +16,8 @@ export const MODULES = {
   confirmations: { feature: 'confirmations', labelKey: 'modules.confirmations' },
   /** [Inc 3] The day-end sheet (`dayEnd.enabled`): the Day-end menu item shows only while it is on. */
   dayEnd: { feature: 'dayEnd', labelKey: 'modules.dayEnd' },
+  /** b1208: shops add new cylinders in the app (`cylinders.shopRegistration.enabled`); the office always can. */
+  addCylinders: { feature: 'addCylinders', labelKey: 'modules.addCylinders' },
 } as const satisfies Record<string, { feature: keyof PublicAppConfig['features']; labelKey: `modules.${string}` }>;
 
 export type ModuleId = keyof typeof MODULES;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleCheck } from 'lucide-react';
+import { CircleCheck, ImagePlus } from 'lucide-react';
 import type { PaymentDto, TopupApproveResult } from '@smartfleet/shared-types';
 import { approveTopupSchema, BANK_TIME_MAX_AHEAD_MS, isValidBankReference, parseRequest } from '@smartfleet/shared-validation';
 import type { TFunction } from 'i18next';
@@ -16,6 +16,7 @@ import { formatDateTime, formatDay, formatRs, formatTime, formatWait } from '../
 import {
   ActivityList,
   Button,
+  Chip,
   CopyButton,
   DateTimeInput,
   Drawer,
@@ -48,7 +49,7 @@ import {
 } from './api';
 import { ProofViewer } from './ProofViewer';
 import { RejectModal } from './RejectModal';
-import { channelWords } from './words';
+import { channelWords, waitingForProof } from './words';
 import './topups.css';
 
 const route = getRouteApi('/topups/$paymentId');
@@ -167,6 +168,8 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
 
   const distributor = payment.distributor?.businessName ?? '';
   const pending = payment.status === 'PENDING';
+  // b1208 (uploads §2.7): being checked without the shop's screenshot: approving waits for it (the re-poll shows it).
+  const waiting = waitingForProof(payment);
 
   // A re-poll shows the request was approved or rejected elsewhere: say who, and the form locks.
   useEffect(() => {
@@ -226,6 +229,12 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
       return;
     }
     if (error.is('TOPUP_AMOUNT_MISMATCH')) void queryClient.invalidateQueries({ queryKey: qk.settings.all });
+    if (error.is('TOPUP_PROOF_REQUIRED')) {
+      // b1208 (uploads §2.7): from an old open tab or a switch change: read the request again and say why.
+      setNotice({ tone: 'info', text: messageFor(error) });
+      void refetch();
+      return;
+    }
     setNotice({ tone: 'danger', text: messageFor(error) });
   };
 
@@ -263,6 +272,7 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
   // The main button stays pressable (website spec §1.7): pressed with a gap, each missing field says
   // what to do and the first one gets the focus; with everything filled it asks to confirm (W08).
   const onApprove = async () => {
+    if (waiting) return;
     setPressed(true);
     const gap = firstGap();
     if (gap) {
@@ -339,8 +349,8 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
         <Button
           variant="primary"
           loading={busy}
-          disabled={blocked}
-          disabledReason={blocked ? t('drawer.bank.mustMatchShort') : undefined}
+          disabled={blocked || waiting}
+          disabledReason={waiting ? t('drawer.waiting.short') : blocked ? t('drawer.bank.mustMatchShort') : undefined}
           reasonVisible
           onClick={() => void onApprove()}
         >
@@ -378,7 +388,20 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
     >
       <div className="sf-topups__columns">
         <SentDetails payment={payment} distributor={distributor} onOpenProof={() => setViewingProof(true)} />
-        {pending ? (
+        {pending && waiting ? (
+          // b1208 (uploads §2.7): the account line stays (the office can look the payment up meanwhile); the bank
+          // fields wait for the screenshot, so nothing typed can be lost.
+          <section className="sf-topups__section" aria-labelledby={`sf-topup-bank-${payment.id}`}>
+            <h3 id={`sf-topup-bank-${payment.id}`} className="sf-topups__section-title">
+              {t('drawer.bank.title')}
+            </h3>
+            {rules ? <AccountLine rules={rules} /> : null}
+            {!rules && rulesError ? (
+              <ErrorState compact error={rulesError} onRetry={retryRules} retrying={retryingRules} />
+            ) : null}
+            <InlineAlert tone="info">{t('drawer.waiting.body', { distributor })}</InlineAlert>
+          </section>
+        ) : pending ? (
           <section className="sf-topups__section" aria-labelledby={`sf-topup-bank-${payment.id}`}>
             <h3 id={`sf-topup-bank-${payment.id}`} className="sf-topups__section-title">
               {t('drawer.bank.title')}
@@ -430,7 +453,7 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
         )}
       </div>
 
-      {pending ? <CheckLine payment={payment} rules={rules} check={check} /> : null}
+      {pending && !waiting ? <CheckLine payment={payment} rules={rules} check={check} /> : null}
 
       <ActivityList resourceType={PAYMENT_RESOURCE} resourceId={payment.id} />
 
@@ -579,6 +602,11 @@ function SentDetails({ payment, distributor, onOpenProof }: { payment: PaymentDt
         <button type="button" className="sf-topups__proof-button" onClick={onOpenProof} aria-label={t('drawer.told.openScreenshot')}>
           <img src={payment.proofUrl} alt={t('table.screenshotAlt', { distributor })} className="sf-topups__proof-thumb" />
         </button>
+      ) : waitingForProof(payment) ? (
+        // b1208 (uploads §2.7): the same chip as the list's row.
+        <Chip tone="warning" icon={ImagePlus}>
+          {t('table.noScreenshot')}
+        </Chip>
       ) : (
         none
       ),

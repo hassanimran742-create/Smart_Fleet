@@ -59,6 +59,8 @@ export const qk = {
   driver: {
     /** `GET /driver/home` (Inc 2). */
     home: ['driver', 'home'] as const,
+    /** b1208: `GET /orders/:id/confirmation` for the driver's Customer's OK step; polls 5 s while the link is open. */
+    confirmation: (orderId: string) => ['driver', 'confirmation', orderId] as const,
   },
   /** `GET /trips/:id`; polls 15 s, 5 s on Unload (Inc 2). */
   trip: (id: string) => ['trip', id] as const,
@@ -93,6 +95,8 @@ export const POLL_MS = {
   tripUnload: 5_000,
   storeIncoming: 15_000,
   driverHome: 30_000,
+  /** b1208: the driver's Customer's OK step, while the link is open and the screen is on (confirm §2.7). */
+  customerOk: 5_000,
 } as const;
 
 /** Invalidation rules (Appendix C). */

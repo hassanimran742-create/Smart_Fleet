@@ -48,6 +48,10 @@ const FIELD_PATHS: ReadonlySet<string> = new Set(['payerName', 'transactionId'])
  * with this intent's Idempotency-Key, so "Send for checking" tapped again after a lost signal makes
  * exactly one request ("Not sent. Tap again. It won't be sent twice."). A failed upload never blocks
  * sending. On success the status screen replaces the flow and says "Sent for checking".
+ *
+ * b1208 (change 9, uploads §2.6): the screenshot stays optional, but the office can't add the money without
+ * it, so the empty tile says "Needed to add the money", and a request sent without one says "Sent. Now add
+ * the screenshot." (the status screen then asks for it).
  */
 export function TopupTellUsScreen() {
   const { t } = useTranslation();
@@ -98,10 +102,10 @@ export function TopupTellUsScreen() {
 
   const send = useMutation<PaymentDto, ApiError, TopupRequestBody>({
     mutationFn: (body) => sendTopupRequest(body, idem.key),
-    onSuccess: (payment) => {
+    onSuccess: (payment, body) => {
       queryClient.setQueryData(qk.topups.byId(payment.id), payment);
       void invalidate.topupSent(queryClient);
-      toast.show({ message: t('topup.tellUs.sent'), tone: 'success' });
+      toast.show({ message: body.proofFileId ? t('topup.tellUs.sent') : t('topup.tellUs.sentNoScreenshot'), tone: 'success' });
       guard.release();
       showSentTopup(navigation, payment.id);
     },
@@ -247,8 +251,16 @@ function ScreenshotTile({ proof, onAdd, onRemove }: { proof: Proof; onAdd: () =>
           {uploading ? t('topup.tellUs.screenshotUploading') : t('topup.tellUs.screenshot')}
         </Text>
       </Pressable>
-      {proof.kind === 'failed' ? <Text tone="danger">{t('common.upload.failed')}</Text> : null}
-      {proof.kind === 'denied' ? <Text tone="danger">{t('common.upload.libraryDenied')}</Text> : null}
+      {proof.kind === 'failed' ? (
+        <Text tone="danger">{t('common.upload.failed')}</Text>
+      ) : proof.kind === 'denied' ? (
+        <Text tone="danger">{t('common.upload.libraryDenied')}</Text>
+      ) : uploading ? null : (
+        // b1208: the one helper line, while no screenshot is attached (also the tile's screen-reader hint).
+        <Text variant="caption" tone="secondary">
+          {t('topup.tellUs.screenshotHelp')}
+        </Text>
+      )}
     </View>
   );
 }

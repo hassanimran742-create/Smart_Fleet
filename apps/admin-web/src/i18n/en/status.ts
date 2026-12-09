@@ -181,6 +181,23 @@ export const status = {
     EXPIRED: 'No answer',
     /** Reserved: no pilot route writes it (API_CONTRACT §9.8). */
     CANCELLED: 'Not needed',
+    /** b1208 (U-29): the visit ended without the customer's answer and its problem is open. */
+    UNCONFIRMED: 'Not confirmed',
+  },
+  /**
+   * b1208 review (owner rule 7, RV-OWN-4): who gave the answer, a grey chip right after the answer chip when it was
+   * another person (`answeredBy.kind` OTHER, the lists' `byOther`): on the orders board, the order's Customer answer
+   * and Customer problems. The same word and look as the shop and driver apps (`stages.byOther`), 2 words.
+   */
+  answeredBy: {
+    OTHER: 'Other person',
+  },
+  /**
+   * b1208 (U-29): a problem kind that has its own chip (the Customer problems page). A customer problem shows its
+   * answer chip and a no-answer problem the answer chip "Not confirmed".
+   */
+  problem: {
+    CUSTOMER_HAD_NONE: 'Customer had none',
   },
   /** [Inc 3] `DayEndStage` in the office's words (UX_ADMIN §4.3). */
   dayEnd: {

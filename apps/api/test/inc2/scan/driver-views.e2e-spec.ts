@@ -32,7 +32,9 @@ describeDb('inc2 scan: driver reads', () => {
     const { std, scans } = w;
     const x1 = await w.placeOrder(X1);
     const t1 = await w.assign(x1, std.DR1);
-    await w.load(std.DR1, t1, [1]);
+    await w.load(std.DR1, t1, [1, 2, 31]);
+    // b1208 (change 1): an order assigned while T1 still loads would join it, so "Done loading" comes first.
+    await w.doneLoading(std.DR1, t1);
     const y1 = await w.placeOrder(Y1, 'C2');
     const t2 = await w.assign(y1, std.DR1);
     expect(t2.id).not.toBe(t1.id);
@@ -42,7 +44,7 @@ describeDb('inc2 scan: driver reads', () => {
       businessDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       onDuty: false,
       vehicle: { id: std.DR1.vehicleId, plateNo: 'LEA-101' },
-      van: { full: 1, empty: 0, partFilled: 0, total: 1 },
+      van: { full: 3, empty: 0, partFilled: 0, total: 3 },
       activeTrip: {
         id: t1.id,
         status: 'IN_PROGRESS',
@@ -53,7 +55,7 @@ describeDb('inc2 scan: driver reads', () => {
         // [Inc 2/3 UI gate] Today's rows read the names and the cylinder count from the summary.
         customerNames: ['Sana'],
         cylinders: 3,
-        stops: { done: 0, total: 2 },
+        stops: { done: 1, total: 2 },
       },
       nextTrips: [
         expect.objectContaining({
@@ -95,12 +97,12 @@ describeDb('inc2 scan: driver reads', () => {
     expect(sana.progress).toMatchObject({ type: 'DELIVERY', give: { doneCount: 0, neededCount: 3 }, canFinish: false });
 
     // [Inc 2/3 UI gate] The van's cylinders from the trip's point of view, for Unload's rows (R7): loaded
-    // for an order still open, so NOT_DELIVERED.
+    // for an order still open, so NOT_DELIVERED; b1208 (R8): still owed to that open visit, so out for delivery.
     expect(trip.body.van.cylinders).toHaveLength(3);
     expect(trip.body.van.cylinders).toEqual(
       expect.arrayContaining([
-        { shortCode: 'AG-C0001', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED' },
-        { shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED' },
+        { shortCode: 'AG-C0001', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED', outForDelivery: true },
+        { shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED', outForDelivery: true },
       ]),
     );
 

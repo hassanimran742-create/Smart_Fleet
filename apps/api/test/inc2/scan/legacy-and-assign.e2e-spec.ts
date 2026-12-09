@@ -1,7 +1,8 @@
 /**
  * [Inc 2] The installed 0.1.0 driver app's routes under the Inc 2 rules (API_CONTRACT §9.10, Appendix
  * A), assign-driver v2 (§9.5) and who may call the trip routes (§9.3): DRV-023, DRV-024, DRV-041,
- * DRV-044 and DRV-047.
+ * DRV-044 and DRV-047. b1208 (change 1): DRV-044 follows the join rule (an order joins until "Done loading"),
+ * and DRV-041's rule is per order.
  */
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -105,6 +106,8 @@ describeDb('inc2 scan: legacy routes, assignment and trip access', () => {
     expect(repeat.body.alreadyRecorded).toBe(true);
   });
 
+  // b1208 (R5): the rule is per order: X1 was on the trip at its first load scan, so its own delivery has
+  // started (`load_started_at`), and the stamp is never cleared, even after the store scans the cylinder back in.
   it('DRV-041 An order can\'t be moved to another driver once anything is loaded', async () => {
     const { std, scans } = w;
     const x1 = await w.placeOrder(X1);
@@ -129,36 +132,54 @@ describeDb('inc2 scan: legacy routes, assignment and trip access', () => {
     expect(again.body.code).toBe('ASSIGN_ORDER_LOADED');
   });
 
-  it('DRV-044 A new order joins the driver\'s planned trip only while nothing is loaded', async () => {
+  it('DRV-044 A new order joins the driver\'s trip until loading is done; after "Done loading" it gets a new trip', async () => {
     const { std, scans } = w;
     const x1 = await w.placeOrder(X1);
     const t1 = await w.assign(x1, std.DR1);
     const x2 = await w.placeOrder(X2, 'C2');
     const y1 = await w.placeOrder(Y1, 'C2');
-    expect(await w.balance()).toBe(395_000n);
+    const y2 = await w.placeOrder(Y1, 'C2');
+    expect(await w.balance()).toBe(355_000n);
 
+    // Nothing loaded yet: X2 joins T1.
     const joined = await w.as(std.SA1).post(`/orders/${x2.id}/assign-driver`).send({ driverId: std.DR1.id }).expect(200);
     expect(joined.body).toMatchObject({ tripId: t1.id, appendedToExistingTrip: true });
+
+    // b1208 (change 1, R2): loading has begun but isn't done: Y1 joins T1 too, after the trip's last stop.
+    await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: w.ag(1).qrCode }).expect(201);
+    const loading = await w.as(std.SA1).post(`/orders/${y1.id}/assign-driver`).send({ driverId: std.DR1.id }).expect(200);
+    expect(loading.body).toMatchObject({ tripId: t1.id, appendedToExistingTrip: true });
     const stops = await w.db.tripStop.findMany({ where: { tripId: t1.id }, orderBy: { seq: 'asc' } });
     expect(stops.map((s) => [s.seq, s.stopType, s.orderId])).toEqual([
       [0, 'STORE_PICKUP', null],
       [1, 'DELIVERY', x1.id],
       [2, 'DELIVERY', x2.id],
+      [3, 'DELIVERY', y1.id],
     ]);
+    expect((await w.db.auditLog.findFirstOrThrow({ where: { action: 'order.assign', resourceId: y1.id } })).diff).toMatchObject({
+      appended: true,
+      joinedWhileLoading: true,
+    });
 
-    await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: w.ag(1).qrCode }).expect(201);
-    const fresh = await w.as(std.SA1).post(`/orders/${y1.id}/assign-driver`).send({ driverId: std.DR1.id }).expect(200);
+    // "Done loading" waits for every order on the trip, the joiner included; nothing beyond the need loads.
+    await w.load(std.DR1, t1, [2, 31, 21, 22, 23]);
+    const early = await scans.finishStop(std.DR1, t1.id, t1.pickupStopId);
+    expect({ status: early.status, code: early.body.code }).toEqual({ status: 409, code: 'LOAD_INCOMPLETE' });
+    expect(early.body.details).toMatchObject({ total: 7, done: 6 });
+    await w.load(std.DR1, t1, [3]);
+    const extra = await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: w.ag(4).qrCode });
+    expect(extra.status).toBe(409);
+    expect(extra.body.code).toBe('SCAN_LOAD_NOT_NEEDED');
+    await w.doneLoading(std.DR1, t1);
+
+    // After "Done loading", the next order gets a trip of its own: the store stop, then its visit.
+    const fresh = await w.as(std.SA1).post(`/orders/${y2.id}/assign-driver`).send({ driverId: std.DR1.id }).expect(200);
     expect(fresh.body.appendedToExistingTrip).toBe(false);
     expect(fresh.body.tripId).not.toBe(t1.id);
     const t2 = await w.db.trip.findUniqueOrThrow({ where: { id: fresh.body.tripId }, include: { stops: { orderBy: { seq: 'asc' } } } });
     expect(t2).toMatchObject({ status: 'PLANNED', originStoreId: std.DA.homeStoreId });
     expect(t2.stops[0]).toMatchObject({ stopType: 'STORE_PICKUP', storeId: std.DA.homeStoreId });
-    expect(await w.db.tripStop.count({ where: { tripId: t1.id } })).toBe(3);
-
-    await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: w.ag(2).qrCode }).expect(201);
-    const third = await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: w.ag(3).qrCode });
-    expect(third.status).toBe(409);
-    expect(third.body.code).toBe('SCAN_LOAD_NOT_NEEDED');
+    expect(await w.db.tripStop.count({ where: { tripId: t1.id } })).toBe(4);
   });
 
   it('DRV-047 Inc 2 trip routes accept only the trip\'s own driver: another driver gets 404, the shop and the office 403', async () => {

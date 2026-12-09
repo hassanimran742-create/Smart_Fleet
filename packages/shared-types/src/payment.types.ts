@@ -46,8 +46,8 @@ export type TopupRejectReason = (typeof TOPUP_REJECT_REASONS)[number];
 export const PAYMENT_STAGES = ['BEING_CHECKED', 'ADDED', 'NOT_ADDED'] as const;
 export type PaymentStage = (typeof PAYMENT_STAGES)[number];
 
-/** Buttons the server allows on a top-up request (API_CONTRACT §1.6). */
-export const PAYMENT_ACTIONS = ['APPROVE', 'REJECT'] as const;
+/** Buttons the server allows on a top-up request (API_CONTRACT §1.6). b1208: ADD_PROOF for the shop while PENDING. */
+export const PAYMENT_ACTIONS = ['APPROVE', 'REJECT', 'ADD_PROOF'] as const;
 export type PaymentAction = (typeof PAYMENT_ACTIONS)[number];
 
 /** `GET /admin/topups?tab=` (office). "To check" is sorted oldest first; the others newest first. */
@@ -113,6 +113,10 @@ export interface PaymentDto {
   transactionId: string | null;
   /** Signed URL of the screenshot, valid for 1 hour. */
   proofUrl: string | null;
+  /** b1208: a screenshot is attached (a file, or an old row's slip URL). Absent from an older server. */
+  hasProof?: boolean;
+  /** b1208: being checked, no screenshot, and `topup.proofRequired` is on. Absent from an older server. */
+  needsProof?: boolean;
   createdAt: IsoDateTime;
   reviewedAt: IsoDateTime | null;
   rejectReasonCode: TopupRejectReason | null;

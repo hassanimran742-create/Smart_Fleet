@@ -6,18 +6,19 @@
  * import cycle.
  *
  * Rules every implementation keeps:
- * - The provider is picked by env `MESSAGING_PROVIDER` (`mock` for the pilot); an unknown name refuses
- *   to boot. Nothing outside this module knows which provider is live.
+ * - The provider is picked by env `MESSAGING_PROVIDER` (`mock` for the pilot, or the generic `http` SMS
+ *   provider configured entirely by env, b1208); an unknown name refuses to boot. Nothing outside this
+ *   module knows which provider is live.
  * - Test mode (`messaging.testMode`, default on) is checked before the provider: only numbers on
  *   `messaging.allowlist` are sent; everyone else is SKIPPED with `NOT_A_TEST_PHONE`.
  * - A provider is never called inside a transaction: the QUEUED row is written in the transaction that
- *   delivered the order (or made a new link), and the send runs after commit (API_CONTRACT §4.5).
+ *   delivered the order (or made a new link, or the send), and the send runs after commit (API_CONTRACT §4.5).
  * - The link token never reaches a log or the database: rows keep `bodyRedacted` (`[link]`), and the
  *   mock logs only the masked number, the template and the length.
  * - No money, ever.
  */
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, UserRole } from '@prisma/client';
 import type { MessageChannel, MessageFailCode, MessageSkipReason, MessageStatus } from '@smartfleet/shared-types';
 import { maskPhone } from '@smartfleet/shared-utils';
 import { AppError } from '../../common/errors/app-error';
@@ -25,9 +26,18 @@ import { AppError } from '../../common/errors/app-error';
 /** The channels a provider sends on. `SHARE_LINK` rows are written by the apps' shares, never sent. */
 export type ProviderChannel = Exclude<MessageChannel, 'SHARE_LINK'>;
 
-/** The one template of the pilot (CUSTOMER_PAGE §9): `{shop}: Order {orderNo} delivered. Did you get it? Tap {link} Help: {phone}`. */
+/**
+ * The one-segment template (CUSTOMER_PAGE §9): `{shop}: Order {orderNo} delivered. Did you get it? Tap {link} Help: {phone}`.
+ * Every WhatsApp and app share carries it, and texts while replies are off.
+ */
 export const DELIVERY_CONFIRM_TEMPLATE = 'sms.deliveryConfirm.v1';
-export type MessageTemplateKey = typeof DELIVERY_CONFIRM_TEMPLATE;
+/**
+ * b1208 (change 5): the two-segment template with the numbered-reply line, for texts the server sends while
+ * replies are offered (`confirmation.smsReplies.enabled` and a provider that takes replies). A short delivery
+ * uses its short form, with `params.given`/`params.ordered` (sms-text.ts).
+ */
+export const DELIVERY_CONFIRM_TEMPLATE_V2 = 'sms.deliveryConfirm.v2';
+export type MessageTemplateKey = typeof DELIVERY_CONFIRM_TEMPLATE | typeof DELIVERY_CONFIRM_TEMPLATE_V2;
 
 /** One message for a provider (CUSTOMER_PAGE §8). */
 export interface OutboundRequest {
@@ -38,7 +48,7 @@ export interface OutboundRequest {
   toE164: string;
   templateKey: MessageTemplateKey;
   locale: 'en';
-  /** shop, orderNo, link, phone. */
+  /** shop, orderNo, link, phone (and given, ordered for a short delivery's v2 text). */
   params: Record<string, string>;
   /** Rendered and GSM-7 checked; WhatsApp adapters use `templateKey` and `params` instead. */
   text: string;
@@ -50,28 +60,50 @@ export type SendResult =
   | { kind: 'SKIPPED'; reason: MessageSkipReason }
   | { kind: 'FAILED'; code: MessageFailCode; detail?: string };
 
-/** An SMS or WhatsApp sender: mock now, an SMS company next, WhatsApp after Meta agrees (ADR-20). */
+/** b1208 (change 5): one incoming text as a provider's webhook delivers it, read into plain fields. */
+export interface InboundSms {
+  /** The provider's own id of the message (the replay key with the provider's name). */
+  providerMessageId: string;
+  /** The sender as the provider wrote it (normalised later; kept raw as `from_raw`). */
+  from: string;
+  /** The text as the customer typed it (cut to 320 code points). */
+  text: string;
+  /** The provider's receive time, when it sent a readable one. */
+  receivedAt: Date | null;
+}
+
+/** An SMS or WhatsApp sender: mock now, a configurable SMS company (`http`), WhatsApp after Meta agrees (ADR-20). */
 export interface MessagingProvider {
-  /** mock | eocean | (later) whatsapp-cloud. Stored as `outbound_messages.provider`. */
+  /** mock | http | (later) whatsapp-cloud. Stored as `outbound_messages.provider`. */
   readonly name: string;
+  /**
+   * b1208 (U-22): true when a text it accepts really reaches the phone. The mock sends nothing (false); the
+   * `http` provider delivers. With test mode on, only allowlisted numbers are reached.
+   */
+  readonly delivers: boolean;
+  /** b1208 (U-22): true when a text it sends can be answered by a text that comes back through the inbound webhook. */
+  readonly supportsReplies: boolean;
   supports(channel: ProviderChannel): boolean;
   send(req: OutboundRequest): Promise<SendResult>;
+  /** b1208: reads a provider's own inbound body; the generic reader (inbound-request.ts) is used otherwise. */
+  parseInbound?(req: { headers: Record<string, string | string[] | undefined>; body: unknown }): InboundSms | null;
 }
 
 /** The DI token of the live {@link MessagingProvider}, chosen from env `MESSAGING_PROVIDER`. */
 export const MESSAGING_PROVIDER = Symbol('MESSAGING_PROVIDER');
 
-/** The provider names this build knows. */
-export const MESSAGING_PROVIDER_NAMES = ['mock'] as const;
+/** The provider names this build knows: the mock, and (b1208) the generic HTTP SMS provider configured by env. */
+export const MESSAGING_PROVIDER_NAMES = ['mock', 'http'] as const;
+export type MessagingProviderName = (typeof MESSAGING_PROVIDER_NAMES)[number];
 
 /**
- * One `outbound_messages` row (DATA_MODEL §4.3). An SMS is written QUEUED in the delivering
- * transaction and sent after commit; an app share is written SENT with the provider `share-whatsapp`,
- * `share-sms`, `share-sheet` or `share-copy` and the user who shared.
+ * One `outbound_messages` row (DATA_MODEL §4.3). An SMS is written QUEUED in the transaction that asked for it and
+ * sent after commit; a share or a WhatsApp send is written SENT with the provider `share-whatsapp`, `share-sms`,
+ * `share-sheet` or `share-copy` and the user who sent it.
  */
 export interface OutboundMessageRecord {
   channel: MessageChannel;
-  /** mock | eocean | share-whatsapp | share-sms | share-sheet | share-copy */
+  /** mock | http | share-whatsapp | share-sms | share-sheet | share-copy */
   provider: string;
   toPhoneE164: string | null;
   templateKey: MessageTemplateKey;
@@ -80,7 +112,7 @@ export interface OutboundMessageRecord {
   bodyRedacted: string;
   /** QUEUED for an SMS still to send; SENT for a share. */
   status: Extract<MessageStatus, 'QUEUED' | 'SENT'>;
-  /** `confirm:<orderId>:v<n>:sms` | `share:<orderId>:<Idempotency-Key, or a new uuid>`. */
+  /** `confirm:<orderId>:v<n>:sms` | `share:<orderId>:<Idempotency-Key, or a new uuid>` | b1208 `send:<orderId>:<Idempotency-Key>`. */
   idempotencyKey: string;
   confirmationId: string | null;
   /** The link version the message carried. */
@@ -88,6 +120,10 @@ export interface OutboundMessageRecord {
   orderId: string | null;
   distributorId: string | null;
   createdByUserId: string | null;
+  /** b1208: the sender's role (DRIVER, SUPER_ADMIN; DISTRIBUTOR for old shop shares); null or absent = the system. */
+  sentByRole?: UserRole | null;
+  /** b1208: the `confirmation_recipients` row the send went to; null or absent for an unaddressed (primary) link. */
+  recipientId?: string | null;
 }
 
 /**
@@ -108,16 +144,26 @@ export abstract class MessagingService {
    * `TIMEOUT`, a thrown error FAILED `UNKNOWN` (its detail only in the log). Never throws, never retries.
    */
   abstract sendQueued(messageId: string, request: Omit<OutboundRequest, 'messageId'>): Promise<SendResult>;
+
+  /**
+   * b1208 (U-22 `smsOk`): true when a text to this E.164 number can go out now, so the apps show "Text message":
+   * the provider sends SMS and either it delivers (and test mode is off, or the number is on the allowlist), or a
+   * simulation is allowed (the mock provider on a server that isn't production).
+   */
+  abstract smsAvailable(toE164: string): Promise<boolean>;
 }
 
 /**
  * The Inc 2 default provider: sends nothing and answers SKIPPED `MOCK_PROVIDER`. It logs only the
  * masked number, the template and the length, never the text or the link (the old mock SMS logs the
- * whole body, so links must never go through it).
+ * whole body, so links must never go through it). b1208: it takes replies (the office's "Test text reply…"
+ * plays them through the same pipeline on test servers).
  */
 @Injectable()
 export class MockMessagingProvider implements MessagingProvider {
   readonly name = 'mock';
+  readonly delivers = false;
+  readonly supportsReplies = true;
   private readonly logger = new Logger('MockMessagingProvider');
 
   supports(channel: ProviderChannel): boolean {
@@ -145,12 +191,23 @@ export class NoopMessagingService extends MessagingService {
   async sendQueued(_messageId: string, _request: Omit<OutboundRequest, 'messageId'>): Promise<SendResult> {
     return { kind: 'SKIPPED', reason: 'MOCK_PROVIDER' };
   }
+
+  async smsAvailable(_toE164: string): Promise<boolean> {
+    return false;
+  }
 }
 
-/** Picks the provider from env `MESSAGING_PROVIDER` (default `mock`); an unknown name refuses to boot. */
-export function chooseMessagingProvider(name: string | undefined, providers: { mock: MockMessagingProvider }): MessagingProvider {
+/**
+ * Picks the provider from env `MESSAGING_PROVIDER` (default `mock`); an unknown name refuses to boot. `http` is
+ * built only when asked for (its env is checked by the boot guards; `providers.http` makes it).
+ */
+export function chooseMessagingProvider(
+  name: string | undefined,
+  providers: { mock: MockMessagingProvider; http?: () => MessagingProvider },
+): MessagingProvider {
   const wanted = (name ?? '').trim() || 'mock';
   if (wanted === 'mock') return providers.mock;
+  if (wanted === 'http' && providers.http) return providers.http();
   throw new Error(`MESSAGING_PROVIDER "${wanted}" is not a known provider (known: ${MESSAGING_PROVIDER_NAMES.join(', ')})`);
 }
 
@@ -163,4 +220,52 @@ export function messagingProviderProblem(env: Record<string, string | undefined>
   const wanted = (env.MESSAGING_PROVIDER ?? '').trim();
   if (wanted === '' || (MESSAGING_PROVIDER_NAMES as readonly string[]).includes(wanted)) return null;
   return `MESSAGING_PROVIDER must be one of ${MESSAGING_PROVIDER_NAMES.join(', ')}`;
+}
+
+/** The shortest `MESSAGING_INBOUND_SECRET` the webhook takes (contacts §2.9.3). */
+export const MESSAGING_INBOUND_SECRET_MIN_LENGTH = 32;
+
+/**
+ * b1208 (contacts §2.9.3, CNF-030): the boot-guard lines for the messaging env in production and staging, each
+ * naming its variable and never a value. `MESSAGING_PROVIDER` must be known; with `http`, `MESSAGING_HTTP_URL`
+ * must be set and https, `MESSAGING_SMS_SENDER` set, `MESSAGING_HTTP_HEADERS` (if set) a JSON object and
+ * `MESSAGING_HTTP_BODY` (if set) must hold `{{to}}` and `{{text}}`; `MESSAGING_INBOUND_SECRET`, when set, must be
+ * at least 32 characters, and a two-way `http` provider needs it.
+ */
+export function messagingEnvProblems(env: Record<string, string | undefined> = process.env): string[] {
+  const problems: string[] = [];
+  const provider = messagingProviderProblem(env);
+  if (provider) problems.push(provider);
+  const set = (value: string | undefined): value is string => value !== undefined && value.trim() !== '';
+  const name = (env.MESSAGING_PROVIDER ?? '').trim();
+  const secret = env.MESSAGING_INBOUND_SECRET;
+  if (set(secret) && secret.trim().length < MESSAGING_INBOUND_SECRET_MIN_LENGTH) {
+    problems.push(`MESSAGING_INBOUND_SECRET must be at least ${MESSAGING_INBOUND_SECRET_MIN_LENGTH} characters`);
+  }
+  if (name !== 'http') return problems;
+  const url = (env.MESSAGING_HTTP_URL ?? '').trim();
+  if (url === '') problems.push('MESSAGING_HTTP_URL is not set');
+  else if (!/^https:\/\/[^\s/?#]+/i.test(url)) problems.push('MESSAGING_HTTP_URL must be an https URL');
+  if (!set(env.MESSAGING_SMS_SENDER)) problems.push('MESSAGING_SMS_SENDER is not set');
+  if (set(env.MESSAGING_HTTP_HEADERS)) {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(env.MESSAGING_HTTP_HEADERS);
+    } catch {
+      parsed = null;
+    }
+    const ok =
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Object.values(parsed as Record<string, unknown>).every((value) => typeof value === 'string');
+    if (!ok) problems.push('MESSAGING_HTTP_HEADERS must be a JSON object of text values');
+  }
+  if (set(env.MESSAGING_HTTP_BODY) && !(env.MESSAGING_HTTP_BODY.includes('{{to}}') && env.MESSAGING_HTTP_BODY.includes('{{text}}'))) {
+    problems.push('MESSAGING_HTTP_BODY must contain {{to}} and {{text}}');
+  }
+  if ((env.MESSAGING_SMS_TWO_WAY ?? '').trim().toLowerCase() === 'true' && !set(secret)) {
+    problems.push('MESSAGING_INBOUND_SECRET is required when MESSAGING_SMS_TWO_WAY=true');
+  }
+  return problems;
 }

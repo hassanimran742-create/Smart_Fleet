@@ -1,5 +1,5 @@
 import { useInfiniteQuery, type QueryClient } from '@tanstack/react-query';
-import type { CaseDto, Page } from '@smartfleet/shared-types';
+import type { CaseDto, CaseListType, Page } from '@smartfleet/shared-types';
 import type { ResolveCaseInput } from '@smartfleet/shared-validation';
 import { api } from '../../api/client';
 import { qk } from '../../api/keys';
@@ -13,15 +13,18 @@ import { useApiMutation } from '../../api/useApiMutation';
 /** A queue page refreshes itself (UX_ADMIN §1.7), as Top-ups and Orders do. */
 export const PROBLEMS_POLL_MS = 20_000;
 const PAGE_SIZE = 50;
-/** The alert type of a customer problem (`GET /alerts?type=…`); any other type is the legacy list. */
-const CASE_TYPE = 'CUSTOMER_PROBLEM';
+/**
+ * b1208 (U-20): every kind of problem (`GET /alerts?type=CASES`): a customer's answer, "Customer had none" and a
+ * visit that ended without the customer's answer. Any type that isn't a case list is the legacy alerts array.
+ */
+const CASE_TYPE = 'CASES' satisfies CaseListType;
 
 export const problemKeys = {
   all: ['problems'] as const,
   open: () => ['problems', 'open'] as const,
 };
 
-/** `GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN&cursor`: the open problems, oldest first, with "Load more". */
+/** `GET /alerts?type=CASES&status=OPEN&cursor`: the open problems of every kind, oldest first, with "Load more". */
 export function useOpenProblems() {
   return useInfiniteQuery({
     queryKey: problemKeys.open(),

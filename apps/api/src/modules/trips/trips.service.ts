@@ -4,7 +4,9 @@ import {
   ORDER_LIST_TAB_STATUSES,
   TAKE_BACK_SHORT_REASONS,
   type DriverHomeDto,
+  type GiveShortReason,
   type OrderDto,
+  type StopConfirmDto,
   type StopDetailDto,
   type StopFinishResult,
   type StopProgress,
@@ -32,13 +34,14 @@ import { deliveryProgress, pickupProgress, stopProgress, type ProgressTrip } fro
 import { ScanService, type ScanAnswer } from '../custody/scan.service';
 import { vanCounts, vanCylinders, type VanCylinder } from '../custody/van';
 import { raiseVanNotEmpty } from '../custody/van-alerts';
-import { lockOrder, lockTripOrders, markOrderDeliveredByScans, markTripOrdersOnTheWay, releaseTripOrders } from '../orders/order-writes';
-import { ORDER_VIEW_INCLUDE, toOrderDtos } from '../orders/orders.mapper';
+import { lockOrder, lockTripOrders, markOrderDeliveredByScans, markTripOrdersOnTheWay, recordVisitShortfalls, releaseTripOrders } from '../orders/order-writes';
+import { ORDER_VIEW_INCLUDE, orderShortCode, toOrderDtos } from '../orders/orders.mapper';
 import { businessDayOptions, currentBusinessDays } from '../orders/support/business-day';
 import { LOCKING_TX, type Tx } from '../orders/support/tx';
 import { SettingsService } from '../settings/settings.service';
 import { autoStartTrip, tripHasLoadOrHandover, tripHasScans } from './trip-writes';
 import { CLOSED_STOP, isOpenTrip, nextOpenStopId, OPEN_STOP_STATUSES, stopWords, tripSummaries } from './trip-views';
+import { raiseCustomerHadNone } from './visit-alerts';
 
 /** Buttons a trip offers its caller (API_CONTRACT §1.6). */
 export type TripAction = SharedTripAction;
@@ -49,6 +52,8 @@ export type StopAction = 'ARRIVE' | 'DEPART';
  * A cylinder on the van as the trip names it (`TRIP_VAN_NOT_EMPTY`, and from Inc 2 `GET /trips/:id`
  * `van.cylinders`). From a run's point of view `vanCylinders` already leaves out refill cylinders, another
  * open run's loads that are out for delivery, and a cylinder a day-end fix marked lost on the van.
+ * b1208 (R8): `outForDelivery` marks a full one of the run's open visits still needs (the driver's Unload lists only
+ * what is coming back); at "Finish trip" every visit is closed, so it is false in `TRIP_VAN_NOT_EMPTY`.
  */
 function leftoverOf(cylinder: VanCylinder): VanLeftoverCylinder {
   return {
@@ -56,7 +61,38 @@ function leftoverOf(cylinder: VanCylinder): VanLeftoverCylinder {
     sizeLabel: cylinder.sizeLabel,
     state: cylinder.state,
     came: cylinder.came === 'REFILL' ? 'SPARE' : cylinder.came,
+    outForDelivery: cylinder.outForDelivery,
   };
+}
+
+/** b1208 (change 1, trips §2.5.1): a trip that may take a newly assigned order, as {@link preferJoinTrip} reads it. */
+export interface JoinRow {
+  id: string;
+  status: TripStatus | string;
+  startedAt: Date | null;
+  plannedAt: Date;
+}
+
+/**
+ * b1208 (R2): which of several trips an order joins (only possible with data from before the join rule): IN_PROGRESS
+ * before PLANNED; among IN_PROGRESS the latest `startedAt`; among PLANNED the earliest `plannedAt`; then the lowest
+ * id (the trip Today shows as current). Null for no row. Pure.
+ */
+export function preferJoinTrip<T extends JoinRow>(rows: readonly T[]): T | null {
+  const rank = (row: JoinRow) => (row.status === TripStatus.IN_PROGRESS ? 0 : 1);
+  const time = (value: Date | null) => (value ? value.getTime() : Number.NEGATIVE_INFINITY);
+  const sorted = [...rows].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (rank(a) === 0) {
+      const started = time(b.startedAt) - time(a.startedAt);
+      if (started !== 0 && !Number.isNaN(started)) return started;
+    } else {
+      const planned = a.plannedAt.getTime() - b.plannedAt.getTime();
+      if (planned !== 0) return planned;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  return sorted[0] ?? null;
 }
 
 const OPEN_TRIP: TripStatusValue[] = ['PLANNED', 'IN_PROGRESS'];
@@ -86,7 +122,14 @@ export type StopView = StopRow & {
 };
 
 /** [Inc 2] A stop of `GET /trips/:id` from Inc 2: the Inc 1 stop plus its words and progress (`TripStopViewDto`). */
-export type StopDetailView = StopView & { type: TripStopType; title: string; address: string | null; progress: StopProgress | null };
+export type StopDetailView = StopView & {
+  type: TripStopType;
+  title: string;
+  address: string | null;
+  progress: StopProgress | null;
+  /** b1208: a DELIVERY stop's customer OK (U-19); absent on other stops. */
+  confirm?: StopConfirmDto | null;
+};
 
 /** A trip as the API sends it. `allowedActions` is filled on `GET /trips/:id` and on step answers. */
 export type TripView = Omit<TripRow, 'stops'> & {
@@ -127,6 +170,20 @@ interface FinishOutcome {
   applied: boolean;
   orderId: string | null;
   issued: IssuedConfirmation | null;
+}
+
+/** b1208 (U-19): the visit's reasons as the finish receives them (the route's body; the legacy calls send none). */
+interface FinishReasons {
+  takeBackShort: FinishStopInput['takeBackShort'] | null;
+  giveShort: FinishStopInput['giveShort'] | null;
+}
+
+/** b1208 (change 2): a short give as the visit keeps it (`trip_stops.notes.giveShort`), in codes. */
+interface GiveShortNote {
+  reasonCode: GiveShortReason;
+  note: string | null;
+  ordered: number;
+  given: number;
 }
 
 /** A short take-back as the visit keeps it (`trip_stops.notes`), in codes. */
@@ -261,8 +318,12 @@ export class TripsService {
 
   // ---------- Inc 2 driver steps ----------
 
-  /** `POST /trips/:tripId/scans` (the trip's driver): LOAD, HANDOVER or TAKE_BACK at one of its stops. */
-  scan(actor: UserActor, tripId: string, body: TripScanInput): Promise<ScanAnswer> {
+  /**
+   * `POST /trips/:tripId/scans` (the trip's driver): LOAD, HANDOVER or TAKE_BACK at one of its stops; b1208 (change
+   * 2b) UNDO_HANDOVER at an open visit, a real read of the cylinder (QR → source SCAN, TYPED → source TYPED with the
+   * typed-entry rules, U-12.3). `makerId` (change 8) is the maker picked on "Which maker?".
+   */
+  async scan(actor: UserActor, tripId: string, body: TripScanInput): Promise<ScanAnswer> {
     return this.scans.driverScan(actor, {
       action: body.action,
       tripId,
@@ -270,7 +331,9 @@ export class TripsService {
       scanId: body.scanId.toLowerCase(),
       code: body.code,
       entryMethod: body.entryMethod,
-      returnState: body.returnState,
+      // Only a take-back reads the tapped state.
+      returnState: body.action === 'TAKE_BACK' ? body.returnState : undefined,
+      makerId: body.makerId ? body.makerId.toLowerCase() : null,
       lat: body.lat,
       lng: body.lng,
     });
@@ -326,11 +389,13 @@ export class TripsService {
 
   /**
    * `POST /trips/:tripId/stops/:stopId/finish` (the trip's driver). STORE_PICKUP ("Done loading"): every
-   * size loaded at least as needed (409 LOAD_INCOMPLETE), then the stop departs and the trip's ASSIGNED
-   * orders go on the way. DELIVERY ("Finish visit"): the hand-overs equal the order (409
-   * DELIVERY_SCANS_INCOMPLETE) and a short take-back needs a reason (409 TAKE_BACK_SHORT); then the
-   * order is DELIVERED (SCANNED), the stop DONE and, while `confirmation.enabled`, the confirmation issued
-   * in the same transaction. A repeat on a DONE stop answers 200 `X-Already-Applied`. No money.
+   * size loaded at least as needed (409 LOAD_INCOMPLETE; b1208: joiners included, a DELIVERED order at what it
+   * was given), then the stop departs and the trip's ASSIGNED orders go on the way. DELIVERY ("Finish visit",
+   * b1208 U-19): at least one given (409 DELIVERY_NONE_GIVEN), fewer than ordered needs `giveShort` (409
+   * GIVE_SHORT) and a short take-back against the effective expected needs `takeBackShort` (409 TAKE_BACK_SHORT);
+   * then the order is DELIVERED (SCANNED), the confirmation issued (while `confirmation.enabled`), the reasons
+   * recorded, the stop DONE, and "Customer had none" opens its problem, all in one transaction. A repeat on a
+   * DONE stop answers 200 `X-Already-Applied`. No money.
    */
   async finishStop(
     actor: UserActor,
@@ -341,13 +406,15 @@ export class TripsService {
     const driverId = ownDriverId(actor);
     const outcome = await this.prisma.$transaction(async (tx) => {
       const found = await this.ownStop(tx, driverId, tripId, stopId);
-      return this.finishStopTx(tx, actor, found.trip.id, found.stop, body.takeBackShort ?? null, 'ROUTE');
+      return this.finishStopTx(tx, actor, found.trip.id, found.stop, { takeBackShort: body.takeBackShort ?? null, giveShort: body.giveShort ?? null }, 'ROUTE');
     }, LOCKING_TX);
     void this.confirmations.sendIssued(outcome.issued);
     const result: StopFinishResult = {
       order: outcome.orderId ? await this.orderView(actor, outcome.orderId) : null,
       nextStopId: await nextOpenStopId(this.prisma, tripId, stopId),
     };
+    // b1208 (U-19 step 9): a finished visit's customer OK, for the driver's "Customer's OK" step.
+    if (outcome.orderId) result.confirm = (await this.confirmations.stopSummariesFor([outcome.orderId])).get(outcome.orderId) ?? null;
     return outcome.applied ? result : alreadyApplied(result);
   }
 
@@ -359,8 +426,8 @@ export class TripsService {
    * an ABORTED trip is 409 TRIP_INVALID_TRANSITION. No money.
    */
   async finishTrip(actor: UserActor, tripId: string, body: { leftoverReason?: string }): Promise<TripDetailView | IdempotentResponse<TripDetailView>> {
-    const driverId = ownDriverId(actor);
-    const applied = await this.prisma.$transaction((tx) => this.finishTripTx(tx, driverId, tripId, body.leftoverReason ?? null), LOCKING_TX);
+    ownDriverId(actor); // a driver's route: 403 before the transaction otherwise
+    const applied = await this.prisma.$transaction((tx) => this.finishTripTx(tx, actor, tripId, body.leftoverReason ?? null), LOCKING_TX);
     const view = await this.byId(actor, tripId);
     return applied ? view : alreadyApplied(view);
   }
@@ -376,7 +443,7 @@ export class TripsService {
   async setStatus(actor: UserActor, id: string, body: UpdateTripStatusInput): Promise<TripView | IdempotentResponse<TripView>> {
     const office = actor.role === UserRole.SUPER_ADMIN;
     if (!office && body.status === 'COMPLETED') {
-      const driverId = ownDriverId(actor);
+      ownDriverId(actor); // a driver's step: 403 before the transaction otherwise
       if (body.reason !== undefined && body.reason.length < 5) {
         throw new AppError('VALIDATION_FAILED', {
           fields: [{ path: 'reason', code: 'TOO_SHORT', message: validationMessage('TOO_SHORT', { min: 5 }), params: { min: 5 } }],
@@ -385,7 +452,7 @@ export class TripsService {
       const applied = await this.prisma.$transaction(async (tx) => {
         const trip = await this.lockTrip(tx, id);
         canActOnTrip(actor, { driverId: trip.driver_id });
-        return this.finishTripTx(tx, driverId, id, body.reason ?? null);
+        return this.finishTripTx(tx, actor, id, body.reason ?? null);
       }, LOCKING_TX);
       const view = await this.byId(actor, id);
       return applied ? view : alreadyApplied(view);
@@ -476,7 +543,8 @@ export class TripsService {
 
   /**
    * A new trip for one order (ADR-12): PLANNED, a STORE_PICKUP stop at the distributor's store
-   * (seq 0, `store_id` set), then the order's DELIVERY stop (seq 1).
+   * (seq 0, `store_id` set), then the order's DELIVERY stop (seq 1). b1208: only when no open trip of the driver
+   * from that store is still loading ({@link pickJoinTrip}); later orders join it.
    */
   async createForOrder(
     tx: Tx,
@@ -498,26 +566,59 @@ export class TripsService {
   }
 
   /**
-   * [Inc 2] assign-driver v2 (API_CONTRACT §9.5): the driver's PLANNED trip from the same store on the
-   * same van that has no load scan, which a new order may join (the newest such trip), locked. Null
-   * when there is none, so a new trip is made. Each run carries one distributor's orders: one store.
+   * b1208 (change 1, R2, trips §2.5.1 step 4): the trips a newly assigned order may join, read but not locked: the
+   * driver's open trips (PLANNED or IN_PROGRESS) from this store on this van whose loading isn't done (the
+   * STORE_PICKUP stop is PENDING or ARRIVED), whatever was loaded or visited on them. One trip = one driver + one
+   * store (= one distributor) + one van. The caller locks them with {@link lockTrips}, then re-reads them with
+   * {@link pickJoinTrip}.
    */
-  async appendableTrip(tx: Tx, p: { driverId: string; vehicleId: string; storeId: string }): Promise<string | null> {
-    const trips = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM trips
-      WHERE driver_id = ${p.driverId}::uuid AND vehicle_id = ${p.vehicleId}::uuid AND origin_store_id = ${p.storeId}::uuid
-        AND status = 'PLANNED'
-      ORDER BY planned_at DESC, id DESC
-      FOR UPDATE`;
-    for (const trip of trips) {
-      if (await tripHasScans(tx, trip.id)) continue;
-      const loading = await tx.order.count({ where: { tripId: trip.id, loadStartedAt: { not: null } } });
-      if (loading === 0) return trip.id;
-    }
-    return null;
+  async joinCandidates(tx: Tx, p: { driverId: string; vehicleId: string; storeId: string }): Promise<string[]> {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT DISTINCT t.id FROM trips t
+      JOIN trip_stops s ON s.trip_id = t.id AND s.stop_type = 'STORE_PICKUP'
+      WHERE t.driver_id = ${p.driverId}::uuid AND t.vehicle_id = ${p.vehicleId}::uuid AND t.origin_store_id = ${p.storeId}::uuid
+        AND t.status IN ('PLANNED', 'IN_PROGRESS') AND s.status IN ('PENDING', 'ARRIVED')`;
+    return rows.map((row) => row.id);
   }
 
-  /** [Inc 2] Appends an order's DELIVERY stop (the next seq) to a trip found by {@link appendableTrip}. */
+  /**
+   * b1208 (trips §2.5.1 step 4): locks trips `FOR UPDATE` in id order, null ids dropped: the old trip of a reassigned
+   * order and the join candidates together, so two crossing reassignments never deadlock on trip rows.
+   */
+  async lockTrips(tx: Tx, ids: ReadonlyArray<string | null | undefined>): Promise<void> {
+    const wanted = [...new Set(ids.filter((id): id is string => !!id))].sort();
+    if (wanted.length === 0) return;
+    await tx.$queryRaw`SELECT id FROM trips WHERE id = ANY(${wanted}::uuid[]) ORDER BY id FOR UPDATE`;
+  }
+
+  /**
+   * b1208 (R2, trips §2.5.1 step 6): under the trip locks, the candidate the order joins: re-read, because a "Done
+   * loading", an office abort or a cancel that aborted the trip may have committed while this assignment waited;
+   * then {@link preferJoinTrip}. `loadingStarted` is true when the store stop is ARRIVED (the first load or an
+   * arrive set it): the order's refund window then ends at the next load (R4). Null when none still qualifies.
+   */
+  async pickJoinTrip(
+    tx: Tx,
+    candidates: readonly string[],
+    p: { driverId: string; vehicleId: string; storeId: string },
+  ): Promise<{ tripId: string; loadingStarted: boolean } | null> {
+    if (candidates.length === 0) return null;
+    const rows = await tx.$queryRaw<Array<{ id: string; status: TripStatus; started_at: Date | null; planned_at: Date; pickup_status: TripStopStatus }>>`
+      SELECT t.id, t.status, t.started_at, t.planned_at, s.status AS pickup_status
+      FROM trips t JOIN trip_stops s ON s.trip_id = t.id AND s.stop_type = 'STORE_PICKUP'
+      WHERE t.id = ANY(${[...candidates]}::uuid[])
+        AND t.driver_id = ${p.driverId}::uuid AND t.vehicle_id = ${p.vehicleId}::uuid AND t.origin_store_id = ${p.storeId}::uuid
+        AND t.status IN ('PLANNED', 'IN_PROGRESS') AND s.status IN ('PENDING', 'ARRIVED')`;
+    const best = preferJoinTrip(rows.map((row) => ({ ...row, startedAt: row.started_at, plannedAt: row.planned_at })));
+    if (!best) return null;
+    const pickups = rows.filter((row) => row.id === best.id);
+    return { tripId: best.id, loadingStarted: pickups.some((row) => row.pickup_status === TripStopStatus.ARRIVED) };
+  }
+
+  /**
+   * [Inc 2] Appends an order's DELIVERY stop (the next seq, taken under the trip's row lock; the unique
+   * (trip_id, seq) is the backstop) to a trip found by {@link pickJoinTrip}.
+   */
   async appendOrder(tx: Tx, tripId: string, orderId: string, destination: { lat: number; lng: number }): Promise<void> {
     const last = await tx.tripStop.aggregate({ where: { tripId }, _max: { seq: true } });
     const seq = (last._max.seq ?? 0) + 1;
@@ -566,7 +667,9 @@ export class TripsService {
    * Aborts an open trip left with no other open order and no load scan (§7.6 cancel step 6, §8.3: the
    * system abort when its last open order is cancelled or reassigned; the `order.*` audit row covers
    * it). A hand-back (SCAN_IN) of empties from an earlier run doesn't keep it open. Its open stops are
-   * cancelled. True when it aborted the trip.
+   * cancelled. True when it aborted the trip. b1208 (R6): one order of a shared trip leaves on its own; a trip
+   * that had anything loaded or handed over (an undone hand-over included) stays open, so the driver unloads and
+   * finishes it.
    */
   async abortIfIdle(tx: Tx, tripId: string, exceptOrderId?: string): Promise<boolean> {
     const trip = await this.lockTrip(tx, tripId);
@@ -585,13 +688,20 @@ export class TripsService {
 
   // ---------- finishing ----------
 
-  /** The stop finish of §9.3, shared by the Inc 2 route and the legacy depart and Delivered tap. */
+  /**
+   * The stop finish of §9.3, shared by the Inc 2 route and the legacy depart and Delivered tap. b1208 (U-19): the
+   * DELIVERY branch runs, under the order → trip → stop locks: a DONE stop answers as a repeat; the give check (the
+   * 0.1.0 legacy modes keep the full rule; the route refuses nothing given, and fewer than ordered without
+   * `giveShort`); the take-back check against the effective expected (U-12.6); the order DELIVERED and its
+   * confirmation issued; then, unless the visit stays open, the reasons on the order, the stop's notes, the
+   * `order.delivered_short` row and, on the route, "Customer had none"'s problem.
+   */
   private async finishStopTx(
     tx: Tx,
     actor: UserActor,
     tripId: string,
     found: LockedStop,
-    takeBackShort: FinishStopInput['takeBackShort'] | null,
+    reasons: FinishReasons | null,
     mode: FinishMode,
   ): Promise<FinishOutcome> {
     if (found.stop_type === TripStopType.STORE_PICKUP) {
@@ -624,7 +734,10 @@ export class TripsService {
     await lockOrder(tx, orderId);
     const trip = await this.lockTrip(tx, tripId);
     const stop = await this.lockStopRow(tx, found.id);
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, deliveredAt: true, deliveryMethod: true } });
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { status: true, deliveredAt: true, deliveryMethod: true, orderNo: true, distributorId: true, distributor: { select: { code: true } } },
+    });
     if (stop.status === TripStopStatus.DONE) {
       // The office's manual delivery is another kind of action than the visit finish (§4.3): 409, not a repeat.
       if (order.status === 'DELIVERED' && order.deliveryMethod === 'MANUAL') {
@@ -639,13 +752,28 @@ export class TripsService {
     }
 
     const visit = await deliveryProgress(tx, this.progressTrip(trip), this.progressStop(stop));
-    if (!visit.give.complete) {
-      throw new AppError('DELIVERY_SCANS_INCOMPLETE', {
-        missing: visit.give.lines.filter((line) => line.done < line.needed).map((line) => ({ sizeLabel: line.sizeLabel, needed: line.needed, given: line.done })),
-      });
+    const ordered = visit.give.neededCount;
+    const given = visit.give.doneCount;
+    let giveNote: GiveShortNote | null = null;
+    if (mode !== 'ROUTE') {
+      // The installed 0.1.0 app can't say why: its Delivered tap and depart keep the full-delivery rule.
+      if (!visit.give.complete) {
+        throw new AppError('DELIVERY_SCANS_INCOMPLETE', {
+          missing: visit.give.lines.filter((line) => line.done < line.needed).map((line) => ({ sizeLabel: line.sizeLabel, needed: line.needed, given: line.done })),
+        });
+      }
+    } else {
+      // b1208 (change 2): nothing given is "Could not deliver"; fewer than ordered needs a reason; a full give ignores one.
+      if (given === 0) throw new AppError('DELIVERY_NONE_GIVEN', { ordered });
+      if (!visit.give.complete) {
+        if (!reasons?.giveShort) throw new AppError('GIVE_SHORT', { ordered, given });
+        giveNote = { reasonCode: reasons.giveShort.reasonCode, note: reasons.giveShort.note ?? null, ordered, given };
+      }
     }
     let shortNote: TakeBackShortNote | null = null;
     let keepOpen = false;
+    const takeBackShort = reasons?.takeBackShort ?? null;
+    // b1208 (U-12.6): `expected` is the effective expected, lowered by the fulls not given.
     if (visit.takeBack.count < visit.takeBack.expected) {
       const expected = visit.takeBack.expected;
       const taken = visit.takeBack.count;
@@ -670,13 +798,58 @@ export class TripsService {
       // confirmation gets the existing row back unchanged (nothing sent again).
       issued = await this.confirmations.issueForDeliveredOrder(tx, { orderId, stopId: stop.id, deliveredAt: order.deliveredAt });
     }
-    if (!keepOpen) await this.closeStop(tx, stop.id, shortNote);
+    if (!keepOpen) {
+      // b1208 (U-19 step 7): the reasons on the order's columns and in the stop's notes, then the Activity row of a
+      // short delivery and, on the route, the "Customer had none" problem, in this transaction.
+      await recordVisitShortfalls(tx, orderId, {
+        giveShort: giveNote ? { reasonCode: giveNote.reasonCode, note: giveNote.note } : null,
+        takeBackShort: shortNote ? { reasonCode: shortNote.reasonCode, note: shortNote.note } : null,
+      });
+      await this.closeStop(tx, stop.id, { takeBackShort: shortNote, giveShort: giveNote });
+      const no = orderShortCode(order.distributor.code, order.orderNo);
+      if (giveNote) {
+        await this.audit.record(
+          {
+            action: 'order.delivered_short',
+            actor,
+            resourceType: 'order',
+            resourceId: orderId,
+            distributorId: order.distributorId,
+            reason: giveNote.note ?? giveNote.reasonCode,
+            diff: {
+              no,
+              ordered,
+              given,
+              reasonCode: giveNote.reasonCode,
+              ...(giveNote.note ? { note: giveNote.note } : {}),
+              lines: visit.give.lines.map((line) => ({ sizeLabel: line.sizeLabel, ordered: line.needed, given: line.done })),
+              method: 'SCANNED',
+            },
+          },
+          tx,
+        );
+      }
+      if (mode === 'ROUTE' && shortNote?.reasonCode === 'CUSTOMER_HAD_NONE') {
+        const driver = await tx.driver.findUnique({ where: { id: trip.driver_id }, select: { id: true, user: { select: { name: true } } } });
+        await raiseCustomerHadNone(this.alerts, tx, {
+          orderId,
+          orderShortCode: no,
+          distributorId: order.distributorId,
+          tripId: trip.id,
+          stopId: stop.id,
+          expected: shortNote.expected,
+          taken: shortNote.taken,
+          driver: { id: trip.driver_id, name: driver?.user.name ?? '' },
+        });
+      }
+    }
     await autoStartTrip(tx, trip.id);
     return { applied: changedOrder || !keepOpen, orderId, issued };
   }
 
   /** "Finish trip" (§9.3), under the trip lock. True when it completed the trip; false for a repeat. */
-  private async finishTripTx(tx: Tx, driverId: string, tripId: string, leftoverReason: string | null): Promise<boolean> {
+  private async finishTripTx(tx: Tx, actor: UserActor, tripId: string, leftoverReason: string | null): Promise<boolean> {
+    const driverId = ownDriverId(actor);
     const trip = await this.lockTrip(tx, tripId);
     if (trip.driver_id !== driverId) throw new AppError('NOT_FOUND');
     if (trip.status === TripStatus.COMPLETED) return false;
@@ -702,6 +875,8 @@ export class TripsService {
       SET status = 'COMPLETED', completed_at = (now() AT TIME ZONE 'UTC'),
           started_at = COALESCE(started_at, (now() AT TIME ZONE 'UTC')), leftover_reason = ${reason}
       WHERE id = ${tripId}::uuid AND status IN ('PLANNED','IN_PROGRESS')`;
+    // b1208 (U-18): the trip-end safety net; a no-op while confirmation.noAnswerAtTripEnd is off (the default).
+    await this.confirmations.closeUnansweredForTrip(tx, { tripId, actor });
     if (reason) {
       const van = await tx.vehicle.findUnique({ where: { id: trip.vehicle_id }, select: { plateNo: true } });
       await raiseVanNotEmpty(this.alerts, tx, {
@@ -715,14 +890,22 @@ export class TripsService {
     return true;
   }
 
-  /** A stop is finished: DONE with its times set once (and the short take-back kept on it). */
-  private async closeStop(tx: Tx, stopId: string, shortNote: TakeBackShortNote | null): Promise<void> {
-    if (shortNote) {
+  /**
+   * A stop is finished: DONE with its times set once, and a visit's shortfalls kept on it as JSON
+   * `{takeBackShort?, giveShort?}` (b1208: `giveShort` added; `takeBackShort` stays first, the shape the migration's
+   * backfill reads).
+   */
+  private async closeStop(tx: Tx, stopId: string, notes: { takeBackShort: TakeBackShortNote | null; giveShort: GiveShortNote | null } | null): Promise<void> {
+    if (notes && (notes.takeBackShort || notes.giveShort)) {
+      const json = JSON.stringify({
+        ...(notes.takeBackShort ? { takeBackShort: notes.takeBackShort } : {}),
+        ...(notes.giveShort ? { giveShort: notes.giveShort } : {}),
+      });
       await tx.$executeRaw`
         UPDATE trip_stops
         SET status = 'DONE', departed_at = COALESCE(departed_at, (now() AT TIME ZONE 'UTC')),
             arrived_at = COALESCE(arrived_at, (now() AT TIME ZONE 'UTC')), completed_at = (now() AT TIME ZONE 'UTC'),
-            notes = ${JSON.stringify({ takeBackShort: shortNote })}
+            notes = ${json}
         WHERE id = ${stopId}::uuid`;
       return;
     }
@@ -864,10 +1047,15 @@ export class TripsService {
   private async detailStops(db: Tx | PrismaService, trip: { id: string; vehicleId: string; status: TripStatus }, stops: StopView[]): Promise<StopDetailView[]> {
     const words = await stopWords(db, stops.map((stop) => stop.id));
     const progressTrip: ProgressTrip = { id: trip.id, vehicleId: trip.vehicleId, status: trip.status };
+    // b1208 (U-19): each DELIVERY stop's customer OK, in one read.
+    const visitOrderIds = stops.filter((stop) => stop.stopType === TripStopType.DELIVERY && stop.orderId).map((stop) => stop.orderId as string);
+    const confirms = visitOrderIds.length > 0 ? await this.confirmations.stopSummariesFor(visitOrderIds, db) : new Map<string, StopConfirmDto>();
     const out: StopDetailView[] = [];
     for (const stop of stops) {
       const progress = await stopProgress(db, progressTrip, { id: stop.id, type: stop.stopType, status: stop.status, orderId: stop.orderId });
-      out.push({ ...stop, type: stop.stopType, title: words.get(stop.id)?.title ?? '', address: words.get(stop.id)?.address ?? null, progress });
+      const view: StopDetailView = { ...stop, type: stop.stopType, title: words.get(stop.id)?.title ?? '', address: words.get(stop.id)?.address ?? null, progress };
+      if (stop.stopType === TripStopType.DELIVERY) view.confirm = stop.orderId ? confirms.get(stop.orderId) ?? null : null;
+      out.push(view);
     }
     return out;
   }

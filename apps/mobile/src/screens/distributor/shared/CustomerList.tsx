@@ -19,7 +19,7 @@ import {
   StatusChip,
   Text,
 } from '../../../ui';
-import { CallButton } from './CallButton';
+import { CallButton, RowIconButton } from './CallButton';
 import { addressBlock, byName, defaultAddress, matchesCustomer, phoneText, recentCustomerIds, type AddressBlock } from './format';
 import { firstPageOf, useClients, useOrderPages } from './queries';
 import { StaleNotice } from './StaleNotice';
@@ -40,6 +40,8 @@ export interface CustomerListProps {
   onChangeAddress: (client: ClientDto) => void;
   /** "Add address" on a customer with none: the host opens New address (§R). */
   onAddAddress: (client: ClientDto) => void;
+  /** b1208 (change 7): Customers' edit button opens Edit customer (S15b). */
+  onEdit?: (client: ClientDto) => void;
 }
 
 interface Section {
@@ -57,9 +59,10 @@ const EXPAND_SCROLL_MS = 120;
  * The customer list of Customers and New order step 1 (shop spec §K, §N): a search box, "Recent" (the
  * customers of the newest orders) and "All customers" A–Z, in WhatsApp-like rows. A row that can't
  * take an order says why with a red chip, and a tap opens it in place, one at a time, with its fix.
- * Searching filters the downloaded list on the phone (CUS-009); GET /clients has no search.
+ * Searching filters the downloaded list on the phone (CUS-009); GET /clients has no search. b1208 (change 7):
+ * the search also matches the second number, and a Customers row has an edit button before the call button.
  */
-export function CustomerList({ variant, header, chosenId = null, onPick, onChangeAddress, onAddAddress }: CustomerListProps) {
+export function CustomerList({ variant, header, chosenId = null, onPick, onChangeAddress, onAddAddress, onEdit }: CustomerListProps) {
   const { t } = useTranslation();
   const clients = useClients();
   // "Recent" reads the first pages My orders shows; if either list fails, the section just doesn't show.
@@ -184,6 +187,7 @@ export function CustomerList({ variant, header, chosenId = null, onPick, onChang
           onPress={() => tap(item)}
           onChangeAddress={() => onChangeAddress(item)}
           onAddAddress={() => onAddAddress(item)}
+          onEdit={onEdit ? () => onEdit(item) : undefined}
         />
       )}
       ItemSeparatorComponent={Divider}
@@ -209,6 +213,7 @@ function CustomerRow({
   onPress,
   onChangeAddress,
   onAddAddress,
+  onEdit,
 }: {
   client: ClientDto;
   variant: 'customers' | 'order';
@@ -217,6 +222,7 @@ function CustomerRow({
   onPress: () => void;
   onChangeAddress: () => void;
   onAddAddress: () => void;
+  onEdit?: () => void;
 }) {
   const { t } = useTranslation();
   const block = addressBlock(defaultAddress(client));
@@ -226,9 +232,14 @@ function CustomerRow({
   const spoken = [client.name, subtitle, chip, chosen ? t('orders.new.selected') : null].filter(Boolean).join(', ');
 
   const callLabel = t('customers.list.call', { name: client.name });
+  const editLabel = t('customers.list.edit', { name: client.name });
+  const editable = variant === 'customers' && !!onEdit;
   const trailing =
     variant === 'customers' ? (
-      <CallButton phone={client.phone} label={callLabel} />
+      <View style={styles.actions}>
+        {onEdit ? <RowIconButton icon="edit" label={editLabel} onPress={onEdit} /> : null}
+        <CallButton phone={client.phone} label={callLabel} />
+      </View>
     ) : chosen ? (
       <Icon name="ok" size={24} tone="brand" />
     ) : undefined;
@@ -242,11 +253,16 @@ function CustomerRow({
         below={chip ? <StatusChip tone="danger" icon="error" label={chip} /> : undefined}
         onPress={onPress}
         accessibilityLabel={spoken}
-        // The row is one element to a screen reader, so its call button is offered as the row's action.
-        accessibilityActions={variant === 'customers' ? [{ name: 'call', label: callLabel }] : undefined}
+        // The row is one element to a screen reader, so its edit and call buttons are offered as the row's actions.
+        accessibilityActions={
+          variant === 'customers'
+            ? [...(editable ? [{ name: 'edit', label: editLabel }] : []), { name: 'call', label: callLabel }]
+            : undefined
+        }
         onAccessibilityAction={
           variant === 'customers'
             ? (event) => {
+                if (event.nativeEvent.actionName === 'edit') onEdit?.();
                 if (event.nativeEvent.actionName === 'call') void Linking.openURL(telUrl(client.phone)).catch(() => undefined);
               }
             : undefined
@@ -322,4 +338,6 @@ const styles = StyleSheet.create({
   },
   blockLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },
+  // b1208: edit, then call; two 48 dp targets with room between them.
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

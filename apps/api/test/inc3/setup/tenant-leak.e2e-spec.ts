@@ -80,8 +80,9 @@ describeDb('two-shop leak test on the setup data (SET-012)', () => {
     const cylinder = await db().cylinder.findFirstOrThrow({ where: { distributorId: people.DA.distributorId, shortNo: 1 }, select: { id: true, qrCode: true } });
     const assigned = await api().post(`${API}/orders/${x1.body.id}/assign-driver`).set(authHeader(people.SA1)).send({ driverId: people.DR1.driverId }).expect(200);
     const pickup = await db().tripStop.findFirstOrThrow({ where: { tripId: assigned.body.tripId, stopType: 'STORE_PICKUP' }, select: { id: true } });
-    await scanCalls(app).tripScan(people.DR1, assigned.body.tripId, { stopId: pickup.id, action: 'LOAD', code: cylinder.qrCode }).expect(201);
+    await scanCalls(app).tripScan(people.DR1, assigned.body.tripId, { stopId: pickup.id, action: 'LOAD', code: cylinder.qrCode as string }).expect(201); // b1208 F: qr_code is nullable
 
+    // b1208: a cylinder listed by maker + serial has no old QR value (its label is "ALP 240225").
     const agCylinders = await db().cylinder.findMany({ where: { distributorId: people.DA.distributorId }, select: { id: true, qrCode: true } });
     rows = {
       people,
@@ -89,7 +90,7 @@ describeDb('two-shop leak test on the setup data (SET-012)', () => {
       topupId: topup.body.id,
       refillId: refill.id,
       c1: people.C1.id,
-      cylinder,
+      cylinder: { id: cylinder.id, qrCode: cylinder.qrCode as string }, // b1208 F: qr_code is nullable
       marks: [
         people.DA.distributorId,
         people.DA.homeStoreId,
@@ -100,7 +101,7 @@ describeDb('two-shop leak test on the setup data (SET-012)', () => {
         people.C2.id,
         'Ahmed Gas',
         'AG-',
-        ...agCylinders.flatMap((row) => [row.id, row.qrCode]),
+        ...agCylinders.flatMap((row) => [row.id, ...(row.qrCode ? [row.qrCode] : [])]),
       ],
     };
   }, 300_000);
@@ -161,6 +162,45 @@ describeDb('two-shop leak test on the setup data (SET-012)', () => {
     const body = JSON.stringify(res.body);
     expect(body).not.toContain('2026-10-21');
     for (const mark of rows.marks) expect(body.includes(mark) ? mark : null).toBeNull();
+  });
+
+  it("SET-012 b1208 the makers are shared, and Bilal Gas can't add to, stamp or look up Ahmed Gas's cylinders", async () => {
+    const { people } = rows;
+    const stamped = await db().cylinder.findFirstOrThrow({ where: { distributorId: people.DA.distributorId, makerId: { not: null }, serialNorm: '240225' }, include: { maker: true } });
+    const leaks = (what: string, res: TestResponse) => {
+      const { path: _sent, ...body } = (res.body ?? {}) as Record<string, unknown>;
+      for (const mark of rows.marks) expect({ what, leaked: JSON.stringify(body).includes(mark) ? mark : null }).toEqual({ what, leaked: null });
+    };
+    // The makers are the office's list, the same for every shop.
+    const makers = await api().get(`${API}/cylinder-makers`).set(authHeader(asBilal())).expect(200);
+    expect((makers.body as Array<{ shortName: string }>).map((maker) => maker.shortName)).toEqual(['ALP', 'BET']);
+    // Bilal Gas can't add to Ahmed Gas's store, and Ahmed Gas's cylinder is "another shop's", with no id or shop named.
+    const body = { makerId: stamped.makerId, cylinderTypeId: people.sizes.kg11_8, testDate: '2025-12', cylinders: [{ serial: stamped.serial, tareKg: 13.5 }] };
+    const named = await api().post(`${API}/cylinders/register`).set(authHeader(asBilal())).send({ ...body, distributorId: people.DA.distributorId });
+    expect({ status: named.status, fields: named.body.details?.fields?.map((f: { path: string; code: string }) => `${f.path}:${f.code}`) }).toEqual({
+      status: 400,
+      fields: ['distributorId:NOT_ALLOWED'],
+    });
+    const theirs = await api().post(`${API}/cylinders/register`).set(authHeader(asBilal())).send(body);
+    expect({ status: theirs.status, code: theirs.body.code, items: theirs.body.details?.items }).toEqual({
+      status: 409,
+      code: 'CYLINDER_ALREADY_REGISTERED',
+      items: [{ index: 0, serial: stamped.serial, label: `${stamped.maker?.shortName} ${stamped.serial}`, mine: false, needsStamps: false }],
+    });
+    leaks('register', theirs);
+    // Its history and stamps answer exactly as an unknown cylinder.
+    const label = `${stamped.maker?.shortName} ${stamped.serial}`;
+    const history = await api().get(`${API}/cylinders/${encodeURIComponent(label)}/history`).set(authHeader(asBilal()));
+    const nobodys = await api().get(`${API}/cylinders/${encodeURIComponent(`${stamped.maker?.shortName} 999999`)}/history`).set(authHeader(asBilal()));
+    expect(refusal(history)).toEqual(refusal(nobodys));
+    expect(history.status).toBe(404);
+    leaks('history', history);
+    const stamps = { makerId: stamped.makerId, serial: stamped.serial, testDate: '2025-12', tareKg: 13.9 };
+    const fix = await api().patch(`${API}/cylinders/${stamped.id}/stamps`).set(authHeader(asBilal())).send(stamps);
+    const unknownFix = await api().patch(`${API}/cylinders/${randomUUID()}/stamps`).set(authHeader(asBilal())).send(stamps);
+    expect(refusal(fix)).toEqual(refusal(unknownFix));
+    expect(fix.status).toBe(404);
+    expect(Number((await db().cylinder.findUniqueOrThrow({ where: { id: stamped.id } })).tareKg)).toBe(Number(stamped.tareKg));
   });
 
   it('SET-012 Bilal Gas can order for, cancel or scan nothing of Ahmed Gas', async () => {

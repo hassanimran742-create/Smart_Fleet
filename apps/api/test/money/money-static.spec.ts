@@ -95,9 +95,9 @@ describe('money routes: status codes and roles', () => {
       .filter((name) => name !== 'constructor')
       .map((name) => ({ name, fn: (controller.prototype as Record<string, unknown>)[name] as object }));
 
-  it('G15-03 approve, reject, verify and bank-proof answer 200; creates keep 201', () => {
+  it('G15-03 approve, reject, verify, bank-proof and (b1208) proof answer 200; creates keep 201', () => {
     const code = (name: string) => Reflect.getMetadata(HTTP_CODE_METADATA, (PaymentsController.prototype as unknown as Record<string, object>)[name]);
-    expect(['approve', 'reject', 'verify', 'bankProof'].map(code)).toEqual([HttpStatus.OK, HttpStatus.OK, HttpStatus.OK, HttpStatus.OK]);
+    expect(['approve', 'reject', 'verify', 'bankProof', 'addProof'].map(code)).toEqual([HttpStatus.OK, HttpStatus.OK, HttpStatus.OK, HttpStatus.OK, HttpStatus.OK]);
     expect(['createRequest', 'legacyTopup'].map(code)).toEqual([undefined, undefined]);
   });
 
@@ -127,6 +127,8 @@ describe('money routes: status codes and roles', () => {
       'PaymentsController.approve': { exact: [UserRole.SUPER_ADMIN] },
       'PaymentsController.reject': { exact: [UserRole.SUPER_ADMIN] },
       'PaymentsController.bankProof': { exact: [UserRole.DISTRIBUTOR] },
+      // b1208 (change 9): the shop adds its own request's screenshot; no office bypass.
+      'PaymentsController.addProof': { exact: [UserRole.DISTRIBUTOR] },
       'PaymentsController.verify': { exact: [UserRole.SUPER_ADMIN] },
     };
     const controllers = [WalletController, LedgerController, AdminWalletsController, AdminTopupsController, PaymentsController];

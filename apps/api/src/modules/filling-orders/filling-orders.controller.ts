@@ -131,6 +131,8 @@ export class FillingOrdersController {
         phase: body.phase,
         code: body.code,
         entryMethod: body.entryMethod,
+        // b1208 (change 8): the maker picked on "Which maker?" (409 CYLINDER_PICK_MAKER).
+        makerId: body.makerId,
         lat: body.lat,
         lng: body.lng,
       }),

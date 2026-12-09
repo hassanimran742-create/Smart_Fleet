@@ -23,7 +23,7 @@ export interface VehicleLoadSize {
 
 /** [Inc 2] A cylinder on the driver's van by its number, for My van's numbers line (UX_MOBILE §7.2 R9). */
 export interface VanCylinderCode {
-  /** "AG-C0042"; the QR value for a cylinder without a short number. */
+  /** b1208: the cylinder's label ("FAS 240225", or "AG-C0042"); the QR value for an old cylinder without a short number. */
   shortCode: string;
   cylinderTypeId: UUID;
   state: CylinderStateValue;

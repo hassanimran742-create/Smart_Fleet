@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { CylinderStateValue, MyVehicleLoadDto, VanCylinderCode } from '@smartfleet/shared-types';
+import { compareCylinders } from '@smartfleet/shared-utils';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CustodyType, CylinderState } from '@prisma/client';
-import { cylinderShortCode } from '../custody/cylinder-codes';
+import { CYLINDER_LABEL_SELECT, cylinderLabelOf } from '../custody/cylinder-codes';
 
 @Injectable()
 export class InventoryService {
@@ -125,18 +126,29 @@ export class InventoryService {
     return { ...summary, cylinders };
   }
 
-  /** Every cylinder on a van by its number (AG-C0042, or the QR value without one), lowest number first. */
+  /**
+   * Every cylinder on a van by its label (b1208, change 8: "FAS 240225", or the old label "AG-C0042"), in the one
+   * list order (`compareCylinders`): old labels by number first, then by maker short name and serial.
+   */
   private async vanCylinderCodes(vehicleId: string): Promise<VanCylinderCode[]> {
     const rows = await this.prisma.cylinder.findMany({
       where: { custodyType: CustodyType.VEHICLE, custodyId: vehicleId },
-      select: { qrCode: true, shortNo: true, cylinderTypeId: true, state: true, distributor: { select: { code: true } } },
+      select: { ...CYLINDER_LABEL_SELECT, serialNorm: true, cylinderTypeId: true, state: true },
       orderBy: [{ shortNo: 'asc' }, { qrCode: 'asc' }],
     });
-    return rows.map((row) => ({
-      shortCode: cylinderShortCode(row.distributor.code, row.shortNo) ?? row.qrCode,
-      cylinderTypeId: row.cylinderTypeId,
-      state: row.state as CylinderStateValue,
-    }));
+    return rows
+      .map((row) => ({ row, label: cylinderLabelOf(row) }))
+      .sort((a, b) =>
+        compareCylinders(
+          { shortNo: a.row.shortNo, makerShortName: a.row.maker?.shortName ?? null, serialNorm: a.row.serialNorm, label: a.label },
+          { shortNo: b.row.shortNo, makerShortName: b.row.maker?.shortName ?? null, serialNorm: b.row.serialNorm, label: b.label },
+        ),
+      )
+      .map(({ row, label }) => ({
+        shortCode: label,
+        cylinderTypeId: row.cylinderTypeId,
+        state: row.state as CylinderStateValue,
+      }));
   }
 
   async fullCountForOrderLine(opts: {

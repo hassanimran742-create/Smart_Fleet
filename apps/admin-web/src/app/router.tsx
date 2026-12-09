@@ -2,7 +2,7 @@ import type { ComponentType, FC } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import { ActivityPage } from '../features/activity';
-import { CylinderPage } from '../features/cylinders';
+import { CylinderPage, CylindersHub } from '../features/cylinders';
 import { DayEndPage, DayEndReviewPage, validateDayEndSearch } from '../features/dayend';
 import { DistributorPage, DistributorsPage, NewDistributorDrawer } from '../features/distributors';
 import { ExpensesPage, ExpenseTypesDrawer } from '../features/expenses';
@@ -15,7 +15,7 @@ import { TodayPage } from '../features/today';
 import { TopupDrawer, TopupsPage } from '../features/topups';
 import { WalletPage, WalletsPage } from '../features/wallets';
 import { AppShell } from './AppShell';
-import { legacyScreen, legacyTabs } from './legacy';
+import { legacyScreen } from './legacy';
 import { ModuleGate } from './ModuleGate';
 import type { ModuleId } from './modules';
 import { NotFoundPage, RouteErrorPage } from './NotFoundPage';
@@ -322,17 +322,12 @@ const zonesRoute = createRoute({
   staticData: { titleKey: 'zones', navId: 'zones' },
 });
 
+/** b1208 (cylinders §8.1): In stores (the legacy stock) · Add cylinders · Stickers · Makers. */
 const cylindersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'cylinders',
   validateSearch: validateCylindersSearch,
-  component: legacyTabs({
-    titleKey: 'cylinders',
-    tabs: [
-      { id: 'stock', labelKey: 'cylinderStock', screen: 'InventoryScreen' },
-      { id: 'labels', labelKey: 'cylinderLabels', screen: 'QrGeneratorScreen' },
-    ],
-  }),
+  component: CylindersHub,
   staticData: { titleKey: 'cylinders', navId: 'cylinders' },
 });
 

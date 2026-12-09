@@ -1,6 +1,6 @@
 /**
  * [Inc 2] The store scans IN what drivers bring back (ADR-13, API_CONTRACT §9.2 STORE_RECEIVE, §9.4):
- * STR-001 to STR-009.
+ * STR-001 to STR-009. b1208 (change 8): a cylinder registered by maker + serial.
  */
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -9,6 +9,7 @@ import { authHeader } from '../../helpers/auth';
 import { createTestApp } from '../../helpers/app';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { createStampedCylinder } from '../../helpers/factories';
 import { http } from '../../helpers/http';
 import { buildWorld, X1, X2, Y1, type PlacedOrder, type Trip, type World } from './support/world';
 
@@ -293,5 +294,33 @@ describeDb('inc2 scan: the store receives', () => {
     const order = await w.as(std.DA).get(`/orders/${x1.id}`).expect(200);
     expect(order.body.loadStartedAt).toEqual(expect.any(String));
     expect(order.body.cancel.refundPaisa).toBe('0');
+  });
+
+  it('STR-001 (b1208) A cylinder registered by maker + serial is scanned in by its serial and shown by its label', async () => {
+    const { std, scans } = w;
+    const stamped = await createStampedCylinder(w.db, {
+      distributorId: std.DA.id,
+      makerId: std.makers.ALP.id,
+      serial: '240225',
+      cylinderTypeId: std.sizes.kg11_8,
+      testDate: '2025-12',
+      tareKg: 13.5,
+    });
+    const y1 = await w.placeOrder([{ size: '11.8', full: 1 }]);
+    const t1 = await w.assign(y1, std.DR1);
+    // Its QR holds the serial.
+    const load = await scans.tripScan(std.DR1, t1.id, { stopId: t1.pickupStopId, action: 'LOAD', code: '240225' }).expect(201);
+    expect(load.body.cylinder).toMatchObject({ id: stamped.id, code: '240225', shortNo: null, shortCode: 'ALP 240225' });
+    await w.as(std.DA).post(`/orders/${y1.id}/cancel`).send({ reasonCode: 'CUSTOMER_CANCELLED' }).expect(200);
+
+    const incoming = await scans.storeIncoming(std.DA).expect(200);
+    expect(incoming.body.vans[0].cylinders).toEqual([{ shortCode: 'ALP 240225', sizeLabel: '11.8 kg', state: 'FULL', came: 'SPARE', from: null, refill: null }]);
+    const received = await scans.storeScan(std.DA, { code: '240225' }).expect(201);
+    expect(received.body.cylinder).toMatchObject({ id: stamped.id, code: '240225', shortCode: 'ALP 240225', holder: { type: 'STORE' } });
+    expect(await w.db.cylinderEvent.count({ where: { cylinderId: stamped.id, eventType: 'SCAN_IN' } })).toBe(1);
+    // The store's stock counts it; the 35 old labels still need their stamps.
+    const stock = await scans.storeStock(std.DA).expect(200);
+    expect(stock.body).toMatchObject({ total: 36, needsStamps: 35 });
+    await w.walletClean();
   });
 });

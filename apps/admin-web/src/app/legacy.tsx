@@ -24,7 +24,6 @@ export type LegacyScreenName =
   | 'InventoryScreen'
   | 'LiveDeliveriesScreen'
   | 'ProfileScreen'
-  | 'QrGeneratorScreen'
   | 'ReportsScreen'
   | 'StoresScreen'
   | 'TransfersScreen'
@@ -95,8 +94,8 @@ export interface LegacyTab {
 }
 
 /**
- * A route component showing legacy screens as tabs kept in `?tab=` (for example Cylinders & labels:
- * the old inventory screen and the QR label screen).
+ * A route component showing legacy screens as tabs kept in `?tab=` (b1208: Cylinders & labels became its own page,
+ * `features/cylinders/CylindersHub.tsx`; no route uses this now).
  */
 export function legacyTabs(options: { titleKey: keyof typeof nav.pages; tabs: readonly [LegacyTab, ...LegacyTab[]] }): FC {
   const [first] = options.tabs;

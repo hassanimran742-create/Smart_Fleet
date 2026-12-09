@@ -18,6 +18,8 @@ export const CONFIRM_PAGE_EN = {
   delivered: 'Delivered',
   takenBack: 'Taken back',
   line: '{count} × {size}',
+  // b1208 (visit §2.9): a size delivered short, or not at all ("0 of 1 × 45.4 kg").
+  lineShort: '{count} of {ordered} × {size}',
   'state.EMPTY': 'Empty',
   'state.PART_FILLED': 'Part-filled',
   'state.FULL': 'Full',

@@ -13,7 +13,7 @@ export function isSettingKey(value: unknown): value is SettingKey {
   return typeof value === 'string' && (SETTING_KEYS as readonly string[]).includes(value);
 }
 
-/** "Top-up maximum" for `topup.maxPaisa`. */
+/** "Top-up maximum" for `topup.maxPaisa` (b1208: the six new keys have their words too, U3). */
 export function settingLabel(key: SettingKey): string {
   return i18n.t(`settings:labels.${key}`);
 }
@@ -135,6 +135,13 @@ const FORMATTERS: { readonly [K in SettingKey]: Formatter } = {
   'trip.allowFinishWithLeftovers': onOff,
   'walkIn.counterSwap.enabled': onOff,
   'dayEnd.enabled': onOff,
+  // b1208 (U-06): the six new keys.
+  'topup.proofRequired': onOff,
+  'confirmation.driverSendLimit': wholeNumber,
+  'confirmation.autoSms': onOff,
+  'confirmation.smsReplies.enabled': onOff,
+  'confirmation.noAnswerAtTripEnd': onOff,
+  'cylinders.shopRegistration.enabled': onOff,
 };
 
 /** A value in words ("Rs 75,000", "On", "First load scan at the store"), or null when it has none. */

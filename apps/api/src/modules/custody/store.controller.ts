@@ -21,10 +21,20 @@ export class StoreController {
     private readonly store: StoreService,
   ) {}
 
-  /** RECEIVE (SCAN_IN): 201 RECORDED; a resend 200 `Idempotent-Replay`; already in the store 200 `X-Already-Applied`. */
+  /**
+   * RECEIVE (SCAN_IN): 201 RECORDED; a resend 200 `Idempotent-Replay`; already in the store 200 `X-Already-Applied`.
+   * b1208 (change 8): `makerId` is the maker the shop picked on "Which maker?" (409 CYLINDER_PICK_MAKER).
+   */
   @Post('scans')
   async scan(@CurrentActor() actor: UserActor, @Body(new ZodBody(storeScanSchema)) body: StoreScanInput) {
-    return scanResponse(await this.scans.storeScan(actor, { scanId: body.scanId.toLowerCase(), code: body.code, entryMethod: body.entryMethod }));
+    return scanResponse(
+      await this.scans.storeScan(actor, {
+        scanId: body.scanId.toLowerCase(),
+        code: body.code,
+        entryMethod: body.entryMethod,
+        makerId: body.makerId ? body.makerId.toLowerCase() : null,
+      }),
+    );
   }
 
   @Get('incoming')

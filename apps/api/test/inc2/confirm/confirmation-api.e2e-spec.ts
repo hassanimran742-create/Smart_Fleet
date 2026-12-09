@@ -1,8 +1,12 @@
 /**
- * The shop's and the office's confirmation routes (API_CONTRACT §9.7, CUSTOMER_PAGE §10):
- * `GET /orders/:id/confirmation`, `POST …/share` and `POST …/new-link`, with their common checks (the
- * switch, a driver or another distributor 404, not delivered 409, no row 404), the share log and the
- * link rotation.
+ * The confirmation routes (API_CONTRACT §9.7, CUSTOMER_PAGE §10): `GET /orders/:id/confirmation`, `POST …/share`
+ * and `POST …/new-link`, with their common checks (the switch, someone else's order 404, not delivered 409, no
+ * row 404), the share log and the link rotation.
+ *
+ * b1208 (change 6, U-24): the shop only watches (its view has no actions; `share`, `new-link` and `send` answer it
+ * 403); `share` and `new-link` are the office's; the trip's driver reads his order's confirmation without the
+ * customer's comment and sends it himself (test/b1208/confirm/driver-send.e2e-spec.ts); the office's flood guard
+ * (30 an hour per user and order) replaces the 20-shares-an-hour cap.
  */
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -75,6 +79,11 @@ describeDb('confirmation routes for the shop and the office', () => {
       await links().newLink(std.DA, d1.order.id).expect(403),
       await links().view(std.SA1, d1.order.id).expect(403),
       await links().view(std.DR1, d1.order.id).expect(403),
+      // b1208: the new routes are behind the same switch, for every caller.
+      await links().send(std.DR1, d1.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(403),
+      await links().send(std.SA1, d1.order.id, { channel: 'COPY' }).expect(403),
+      await links().noAnswer(std.DR1, d1.order.id).expect(403),
+      await links().pickRecipient(std.SA1, d1.order.id, { kind: 'MAIN' }).expect(403),
     ]) {
       expect(res.body).toMatchObject({ code: 'FEATURE_DISABLED', message: disabled });
       expect(res.headers['x-feature-disabled']).toBe('confirmations');
@@ -146,8 +155,10 @@ describeDb('confirmation routes for the shop and the office', () => {
     for (const order of [x1, x2]) {
       for (const res of [
         await links().view(std.DA, order.id).expect(409),
-        await links().share(std.DA, order.id, 'COPY').expect(409),
-        await links().newLink(std.DA, order.id).expect(409),
+        // b1208: share and new-link are the office's; the office's send checks the same.
+        await links().share(std.SA1, order.id, 'COPY').expect(409),
+        await links().newLink(std.SA1, order.id).expect(409),
+        await links().send(std.SA1, order.id, { channel: 'COPY' }).expect(409),
       ]) {
         expect(res.body).toMatchObject({ code: 'CONFIRM_NOT_READY', message: "This order isn't delivered yet." });
       }
@@ -156,13 +167,15 @@ describeDb('confirmation routes for the shop and the office', () => {
     }
   });
 
-  it('CNF-022 a new link stops the old one and keeps the same deadline', async () => {
+  it('CNF-022 a new link (the office) stops the old one and keeps the same deadline', async () => {
     const d1 = await deliverX1(app, std, { takeBack118: 2 });
     const before = (await confirmationOf(d1.order.id))!;
     const l1 = d1.token as string;
     const smsRowsBefore = (await messagesOf(d1.order.id)).length;
 
-    const view = await links().newLink(std.DA, d1.order.id, {}).expect(200);
+    // b1208 (U-24): the shop no longer makes links.
+    expect((await links().newLink(std.DA, d1.order.id, {}).expect(403)).body.code).toBe('PERMISSION_DENIED');
+    const view = await links().newLink(std.SA1, d1.order.id, {}).expect(200);
     const after = (await confirmationOf(d1.order.id))!;
     expect(after.tokenVersion).toBe(2);
     expect(after.tokenHash).not.toBe(before.tokenHash);
@@ -170,7 +183,7 @@ describeDb('confirmation routes for the shop and the office', () => {
     expect((await messagesOf(d1.order.id)).length).toBe(smsRowsBefore);
     expect(view.body).toMatchObject({ reach: 'NOT_SENT', lastMessage: null, status: 'PENDING' });
 
-    const shared = await links().share(std.DA, d1.order.id, 'COPY').expect(200);
+    const shared = await links().share(std.SA1, d1.order.id, 'COPY').expect(200);
     const l2 = tokenFromUrl(shared.body.url);
     expect(l2).not.toBe(l1);
 
@@ -183,13 +196,13 @@ describeDb('confirmation routes for the shop and the office', () => {
 
     const audits = await auditRows('confirmation.new_link', d1.order.id);
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ actorKind: 'USER', actorUserId: std.DA.userId, resourceType: 'Order' });
-    expect(audits[0].diff).toMatchObject({ tokenVersion: 2, no: d1.order.shortCode });
+    expect(audits[0]).toMatchObject({ actorKind: 'USER', actorUserId: std.SA1.id, resourceType: 'Order' });
+    expect(audits[0].diff).toMatchObject({ tokenVersion: 2, no: d1.order.shortCode, reopened: false, expiresAt: before.expiresAt.toISOString() });
 
     // The race: a new link and an answer on the old link at the same moment.
     const d2 = await deliverX1(app, std);
     const old = d2.token as string;
-    const [rotated, answered] = await Promise.all([links().newLink(std.DA, d2.order.id, {}), page().answer(old, 'YES')]);
+    const [rotated, answered] = await Promise.all([links().newLink(std.SA1, d2.order.id, {}), page().answer(old, 'YES')]);
     const row = (await confirmationOf(d2.order.id))!;
     if (answered.status === 303) {
       expect(row).toMatchObject({ status: 'ANSWERED', response: 'YES', tokenVersion: 1 });
@@ -202,30 +215,73 @@ describeDb('confirmation routes for the shop and the office', () => {
     }
   });
 
-  it('CNF-040 the driver never gets the link (the confirmation routes answer 404)', async () => {
+  it("CNF-040 the trip's driver reads only his own trip's confirmation, without the comment, and gets no link except in his own WhatsApp send's answer", async () => {
     const d1 = await deliverX1(app, std);
-    const notFound = ERROR_MESSAGE_EN.NOT_FOUND;
+    // His own trip's order: the driver view (no comment, no send log, no replies), with his two actions.
+    const own = await links().view(std.DR1, d1.order.id).expect(200);
+    expect(own.body).toMatchObject({
+      orderId: d1.order.id,
+      status: 'PENDING',
+      comment: null,
+      sends: null,
+      replies: null,
+      allowedActions: ['SEND', 'NO_ANSWER'],
+      driverSends: { used: 0, limit: 5 },
+      noAnswer: null,
+      defaultRecipientKey: 'MAIN',
+    });
+    expect(own.body.recipientOptions).toEqual([expect.objectContaining({ key: 'MAIN', kind: 'MAIN', name: 'Sana', phoneE164: '+923001234567', blocked: null })]);
+    const viewText = JSON.stringify(own.body);
+    expect(viewText).not.toContain('/c/');
+    expect(viewText).not.toContain(d1.token as string);
+    // share and new-link are the office's: 403 for him.
+    for (const res of [await links().share(std.DR1, d1.order.id, 'WHATSAPP').expect(403), await links().newLink(std.DR1, d1.order.id, {}).expect(403)]) {
+      expect(res.body).toMatchObject({ code: 'PERMISSION_DENIED', message: ERROR_MESSAGE_EN.PERMISSION_DENIED });
+    }
+    // Another driver: 404 on every confirmation route (the order isn't his).
     for (const res of [
-      await links().view(std.DR1, d1.order.id).expect(404),
-      await links().share(std.DR1, d1.order.id, 'WHATSAPP').expect(404),
-      await links().newLink(std.DR1, d1.order.id, {}).expect(404),
+      await links().view(std.DR2, d1.order.id).expect(404),
+      await links().send(std.DR2, d1.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(404),
+      await links().noAnswer(std.DR2, d1.order.id).expect(404),
+      await links().pickRecipient(std.DR2, d1.order.id, { kind: 'MAIN' }).expect(404),
     ]) {
-      expect(res.body).toMatchObject({ code: 'NOT_FOUND', message: notFound });
+      expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
       expect(JSON.stringify(res.body)).not.toContain('/c/');
     }
     expect((await messagesOf(d1.order.id)).filter((row) => row.channel === 'SHARE_LINK')).toEqual([]);
     expect((await confirmationOf(d1.order.id))?.tokenVersion).toBe(1);
+
+    // His WhatsApp send answers his link to the customer: the customer's own SHARE-class link, never the primary one.
+    const sent = await links().send(std.DR1, d1.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(200);
+    expect(sent.body.whatsappUrl).toMatch(/^https:\/\/wa\.me\/923001234567\?text=/);
+    expect(sent.body.message).toMatch(/\/c\/[0-9a-z]{26}/);
+    expect(sent.body.message).not.toContain(d1.token as string);
+    expect(sent.body.url).toBeNull();
+
+    // The customer's comment is never shown to the driver.
+    const d2 = await deliverX1(app, std);
+    await page().answer(d2.token as string, 'OTHER', 'The driver was rude to me').expect(303);
+    const answered = await links().view(std.DR1, d2.order.id).expect(200);
+    expect(answered.body).toMatchObject({ status: 'ANSWERED', response: 'OTHER', comment: null, allowedActions: [] });
+    expect(JSON.stringify(answered.body)).not.toContain('rude');
+    expect((await links().view(std.DA, d2.order.id).expect(200)).body.comment).toBe('The driver was rude to me');
   });
 
-  it('CNF-041 another distributor gets 404 on DA\'s confirmation', async () => {
+  it("CNF-041 another distributor gets 404 on DA's confirmation, and 403 on every send route", async () => {
     const d1 = await deliverX1(app, std, { takeBack118: 2 });
     const before = await messagesOf(d1.order.id);
-    for (const res of [
-      await links().view(std.DB, d1.order.id).expect(404),
-      await links().share(std.DB, d1.order.id, 'COPY').expect(404),
-      await links().newLink(std.DB, d1.order.id, { send: 'SMS' }).expect(404),
-    ]) {
-      expect(res.body.code).toBe('NOT_FOUND');
+    const read = await links().view(std.DB, d1.order.id).expect(404);
+    expect(read.body.code).toBe('NOT_FOUND');
+    // b1208 (U-24): a shop may never send, make a link or pick a recipient: 403 before anything is read.
+    const refused = [
+      await links().share(std.DB, d1.order.id, 'COPY').expect(403),
+      await links().newLink(std.DB, d1.order.id, { send: 'SMS' }).expect(403),
+      await links().send(std.DB, d1.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(403),
+      await links().noAnswer(std.DB, d1.order.id).expect(403),
+      await links().pickRecipient(std.DB, d1.order.id, { kind: 'MAIN' }).expect(403),
+    ];
+    for (const res of [read, ...refused]) {
+      if (res !== read) expect(res.body.code).toBe('PERMISSION_DENIED');
       const text = JSON.stringify(res.body);
       expect(text).not.toContain(d1.order.shortCode);
       expect(text).not.toContain('Ahmed Gas');
@@ -234,12 +290,14 @@ describeDb('confirmation routes for the shop and the office', () => {
     expect(await messagesOf(d1.order.id)).toEqual(before);
   });
 
-  it('CNF-042 the confirmation view for the shop and the office', async () => {
+  it('CNF-042 the confirmation view for the shop and the office, each with its own rules', async () => {
     await setSetting(app, 'messaging.allowlist', ['+923001234567']);
+    await setSetting(app, 'confirmation.autoSms', true);
     const d1 = await deliverX1(app, std, { takeBack118: 2 });
     const row = (await confirmationOf(d1.order.id))!;
     const deliveredAt = (await db().order.findUniqueOrThrow({ where: { id: d1.order.id } })).deliveredAt as Date;
     for (const caller of [std.DA, std.SA1]) {
+      const office = caller === std.SA1;
       const res = await links().view(caller, d1.order.id).expect(200);
       expect(res.body).toMatchObject({
         orderId: d1.order.id,
@@ -253,26 +311,39 @@ describeDb('confirmation routes for the shop and the office', () => {
         lastMessage: { channel: 'SMS', status: 'SKIPPED', errorCode: 'MOCK_PROVIDER', byName: null, via: null },
         customer: { name: 'Sana', phoneDisplay: '0300 1234567', phoneValid: true },
         delivered: [
-          { size: '11.8 kg', count: 2 },
-          { size: '45.4 kg', count: 1 },
+          { size: '11.8 kg', count: 2, ordered: 2 },
+          { size: '45.4 kg', count: 1, ordered: 1 },
         ],
         takenBack: [
           { size: '11.8 kg', state: 'EMPTY', count: 1, unlabelled: true },
           { size: '11.8 kg', state: 'PART_FILLED', count: 1, unlabelled: true },
         ],
         caseOpen: false,
-        allowedActions: ['SHARE', 'NEW_LINK'],
+        // b1208 (§4.4): the shop only watches; the office sends, makes links, (deprecated) shares, and plays test replies.
+        allowedActions: office ? ['SEND', 'NEW_LINK', 'SHARE', 'TEST_REPLY'] : [],
+        driverSends: { used: 0, limit: 5 },
+        noAnswer: null,
+        answeredBy: null,
+        lastSend: { channel: 'SMS', state: 'NOT_SENT', reason: 'MOCK_PROVIDER', by: { role: 'SYSTEM', name: null }, to: { kind: 'MAIN', name: 'Sana', phoneDisplay: '0300 1234567' }, oldLink: false },
+        sends: office ? [expect.objectContaining({ channel: 'SMS', state: 'NOT_SENT', by: { role: 'SYSTEM', name: null } })] : null,
+        replies: office ? [] : null,
+        defaultRecipientKey: office ? 'MAIN' : null,
       });
+      expect(res.body.recipientOptions).toEqual(
+        office ? [expect.objectContaining({ key: 'MAIN', kind: 'MAIN', name: 'Sana', phoneE164: '+923001234567', blocked: null, sent: expect.objectContaining({ count: 1, lastChannel: 'SMS' }) })] : [],
+      );
       expect(row.expiresAt.toISOString()).toBe(res.body.expiresAt);
       const text = JSON.stringify(res.body);
       for (const banned of ['token', 'url', 'Hash', 'Paisa', '/c/', confirmationToken(row.id, 1)]) expect(text).not.toContain(banned);
     }
   });
 
-  it('MSG-007 sharing returns the link, the message and app links, and logs each share', async () => {
+  it('MSG-007 sharing (the office, deprecated) returns the link, the message and app links, and logs each share', async () => {
     const d1 = await deliverX1(app, std, { takeBack118: 2 });
     const before = (await confirmationOf(d1.order.id))!;
-    const first = await links().share(std.DA, d1.order.id, 'WHATSAPP').expect(200);
+    // b1208 (U-24): the shop no longer shares.
+    expect((await links().share(std.DA, d1.order.id, 'WHATSAPP').expect(403)).body.code).toBe('PERMISSION_DENIED');
+    const first = await links().share(std.SA1, d1.order.id, 'WHATSAPP').expect(200);
     expect(first.headers['cache-control']).toBe('no-store');
     const token = d1.token as string;
     const url = `${LINK_BASE()}/c/${token}`;
@@ -287,7 +358,7 @@ describeDb('confirmation routes for the shop and the office', () => {
     expect(url).toMatch(/^https:\/\/smartfleetpk\.com\/c\/[0-9a-z]{26}$/);
     expect(message).toContain(url);
     for (const via of ['SMS', 'SHARE_SHEET', 'COPY'] as const) {
-      expect((await links().share(std.DA, d1.order.id, via).expect(200)).body.url).toBe(url);
+      expect((await links().share(std.SA1, d1.order.id, via).expect(200)).body.url).toBe(url);
     }
     expect((await links().share(std.SA2, d1.order.id, 'COPY').expect(200)).body.url).toBe(url);
     const after = (await confirmationOf(d1.order.id))!;
@@ -298,12 +369,12 @@ describeDb('confirmation routes for the shop and the office', () => {
     expect(textOf(open.text)).toContain('Did you get your delivery?');
 
     const shares = (await messagesOf(d1.order.id)).filter((row) => row.channel === 'SHARE_LINK');
-    expect(shares.map((row) => [row.provider, row.status, row.createdByUserId])).toEqual([
-      ['share-whatsapp', 'SENT', std.DA.userId],
-      ['share-sms', 'SENT', std.DA.userId],
-      ['share-sheet', 'SENT', std.DA.userId],
-      ['share-copy', 'SENT', std.DA.userId],
-      ['share-copy', 'SENT', std.SA2.id],
+    expect(shares.map((row) => [row.provider, row.status, row.createdByUserId, row.sentByRole, row.recipientId])).toEqual([
+      ['share-whatsapp', 'SENT', std.SA1.id, 'SUPER_ADMIN', null],
+      ['share-sms', 'SENT', std.SA1.id, 'SUPER_ADMIN', null],
+      ['share-sheet', 'SENT', std.SA1.id, 'SUPER_ADMIN', null],
+      ['share-copy', 'SENT', std.SA1.id, 'SUPER_ADMIN', null],
+      ['share-copy', 'SENT', std.SA2.id, 'SUPER_ADMIN', null],
     ]);
     for (const row of shares) {
       expect(row.idempotencyKey).toMatch(new RegExp(`^share:${d1.order.id}:[0-9a-f-]{36}$`));
@@ -314,18 +385,18 @@ describeDb('confirmation routes for the shop and the office', () => {
     expect(view.body).toMatchObject({ reach: 'SHARED', lastMessage: { channel: 'SHARE_LINK', status: 'SENT', via: 'COPY', byName: 'Ops' } });
   });
 
-  it('MSG-008 retrying share or new link with the same Idempotency-Key does not double it', async () => {
+  it('MSG-008 retrying share or new link (the office) with the same Idempotency-Key does not double it', async () => {
     const d1 = await deliverX1(app, std, { takeBack118: 2 });
     const [k1, k2, k3] = [KEY(1), KEY(2), KEY(3)];
-    const first = await links().share(std.DA, d1.order.id, 'WHATSAPP', k1).expect(200);
-    const repeat = await links().share(std.DA, d1.order.id, 'WHATSAPP', k1).expect(200);
+    const first = await links().share(std.SA1, d1.order.id, 'WHATSAPP', k1).expect(200);
+    const repeat = await links().share(std.SA1, d1.order.id, 'WHATSAPP', k1).expect(200);
     expect(repeat.headers['idempotent-replay']).toBe('true');
     expect(repeat.body).toEqual(first.body);
     expect((await messagesOf(d1.order.id)).filter((row) => row.idempotencyKey === `share:${d1.order.id}:${k1}`)).toHaveLength(1);
 
-    const rotated = await links().newLink(std.DA, d1.order.id, { send: 'SMS' }, k2).expect(200);
+    const rotated = await links().newLink(std.SA1, d1.order.id, { send: 'SMS' }, k2).expect(200);
     await waitForSends();
-    const again = await links().newLink(std.DA, d1.order.id, { send: 'SMS' }, k2).expect(200);
+    const again = await links().newLink(std.SA1, d1.order.id, { send: 'SMS' }, k2).expect(200);
     expect(again.headers['idempotent-replay']).toBe('true');
     expect(again.body.orderId).toBe(rotated.body.orderId);
     expect((await confirmationOf(d1.order.id))?.tokenVersion).toBe(2);
@@ -333,17 +404,17 @@ describeDb('confirmation routes for the shop and the office', () => {
     const v2 = await currentToken(d1.order.id);
     await page().get(v2).expect(200);
 
-    await links().newLink(std.DA, d1.order.id, {}, k3).expect(200);
+    await links().newLink(std.SA1, d1.order.id, {}, k3).expect(200);
     expect((await confirmationOf(d1.order.id))?.tokenVersion).toBe(3);
     expect(textOf((await page().get(v2).expect(404)).text)).toContain("We can't find this link");
 
     const rows = (await messagesOf(d1.order.id)).length;
-    const conflict = await links().share(std.DA, d1.order.id, 'SMS', k1).expect(409);
+    const conflict = await links().share(std.SA1, d1.order.id, 'SMS', k1).expect(409);
     expect(conflict.body.code).toBe('IDEMPOTENCY_CONFLICT');
     expect((await messagesOf(d1.order.id)).length).toBe(rows);
   });
 
-  it('MSG-009 sharing is refused once the link is closed, and after 20 shares in an hour', async () => {
+  it("MSG-009 sharing is refused once the link is closed, and by the office's flood guard (30 an hour per user and order)", async () => {
     const d1 = await deliverX1(app, std);
     const d2 = await deliverX1(app, std);
     const d3 = await deliverX1(app, std);
@@ -354,32 +425,40 @@ describeDb('confirmation routes for the shop and the office', () => {
     for (const d of [d1, d2]) {
       const rows = (await messagesOf(d.order.id)).length;
       const version = (await confirmationOf(d.order.id))?.tokenVersion;
-      for (const res of [await links().share(std.DA, d.order.id, 'COPY').expect(409), await links().newLink(std.DA, d.order.id, {}).expect(409)]) {
+      const refused = [await links().share(std.SA1, d.order.id, 'COPY').expect(409)];
+      // An answered link can't get a new one; an expired, unanswered one can (the office's reopen: MSG-039).
+      if (d === d1) refused.push(await links().newLink(std.SA1, d.order.id, {}).expect(409));
+      for (const res of refused) {
         expect(res.body).toMatchObject({ code: 'CONFIRM_CLOSED', message: 'The customer can no longer answer for this order.' });
       }
       expect((await messagesOf(d.order.id)).length).toBe(rows);
       expect((await confirmationOf(d.order.id))?.tokenVersion).toBe(version);
     }
     expect((await links().view(std.DA, d1.order.id).expect(200)).body.allowedActions).toEqual([]);
+    expect((await links().view(std.SA1, d1.order.id).expect(200)).body.allowedActions).toEqual(['TEST_REPLY']);
 
-    for (let i = 1; i <= 20; i++) await links().share(std.DA, d3.order.id, 'COPY', randomUUID()).expect(200);
-    const limited = await links().share(std.DA, d3.order.id, 'COPY', randomUUID()).expect(429);
+    for (let i = 1; i <= 30; i++) await links().share(std.SA1, d3.order.id, 'COPY', randomUUID()).expect(200);
+    const limited = await links().share(std.SA1, d3.order.id, 'COPY', randomUUID()).expect(429);
     expect(limited.body.code).toBe('RATE_LIMITED');
     expect(limited.body.details.minutes).toBeGreaterThanOrEqual(1);
     expect(limited.headers['retry-after']).toMatch(/^\d+$/);
-    expect((await messagesOf(d3.order.id)).filter((row) => row.channel === 'SHARE_LINK')).toHaveLength(20);
+    expect((await messagesOf(d3.order.id)).filter((row) => row.channel === 'SHARE_LINK')).toHaveLength(30);
+    // The guard is per office user: another office user still shares.
+    await links().share(std.SA2, d3.order.id, 'COPY', randomUUID()).expect(200);
   });
 
   it('CNF-005 (the confirmation part) a delivery by the office issues a link with what it named', async () => {
     // The office's manual delivery v2 issues in its own transaction (the scan lane's route); here the
-    // order is delivered MANUAL with no take-back, as that route records it.
+    // order is delivered MANUAL with no take-back, as that route records it. b1208: the automatic text only with
+    // `confirmation.autoSms` on (U-23).
+    await setSetting(app, 'confirmation.autoSms', true);
     const d = await deliverX1(app, std, { unlabelled: [], deliver: false });
     const done = await finishDelivery(app, d, std.SA1.id, 'MANUAL');
     const row = (await confirmationOf(d.order.id))!;
     expect(row.status).toBe('PENDING');
     expect((row.snapshot as { delivered: unknown; takenBack: unknown }).delivered).toEqual([
-      { cylinderTypeId: std.sizes.kg11_8, size: '11.8 kg', count: 2 },
-      { cylinderTypeId: std.sizes.kg45_4, size: '45.4 kg', count: 1 },
+      { cylinderTypeId: std.sizes.kg11_8, size: '11.8 kg', count: 2, ordered: 2 },
+      { cylinderTypeId: std.sizes.kg45_4, size: '45.4 kg', count: 1, ordered: 1 },
     ]);
     expect((row.snapshot as { takenBack: unknown }).takenBack).toEqual([]);
     expect((await messagesOf(d.order.id)).map((m) => m.idempotencyKey)).toEqual([`confirm:${d.order.id}:v1:sms`]);

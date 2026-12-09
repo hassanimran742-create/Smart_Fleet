@@ -139,6 +139,25 @@ describe('CNF-009 Page HTML is right for every state, with no script', () => {
     expect(text(pages['thank you OTHER'])).toContain('We sent your message to Ahmed Gas. They may call you.');
   });
 
+  it('CNF-059 (b1208, visit §2.9) a short delivery reads "2 of 3 × 11.8 kg", a size not delivered "0 of 1 × 45.4 kg"; a link without `ordered` reads as before', () => {
+    const short = renderMain(
+      link({
+        delivered: [
+          { size: '11.8 kg', count: 2, ordered: 3 },
+          { size: '45.4 kg', count: 0, ordered: 1 },
+        ],
+      }),
+      TOKEN,
+      TEST,
+    );
+    expect(text(short)).toContain('Delivered 2 of 3 × 11.8 kg 0 of 1 × 45.4 kg');
+    // A complete line keeps the plain words; so does a snapshot from before b1208 (no `ordered`).
+    const full = renderMain(link({ delivered: [{ size: '11.8 kg', count: 2, ordered: 2 }] }), TOKEN, TEST);
+    expect(text(full)).toContain('Delivered 2 × 11.8 kg Taken back');
+    expect(renderMain(link(), TOKEN, TEST)).toBe(allPages().main);
+    expect(text(renderMain(link(), TOKEN, TEST))).toContain('Delivered 2 × 11.8 kg 1 × 45.4 kg');
+  });
+
   it('CNF-009 staging shows the test strip; production has none', () => {
     const staging = renderMain(link(), TOKEN, { environment: 'staging' });
     const production = renderMain(link(), TOKEN, { environment: 'production' });

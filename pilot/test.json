@@ -1,5 +1,5 @@
 {
-  "description": "pilot/test.json: the standard test data of TEST_CASES.md (API_CONTRACT 10.3), the same data as docs/pilot/pilot-setup.sample.json. Load it on a test server only: npm run pilot:setup -- --file pilot/test.json --test. Opening balances need --test.",
+  "description": "pilot/test.json: the standard test data of TEST_CASES.md (API_CONTRACT 10.3), the same data as docs/pilot/pilot-setup.sample.json without its listed cylinders (stock by count, old AG-C labels, needs --test). Load it on a test server only: npm run pilot:setup -- --file pilot/test.json --test. Opening balances need --test.",
   "city": { "name": "Lahore", "countryCode": "PK" },
   "zones": [
     {
@@ -27,6 +27,10 @@
     { "code": "STD_11_8KG", "name": "11.8 kg", "weightKg": 11.8, "capacityUnits": 1 },
     { "code": "STD_15KG", "name": "15 kg", "weightKg": 15, "capacityUnits": 2 },
     { "code": "STD_45_4KG", "name": "45.4 kg", "weightKg": 45.4, "capacityUnits": 4 }
+  ],
+  "makers": [
+    { "name": "Alpha Cylinders", "shortName": "ALP" },
+    { "name": "Beta Cylinders", "shortName": "BET" }
   ],
   "distributors": [
     {

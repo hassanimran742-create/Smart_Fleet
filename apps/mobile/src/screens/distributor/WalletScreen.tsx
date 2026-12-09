@@ -32,6 +32,7 @@ import { fetchHome, fetchMyTopups, fetchStatement } from './shared/api';
 import { feeText, isPositivePaisa, paisaOrZero } from './shared/format';
 import { useShopNavigation, useShopRoute } from './shared/navigation';
 import { StaleNotice } from './shared/StaleNotice';
+import { needsScreenshot } from './topup/proofModel';
 
 /** The three filters of History (shop spec §J): every row, the top-up requests, the delivery costs. */
 export type WalletFilter = 'all' | 'topups' | 'deliveryCosts';
@@ -408,7 +409,8 @@ function RequestsList({
 /**
  * A top-up request, in History's row shape: "Top-up", the grey line "AG-T031 · Ahmed Raza" ("You told
  * us Rs 5,000" under it when a different amount was added), the amount and time on the right, and
- * its chip (Being checked, Added, Not added) under the grey line.
+ * its chip (Being checked, Added, Not added) under the grey line. b1208 (change 9): a request that waits
+ * for its screenshot shows the amber "Screenshot needed" chip instead, and opens its status to add it.
  */
 function RequestRow({ payment, onPress }: { payment: PaymentDto; onPress: () => void }) {
   const { t } = useTranslation();
@@ -421,6 +423,7 @@ function RequestRow({ payment, onPress }: { payment: PaymentDto; onPress: () => 
     : payment.shortCode;
   const toldUs = differs ? t('wallet.history.toldUs', { amount: feeText(payment.amountPaisa) }) : undefined;
   const time = formatPkTime(payment.createdAt);
+  const waiting = needsScreenshot(payment);
   return (
     <ListRow
       title={title}
@@ -431,7 +434,7 @@ function RequestRow({ payment, onPress }: { payment: PaymentDto; onPress: () => 
       accessibilityLabel={[
         title,
         moneyA11yLabel(feeText(amount), t),
-        t(`stages.topup.${payment.stage}`),
+        waiting ? t('topup.status.needsScreenshot') : t(`stages.topup.${payment.stage}`),
         subtitle,
         toldUs,
         time,
@@ -439,7 +442,13 @@ function RequestRow({ payment, onPress }: { payment: PaymentDto; onPress: () => 
         .filter(Boolean)
         .join(', ')}
       trailing={<AmountAndTime amount={amount} time={time} signed={false} />}
-      below={<StatusChip kind="topup" value={payment.stage} />}
+      below={
+        waiting ? (
+          <StatusChip tone="warning" icon="photo" label={t('topup.status.needsScreenshot')} />
+        ) : (
+          <StatusChip kind="topup" value={payment.stage} />
+        )
+      }
     />
   );
 }

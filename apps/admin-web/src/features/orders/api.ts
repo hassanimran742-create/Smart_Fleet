@@ -2,8 +2,12 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type Quer
 import type {
   AssignDriverResult,
   AuditLogDto,
-  ConfirmationShareResult,
+  ConfirmationRecipientInput,
+  ConfirmationRecipientOption,
+  ConfirmationResponse,
+  ConfirmationSendResult,
   ConfirmationView,
+  InboundReplyOutcome,
   DriverOfficeDto,
   OrderBoardDto,
   OrderBoardTab,
@@ -12,10 +16,17 @@ import type {
   Page,
   TripDetailDto,
 } from '@smartfleet/shared-types';
-import type { ManualDeliveryV2Input, OfficeCancelOrderInput, OfficeFailOrderInput } from '@smartfleet/shared-validation';
+import type {
+  ManualDeliveryV2Input,
+  OfficeCancelOrderInput,
+  OfficeFailOrderInput,
+  SendConfirmationInput,
+  SmsReplySimulateInput,
+} from '@smartfleet/shared-validation';
 import { api } from '../../api/client';
 import { qk } from '../../api/keys';
 import { useApiMutation } from '../../api/useApiMutation';
+import { busyFromBoard } from './joins';
 
 /**
  * Queries and mutations of the Orders board and the order drawer (API_CONTRACT §7.6). Keys are leaves
@@ -101,23 +112,16 @@ export function useDriverChoices() {
 }
 
 /**
- * Drivers with an order in progress, for "On another run" in the assign dialog. Information only:
- * a driver on another run can still be picked (ADR-12). Read from the board's In progress tab.
+ * Drivers with an order in progress, for "on a trip" in the assign dialog, and (b1208, trips §2.8) the stores
+ * where their trip still loads: assigning an order there adds it to that trip ("loading here"). Information only:
+ * a driver on another trip can still be picked (ADR-12). Read from the board's In progress tab (`joins.ts`).
  */
 export function useBusyDrivers() {
   return useQuery({
     queryKey: [...qk.orders.all, 'busy-drivers'] as const,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<OrderBoardDto>('/orders/board', { params: { tab: 'in-progress', limit: 100 }, signal });
-      const byDriver = new Map<string, Set<string>>();
-      for (const order of data.items) {
-        const driverId = order.trip?.driver.id;
-        if (!driverId) continue;
-        const set = byDriver.get(driverId) ?? new Set<string>();
-        set.add(order.id);
-        byDriver.set(driverId, set);
-      }
-      return byDriver;
+      return busyFromBoard(data.items);
     },
     staleTime: 0,
   });
@@ -206,16 +210,66 @@ export function useOrderTrip(orderId: string, tripId: string | null, poll: boole
 }
 
 /**
- * `POST /orders/:id/confirmation/share { via: 'COPY' }` with an Idempotency-Key: the link to give the
- * customer (it records "Shared … by <name> (copied)"; no money). Answered, expired or cancelled links are
- * 409 `CONFIRM_CLOSED`; 20 shares an hour per order, then 429 `RATE_LIMITED`.
+ * b1208 (confirm §2.9, U-25): `POST /orders/:id/confirmation/send { channel, recipient? }` with an Idempotency-Key
+ * (required). The office sends by text, WhatsApp or a copied link, with no count; a flood guard answers 429
+ * `RATE_LIMITED`. `recipient` may be NEW (a name and a number), saved by the server in the same call. The answer
+ * carries the view, and for WhatsApp the wa.me link, for Copy the link to give. Never money.
  */
-export function useCopyCustomerLink(orderId: string) {
+export function useSendConfirmation(orderId: string) {
+  return useApiMutation({
+    idempotent: true,
+    mutationFn: (body: SendConfirmationInput, { headers }) =>
+      api
+        .post<ConfirmationSendResult>(`/orders/${encodeURIComponent(orderId)}/confirmation/send`, body, { headers })
+        .then((r) => r.data),
+  });
+}
+
+/**
+ * b1208 review (RV-WEB-2): `POST /orders/:id/confirmation/recipients { kind: 'NEW', name, phone }` before a text to
+ * "Someone else": the server resolves the number (and saves the person on the customer, as the send would) and
+ * answers its row with `smsOk`, whether a text can reach that number now. It never sends and needs no key (the same
+ * input gives the same row). Refusals as the send's: 400 CLIENT_PHONE_INVALID, 409 CLIENT_PHONE_IS_STAFF, 409
+ * CONFIRM_CLOSED, 429.
+ */
+export function usePickRecipient(orderId: string) {
+  return useApiMutation({
+    mutationFn: (recipient: ConfirmationRecipientInput) =>
+      api
+        .post<ConfirmationRecipientOption>(`/orders/${encodeURIComponent(orderId)}/confirmation/recipients`, recipient)
+        .then((r) => r.data),
+  });
+}
+
+/**
+ * b1208 (U-25): `POST /orders/:id/confirmation/new-link {}` with an Idempotency-Key: a new link (the old one stops
+ * working). On an unanswered expired link it opens the link again for another lifetime. Answered or cancelled
+ * links are 409 `CONFIRM_CLOSED`. It answers the new view.
+ */
+export function useNewConfirmationLink(orderId: string) {
   return useApiMutation({
     idempotent: true,
     mutationFn: (_: void, { headers }) =>
-      api
-        .post<ConfirmationShareResult>(`/orders/${encodeURIComponent(orderId)}/confirmation/share`, { via: 'COPY' }, { headers })
-        .then((r) => r.data),
+      api.post<ConfirmationView>(`/orders/${encodeURIComponent(orderId)}/confirmation/new-link`, {}, { headers }).then((r) => r.data),
+  });
+}
+
+/** b1208 (contacts §2.11): what a test text reply did (`POST /admin/messaging/sms-replies/simulate`). */
+export interface SimulatedReply {
+  outcome: InboundReplyOutcome;
+  replayed: boolean;
+  orderId: string | null;
+  orderShortCode: string | null;
+  answer: ConfirmationResponse | null;
+}
+
+/**
+ * b1208 (contacts §2.11): plays a customer's text reply through the same pipeline as a real one: only on a test
+ * server with the mock SMS company (else 403 `FEATURE_DISABLED`); 30 a minute.
+ */
+export function useSimulateReply() {
+  return useApiMutation({
+    mutationFn: (body: SmsReplySimulateInput) =>
+      api.post<SimulatedReply>('/admin/messaging/sms-replies/simulate', body).then((r) => r.data),
   });
 }

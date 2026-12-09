@@ -1,4 +1,5 @@
-import type { ConfirmationView, OrderDto } from '@smartfleet/shared-types';
+import type { TFunction } from 'i18next';
+import type { ConfirmationView, OrderDto, OrderVisitResultDto } from '@smartfleet/shared-types';
 
 /**
  * [Inc 2] What went to the customer and what came back (UX_MOBILE S14; Inc 2/3 spec §2.4), for a
@@ -6,6 +7,11 @@ import type { ConfirmationView, OrderDto } from '@smartfleet/shared-types';
  * taken-back lines name each cylinder ("Empty · AG-C0011"); an answer without it falls back to the
  * customer link's frozen snapshot (sizes, states and counts, never numbers). Plain logic over the shared
  * types, so the API's unit tests can load it.
+ *
+ * b1208 (changes 2–3, visit §2.7; STR-015): the visit's reasons from `OrderDto.visitResult`: "2 of 3 given ·
+ * Customer didn't need them" when fewer were given, "3 expected · Customer had none" for a short take-back,
+ * and "The office will look into it." while its problem is open. `expected` is the server's effective one
+ * (lowered by the fulls not given, U-12.6). The cost line never changes: nothing is refunded.
  */
 
 export type TakenBackState = 'EMPTY' | 'PART_FILLED' | 'FULL';
@@ -37,8 +43,13 @@ export interface VisitSummary {
   takenBack: TakenBackLine[];
   /** Everything taken back, labelled or not. */
   takenTotal: number;
-  /** The order's take-back (Σ `expectedReturnCount`). */
+  /** b1208: the visit's effective take-back (`visitResult.expected`); before b1208, Σ `expectedReturnCount`. */
   expected: number;
+}
+
+/** The take-back the order expects: the visit's effective one when the server sends it (U-12.6). */
+function expectedOf(order: OrderDto): number {
+  return order.visitResult?.expected ?? order.lines.reduce((sum, line) => sum + line.expectedReturnCount, 0);
 }
 
 const STATES: readonly TakenBackState[] = ['EMPTY', 'PART_FILLED', 'FULL'];
@@ -102,7 +113,7 @@ export function visitFromOrder(order: OrderDto): VisitSummary | null {
     delivered: deliveredLines(neededBySize(order), given),
     takenBack,
     takenTotal: takenBack.reduce((sum, line) => sum + line.count, 0),
-    expected: order.lines.reduce((sum, line) => sum + line.expectedReturnCount, 0),
+    expected: expectedOf(order),
   };
 }
 
@@ -136,6 +147,58 @@ export function visitFromConfirmation(order: OrderDto, view: ConfirmationView): 
     delivered,
     takenBack,
     takenTotal: takenBack.reduce((sum, line) => sum + line.count, 0),
-    expected: order.lines.reduce((sum, line) => sum + line.expectedReturnCount, 0),
+    expected: expectedOf(order),
   };
+}
+
+/** b1208: the reason lines of a finished visit (S14, visit §2.7). */
+export interface VisitReasonLines {
+  /** "2 of 3 given · Customer didn't need them" (or the note in quotes, or no reason); null when all were given. */
+  given: string | null;
+  /** The take-back caption: "3 expected · Customer had none" when short, else "3 expected" when the total differs. */
+  expected: string | null;
+  /** The "Customer had none" problem is still open: "The office will look into it." (warning tone). */
+  officeLooking: boolean;
+}
+
+/** A reason in words: the note in quotes for "Other" with a note, else the reason's own words. */
+function reasonWords(
+  short: { reasonCode: string; note: string | null },
+  words: (code: string) => string,
+  t: TFunction,
+): string {
+  const note = short.note?.trim();
+  return short.reasonCode === 'OTHER' && note ? t('orders.detail.quoted', { note }) : words(short.reasonCode);
+}
+
+export function visitReasonLines(
+  result: OrderVisitResultDto | null | undefined,
+  visit: Pick<VisitSummary, 'takenTotal' | 'expected'>,
+  t: TFunction,
+): VisitReasonLines {
+  let given: string | null = null;
+  if (result && result.given < result.ordered) {
+    const short = result.giveShort;
+    given = short
+      ? t('orders.detail.givenOf', {
+          given: result.given,
+          ordered: result.ordered,
+          reason: reasonWords(short, (code) => t(`orders.detail.giveReason.${code === 'CUSTOMER_DID_NOT_NEED' ? 'CUSTOMER_DID_NOT_NEED' : 'OTHER'}`), t),
+        })
+      : t('orders.detail.givenOfNoReason', { given: result.given, ordered: result.ordered });
+  }
+
+  let expected: string | null = null;
+  const back = result?.takeBackShort ?? null;
+  if (back) {
+    const known = back.reasonCode === 'CUSTOMER_KEPT' || back.reasonCode === 'CUSTOMER_HAD_NONE' ? back.reasonCode : 'OTHER';
+    expected = t('orders.detail.expectedWhy', {
+      count: visit.expected,
+      reason: reasonWords(back, () => t(`orders.detail.takeBackReason.${known}`), t),
+    });
+  } else if (visit.takenTotal !== visit.expected) {
+    expected = t('orders.detail.expected', { count: visit.expected });
+  }
+
+  return { given, expected, officeLooking: !!back?.problemOpen };
 }

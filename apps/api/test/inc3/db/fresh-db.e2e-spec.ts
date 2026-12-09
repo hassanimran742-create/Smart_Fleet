@@ -19,6 +19,7 @@ import {
   inc2BackfillSql,
   inc3BackfillSql,
   inc3PrecheckSql,
+  ownerBatch1208BackfillSql,
   INC1A_MIGRATION,
   INC1B_MIGRATION,
   INC2_MIGRATION,
@@ -58,10 +59,39 @@ const ALL_CHECKS = [
   'filling_orders_count_chk',
   'foc_pickup_state_chk',
   'foc_steps_chk',
+  // owner_batch_1208 (b1208, DATA_MODEL §5.8)
+  'orders_give_short_note_chk',
+  'orders_take_back_short_note_chk',
+  'delivery_confirmations_no_answer_chk',
+  'delivery_confirmations_attribution_chk',
+  'outbound_messages_sent_by_role_chk',
+  'clients_second_phone_chk',
+  'client_contacts_phone_chk',
+  'client_contacts_last_answer_chk',
+  'confirmation_recipients_phone_chk',
+  'confirmation_recipients_kind_chk',
+  'cylinder_makers_name_chk',
+  'cylinder_makers_name_key_chk',
+  'cylinder_makers_short_name_chk',
+  'cylinders_maker_serial_chk',
+  'cylinders_serial_norm_chk',
+  'cylinders_stamps_chk',
+  'cylinders_test_date_chk',
+  'cylinders_tare_chk',
+  'cylinders_findable_chk',
 ];
 
 /** NOT VALID only where old rows might break them (DATA_MODEL §2.4). */
-const NOT_VALID = ['expenses_amount_chk', 'filling_orders_count_chk', 'ledger_entries_sign_chk', 'order_lines_counts_chk', 'orders_fee_chk', 'payments_amount_chk'];
+const NOT_VALID = [
+  'expenses_amount_chk',
+  'filling_orders_count_chk',
+  'ledger_entries_sign_chk',
+  'order_lines_counts_chk',
+  'orders_fee_chk',
+  'payments_amount_chk',
+  // b1208: a row of a user whose role later changed must not block the deploy.
+  'outbound_messages_sent_by_role_chk',
+];
 
 // Every step here starts the Prisma CLI in a new process (deploy, diffs, `db execute` once per hand-written
 // step), so how long it takes depends on the machine more than on the database: the hand-written steps took
@@ -192,7 +222,8 @@ describeDb('migrations: a fresh database through inc3', () => {
       return out;
     };
     const first = await digest();
-    for (const sql of [inc1aBackfillSql(), inc1bRederiveSql(), inc2BackfillSql(), inc3PrecheckSql(), inc3BackfillSql()]) {
+    // b1208: owner_batch_1208's backfills too.
+    for (const sql of [inc1aBackfillSql(), inc1bRederiveSql(), inc2BackfillSql(), inc3PrecheckSql(), inc3BackfillSql(), ownerBatch1208BackfillSql()]) {
       const run = executeSql(fresh.url, sql);
       expect({ code: run.code, output: run.code === 0 ? '' : run.output }).toEqual({ code: 0, output: '' });
     }

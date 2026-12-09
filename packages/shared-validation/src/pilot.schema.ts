@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { latSchema, lngSchema, optionalTextSchema, phoneInputSchema, rupeeAmountSchema, textSchema } from './common.schema';
+import { serialTextSchema, tareKgSchema, testMonthSchema } from './cylinder.schema';
 import { distributorCodeSchema, optionalCnicSchema, storeInputSchema } from './distributor.schema';
+import { validationErrorMap } from './issues';
 import { priceAmountSchema } from './pricing.schema';
 import { CORRECTION_MAX_PAISA } from './wallet.schema';
 import { multiPolygonSchema } from './zone.schema';
@@ -15,10 +17,11 @@ import { multiPolygonSchema } from './zone.schema';
  * code and English text.
  *
  * Re-runs upsert by natural key: city and zone names, phones, distributor codes, distributor and zone for
- * prices, the cylinder type code, plate numbers, station names, distributor and phone for customers. So
- * those keys must be unique in the file (`DUPLICATE_ITEM`), and references name them: `distributor` is a
- * distributor's `code`, `zone` and `homeZone` a zone's `name`, `cylinderType` a cylinder type's `code`
- * (an unknown one is `INVALID_CHOICE`).
+ * prices, the cylinder type code, b1208 the maker short name, plate numbers, station names, distributor and
+ * phone for customers, b1208 maker + serial for a listed cylinder. So those keys must be unique in the file
+ * (`DUPLICATE_ITEM`; a maker's name too, compared as its name key), and references name them: `distributor`
+ * is a distributor's `code`, `zone` and `homeZone` a zone's `name`, `cylinderType` a cylinder type's `code`,
+ * b1208 `maker` a maker's `shortName` (an unknown one is `INVALID_CHOICE`).
  *
  * Every object is strict: an unknown key is refused (`NOT_ALLOWED`), so a typo can't be silently dropped.
  */
@@ -122,8 +125,31 @@ const pilotStationSchema = z
   })
   .strict();
 
-/** Labelled starting stock: topped up to `count` per distributor and size, never removed. */
-const pilotStockSchema = z
+/** A maker short name as the file writes it: 2–6 capitals or digits, a letter first ("ALP"). */
+const makerShortNameSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z][A-Z0-9]{1,5}$/, 'INVALID_FORMAT');
+
+/**
+ * b1208 (change 8, cylinders.md §5.8): a cylinder maker the office keeps, written after the cylinder types and
+ * upserted by its short name (a changed name is updated; a name another maker has refuses the run). A short
+ * name is never a distributor code.
+ */
+const pilotMakerSchema = z
+  .object({
+    name: textSchema(2, 60),
+    shortName: makerShortNameSchema,
+  })
+  .strict();
+
+/**
+ * Labelled starting stock by count, old style (AG-C labels): topped up to `count` per distributor and size,
+ * never removed. b1208: allowed only with `--test` (the CLI refuses it otherwise at `stock[i].count`); live
+ * stock is listed cylinder by cylinder, or added in the shop app.
+ */
+const pilotStockCountSchema = z
   .object({
     distributor: distributorCodeSchema,
     cylinderType: cylinderTypeCodeSchema,
@@ -131,6 +157,69 @@ const pilotStockSchema = z
     state: z.enum(['FULL', 'EMPTY']).default('FULL'),
   })
   .strict();
+
+/** b1208: one listed cylinder, by maker + stamped serial, with its stamps (T.D "YYYY-MM", T.W in kg). */
+const pilotStockCylinderSchema = z
+  .object({
+    /** The maker's short name ("ALP"), one of the file's `makers`. */
+    maker: makerShortNameSchema,
+    serial: serialTextSchema,
+    cylinderType: cylinderTypeCodeSchema,
+    testDate: testMonthSchema,
+    tareKg: tareKgSchema,
+  })
+  .strict();
+
+/**
+ * b1208: stock listed cylinder by cylinder (1–2000), each registered by maker + serial into the shop's store
+ * (REGISTERED, source REGISTRATION). A re-run leaves an identical cylinder alone; another one with the same
+ * maker + serial, or one of another shop, refuses the run naming `stock[i].cylinders[j]`.
+ */
+const pilotStockCylindersSchema = z
+  .object({
+    distributor: distributorCodeSchema,
+    state: z.enum(['FULL', 'EMPTY']).default('FULL'),
+    cylinders: z.array(pilotStockCylinderSchema).min(1).max(2000),
+  })
+  .strict();
+
+export type PilotStockCountEntry = z.output<typeof pilotStockCountSchema>;
+export type PilotStockCylindersEntry = z.output<typeof pilotStockCylindersSchema>;
+export type PilotStockEntry = PilotStockCountEntry | PilotStockCylindersEntry;
+
+/** b1208: true for a stock entry that lists its cylinders (else it is the old count form). */
+export function isListedStock(entry: PilotStockEntry): entry is PilotStockCylindersEntry {
+  return 'cylinders' in entry;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * A stock entry: the cylinders form when it has a `cylinders` key, else the count form. Read by its own form,
+ * so a problem is named at its own field (a union would only say the entry is invalid).
+ */
+const pilotStockSchema = z.unknown().transform((value, ctx): PilotStockEntry => {
+  const schema: z.ZodType<PilotStockEntry, z.ZodTypeDef, unknown> =
+    isRecord(value) && 'cylinders' in value ? pilotStockCylindersSchema : pilotStockCountSchema;
+  const parsed = schema.safeParse(value, { errorMap: validationErrorMap });
+  if (parsed.success) return parsed.data;
+  // Fatal: the entry has no value to check further (the file's reference rules would read a half entry).
+  for (const issue of parsed.error.issues) ctx.addIssue({ ...issue, fatal: true });
+  return z.NEVER;
+});
+
+/** The matching key of a maker's name (as `makerNameKey` in shared-utils): NFKC, ASCII digits, a–z and 0–9 only. */
+function makerKey(name: string): string {
+  let text = name.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (ch) => String(ch.charCodeAt(0) - (ch.charCodeAt(0) >= 0x06f0 ? 0x06f0 : 0x0660)));
+  try {
+    text = text.normalize('NFKC');
+  } catch {
+    // keep the text as it is
+  }
+  return text.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
 
 /** A customer, added through the normal rules: a Pakistani mobile, unique per distributor, a pin in an active zone with a price. */
 const pilotCustomerSchema = z
@@ -185,6 +274,8 @@ export const pilotSetupFileSchema = z
     prices: z.array(pilotPriceSchema).max(500).default([]),
     drivers: z.array(pilotDriverSchema).max(100).default([]),
     stations: z.array(pilotStationSchema).max(20).default([]),
+    /** b1208: the cylinder makers the office keeps (at most 50), written after the cylinder types. */
+    makers: z.array(pilotMakerSchema).max(50).default([]),
     /**
      * Settings to apply, by registry key (for example `topup.account`, `support.phone`,
      * `refill.maxCylinders`, `messaging.allowlist`). The CLI checks each against the registry
@@ -214,13 +305,22 @@ export const pilotSetupFileSchema = z
       plates.add(plate);
     });
     uniqueBy(file.stations, (s) => s.name, (i) => ['stations', i, 'name'], issues);
-    uniqueBy(file.stock, (s) => `${s.distributor}|${s.cylinderType}`, (i) => ['stock', i, 'cylinderType'], issues);
+    uniqueBy(file.makers, (m) => m.shortName, (i) => ['makers', i, 'shortName'], issues);
+    uniqueBy(file.makers, (m) => makerKey(m.name), (i) => ['makers', i, 'name'], issues);
+    const countStock = new Set<string>();
+    file.stock.forEach((stock, i) => {
+      if (isListedStock(stock)) return;
+      const key = `${stock.distributor}|${stock.cylinderType}`.trim().toUpperCase();
+      if (countStock.has(key)) issues.push({ path: ['stock', i, 'cylinderType'], message: 'DUPLICATE_ITEM' });
+      countStock.add(key);
+    });
     uniqueBy(file.customers, (c) => `${c.distributor}|${c.phone}`, (i) => ['customers', i, 'phone'], issues);
     uniqueBy(file.openingBalances, (b) => b.distributor, (i) => ['openingBalances', i, 'distributor'], issues);
 
     const zones = new Set(file.zones.map((z) => z.name.trim().toUpperCase()));
     const shops = new Set(file.distributors.map((d) => d.code.trim().toUpperCase()));
     const sizes = new Set(file.cylinderTypes.map((t) => t.code.trim().toUpperCase()));
+    const makers = new Set(file.makers.map((m) => m.shortName.trim().toUpperCase()));
     file.prices.forEach((price, i) => {
       mustName(shops, price.distributor, ['prices', i, 'distributor'], issues);
       mustName(zones, price.zone, ['prices', i, 'zone'], issues);
@@ -228,9 +328,21 @@ export const pilotSetupFileSchema = z
     file.drivers.forEach((driver, i) => {
       if (driver.van) mustName(zones, driver.van.homeZone, ['drivers', i, 'van', 'homeZone'], issues);
     });
+    // b1208: a listed cylinder's maker + serial once in the whole file (serials compared by their letters and digits).
+    const listed = new Set<string>();
     file.stock.forEach((stock, i) => {
       mustName(shops, stock.distributor, ['stock', i, 'distributor'], issues);
-      mustName(sizes, stock.cylinderType, ['stock', i, 'cylinderType'], issues);
+      if (!isListedStock(stock)) {
+        mustName(sizes, stock.cylinderType, ['stock', i, 'cylinderType'], issues);
+        return;
+      }
+      stock.cylinders.forEach((cylinder, j) => {
+        mustName(makers, cylinder.maker, ['stock', i, 'cylinders', j, 'maker'], issues);
+        mustName(sizes, cylinder.cylinderType, ['stock', i, 'cylinders', j, 'cylinderType'], issues);
+        const key = `${cylinder.maker.trim().toUpperCase()}|${cylinder.serial.toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
+        if (listed.has(key)) issues.push({ path: ['stock', i, 'cylinders', j, 'serial'], message: 'DUPLICATE_ITEM' });
+        listed.add(key);
+      });
     });
     file.customers.forEach((customer, i) => mustName(shops, customer.distributor, ['customers', i, 'distributor'], issues));
     file.openingBalances.forEach((balance, i) => mustName(shops, balance.distributor, ['openingBalances', i, 'distributor'], issues));

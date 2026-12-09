@@ -9,6 +9,10 @@ export interface AdminSummaryDto {
     toCheck: number;
     oldestWaitingAt: IsoDateTime | null;
     approvedToday: { count: number; totalPaisa: Paisa };
+    /** b1208: requests being checked that wait for the shop's screenshot (0 while `topup.proofRequired` is off). */
+    waitingForProof?: number;
+    /** b1208: the oldest request being checked that the office can approve now. */
+    oldestReadyAt?: IsoDateTime | null;
   };
   orders: {
     needsDriver: number;
@@ -24,8 +28,8 @@ export interface AdminSummaryDto {
   distributors: { waitingToStart: IdName[] };
   drivers: { onDuty: number; total: number };
   /**
-   * [Inc 2] Open CUSTOMER_PROBLEM cases and the oldest one's `createdAt` (0 and null when none is
-   * open). Absent before Inc 2.
+   * [Inc 2] Open cases and the oldest one's `createdAt` (0 and null when none is open). b1208: open cases of
+   * every kind (`CASE_KINDS`). Absent before Inc 2.
    */
   problems?: { open: number; oldestOpenAt: IsoDateTime | null };
   /**

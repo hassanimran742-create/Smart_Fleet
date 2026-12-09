@@ -36,6 +36,7 @@ export const AUDIT_ACTIONS = [
   'price.remove',
   // Money
   'topup.request',
+  'topup.proof_add', // b1208
   'topup.approve',
   'topup.reject',
   'wallet.correction',
@@ -48,6 +49,8 @@ export const AUDIT_ACTIONS = [
   'order.cancel',
   'order.fail',
   'order.manual_delivery',
+  'order.handover_undo', // b1208
+  'order.delivered_short', // b1208
   'trip.abort',
   'refill.create',
   'refill.assign',
@@ -64,14 +67,22 @@ export const AUDIT_ACTIONS = [
   // Customers
   'client.phone_needs_fix',
   'client.update',
+  'client.contact_add', // b1208
+  'client.contact_remove', // b1208
   // Cylinders (from Inc 1)
   'cylinders.bulk_register',
+  'cylinders.stamps', // b1208
+  'cylinder_maker.create', // b1208
+  'cylinder_maker.update', // b1208
   // Inc 2
   'custody.typed_entry',
   'custody.manual_event',
   'confirmation.answer',
   'confirmation.new_link',
+  'confirmation.no_answer', // b1208
+  'confirmation.recipient_kind', // b1208 review (SRV-5): a recipient's kind follows the customer's current numbers
   'case.resolve',
+  'case.auto_resolve', // b1208
   // Inc 3
   'day.submit',
   'day.approve',

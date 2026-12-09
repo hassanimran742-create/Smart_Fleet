@@ -37,6 +37,11 @@ const MIRRORED = [
   'AlertType',
   'AlertRuleKind',
   'FillingOrderStatus',
+  // b1208 (changes 4–7)
+  'ConfirmationRecipientKind',
+  'ConfirmationAnswerSource',
+  'ConfirmationNoAnswerSource',
+  'InboundReplyOutcome',
 ] as const;
 
 const valuesOf = (source: unknown): string[] =>

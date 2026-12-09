@@ -9,11 +9,13 @@
  * approval registers a second new cylinder for the one physical cylinder the shop found.
  */
 import type { INestApplication } from '@nestjs/common';
+import { CylinderState } from '@prisma/client';
 import { describeDb } from '../../helpers/describe-db';
 import {
   BOOT_TIMEOUT_MS,
   CASE_TIMEOUT_MS,
   D21,
+  addFormat1Extra,
   approve,
   createDayEndApp,
   download,
@@ -45,12 +47,14 @@ describeDb('review23 holder-scans: a day-end extra cylinder registered twice', (
   it('re-sending the filled sheet after a reopen does not add the found cylinder a second time', async () => {
     const { std, calls } = w;
     const before = await w.db.cylinder.count({ where: { distributorId: std.DA.id } });
-    // The shop finds an unlisted cylinder labelled AG-C0099 and puts it on Extra cylinders.
-    const filled = await fill(await download(w), {}, { extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }] });
+    // The shop finds an unlisted cylinder labelled AG-C0099 and puts it on Extra cylinders. b1208 (sheet format 2):
+    // the Extra sheet was format 1's, so this is a format-1 day: its extra line is inserted as that upload stored it.
+    const filled = await fill(await download(w), {});
     const first = await upload(w, filled);
     expect(first.status).toBe(200);
-    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const day = await dayCloseOf(std.DA.id, D21);
+    await addFormat1Extra(w, day!.id, { number: 'AG-C0099', size: 'kg11_8', state: CylinderState.EMPTY });
+    await calls.submit(std.DA, D21, { version: first.body.version }).expect(200);
     const firstApproval = await approve(w, day!.id, first.body.version);
     expect(firstApproval.body.registered.map((c: { shortCode: string }) => c.shortCode)).toEqual(['AG-C0036']);
 

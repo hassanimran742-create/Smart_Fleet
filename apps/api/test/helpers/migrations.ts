@@ -14,8 +14,10 @@
  *   (fixtures/schema.inc3.prisma, prisma/schema.prisma at the review23 commit);
  * - `appseen`: the follow-ups of 2026-10-25, every migration up to users_app_seen, with the schema they
  *   shipped (fixtures/schema.appseen.prisma, prisma/schema.prisma at 3fc6762, DATA_MODEL §5.6);
- * - `current`: today's schema with every migration (the release being built now; since 2026-10-26 it adds
- *   flat_delivery_cost, DATA_MODEL §5.7).
+ * - `flatcost`: the flat delivery cost of 2026-10-26, every migration up to flat_delivery_cost, with the schema it
+ *   shipped (fixtures/schema.flatcost.prisma, prisma/schema.prisma at df24823, DATA_MODEL §5.7);
+ * - `current`: today's schema with every migration (the release being built now; the owner batch of 2026-12-08
+ *   adds owner_batch_1208, DATA_MODEL §5.8).
  *
  * Every database made here has a name containing "test" and is dropped by `drop()`. migrate.sh runs
  * under `sh` with an `npx` shim on PATH that calls the installed Prisma CLI, so nothing is downloaded.
@@ -48,6 +50,8 @@ export const INC2_SCHEMA = path.join(HELPER_FIXTURES_DIR, 'schema.inc2.prisma');
 export const INC3_SCHEMA = path.join(HELPER_FIXTURES_DIR, 'schema.inc3.prisma');
 /** prisma/schema.prisma after users_app_seen, at 3fc6762 (the schema flat_delivery_cost was diffed from). */
 export const APP_SEEN_SCHEMA = path.join(HELPER_FIXTURES_DIR, 'schema.appseen.prisma');
+/** prisma/schema.prisma after flat_delivery_cost, at df24823 (the schema owner_batch_1208 was diffed from). */
+export const FLAT_COST_SCHEMA = path.join(HELPER_FIXTURES_DIR, 'schema.flatcost.prisma');
 export const BASELINE_MIGRATION = '0_baseline';
 export const INC1A_MIGRATION = '20261021195005_inc1a_foundations';
 export const INC1B_MIGRATION = '20261023112537_inc1b_contract';
@@ -57,6 +61,8 @@ export const INC3_MIGRATION = '20261024021613_inc3_refills_dayend';
 export const APP_SEEN_MIGRATION = '20261025113630_users_app_seen';
 /** One delivery cost per order (2026-10-26): the per-size amounts go (DATA_MODEL §5.7, ADR-08). */
 export const FLAT_COST_MIGRATION = '20261026023716_flat_delivery_cost';
+/** The owner batch of 2026-12-08, changes 2–8 (DATA_MODEL §5.8; MIG-022…025). */
+export const OWNER_BATCH_1208_MIGRATION = '20261208215134_owner_batch_1208';
 
 const PRISMA_CLI = require.resolve('prisma/build/index.js');
 
@@ -185,7 +191,7 @@ export function pushAf889bfSchema(db: ScratchDb): void {
   prismaOk(['db', 'push', '--schema', AF889BF_SCHEMA, '--skip-generate'], db.url);
 }
 
-export type ReleaseKind = 'baseline' | 'inc1a' | 'inc1b' | 'inc2' | 'inc3' | 'appseen' | 'current';
+export type ReleaseKind = 'baseline' | 'inc1a' | 'inc1b' | 'inc2' | 'inc3' | 'appseen' | 'flatcost' | 'current';
 
 /** Every migration folder of the repo, in the order Prisma applies them (by name). */
 export function migrationNames(): string[] {
@@ -217,6 +223,8 @@ export function releaseContents(kind: ReleaseKind): { schema: string; migrations
       return { schema: INC3_SCHEMA, migrations: upTo(INC3_MIGRATION) };
     case 'appseen':
       return { schema: APP_SEEN_SCHEMA, migrations: upTo(APP_SEEN_MIGRATION) };
+    case 'flatcost':
+      return { schema: FLAT_COST_SCHEMA, migrations: upTo(FLAT_COST_MIGRATION) };
     case 'current':
       return { schema: path.join(PRISMA_DIR, 'schema.prisma'), migrations: migrationNames() };
   }
@@ -307,6 +315,11 @@ export function inc3BackfillSql(): string {
 /** The pre-check section (1) of the inc3 migration, for running it on its own against a database. */
 export function inc3PrecheckSql(): string {
   return migrationSection(INC3_MIGRATION, '-- (1) PRE-CHECK', '-- (2) GENERATED DDL');
+}
+
+/** The backfill section (3) of owner_batch_1208, for re-running it (it must change nothing; MIG-022…025). */
+export function ownerBatch1208BackfillSql(): string {
+  return migrationSection(OWNER_BATCH_1208_MIGRATION, '-- (3) BACKFILLS', '-- (4) CHECK CONSTRAINTS');
 }
 
 /** The rows of `_prisma_migrations` that finished and were not rolled back, by name. */

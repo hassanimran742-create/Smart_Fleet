@@ -16,6 +16,8 @@ export const customers = {
     /** The call button on a row (screen readers). */
     call: 'Call {{name}}',
     add: 'Add customer',
+    /** b1208 (change 7): the edit button on a row (screen readers). */
+    edit: 'Edit {{name}}',
     empty: 'No customers yet.',
     noMatch: 'No customer matches “{{query}}”.',
   },
@@ -47,9 +49,31 @@ export const customers = {
     saved: 'Customer saved',
   },
 
+  /** b1208 (change 7, contacts §2.14): the optional second number, in Add customer and Edit customer. */
+  second: {
+    label: 'Second number',
+    /** AddMore's label in Edit customer when there is none yet ("+ Add second number"). */
+    add: 'Add second number',
+  },
+
   /**
-   * [Inc 2] S15b Edit customer (`PATCH /clients/:id`): Add customer step 1 in edit mode, reached from
-   * the customer answer card's "Fix number". The field labels are `add.name`, `add.mobile` and `add.notes`.
+   * b1208 (change 7): the other people a driver sent the link to, on Edit customer. The shop only removes
+   * them; a driver can add the person again.
+   */
+  others: {
+    title: 'Other people',
+    line: '{{phone}} · Added by {{name}}',
+    lineNoAdder: '{{phone}}',
+    remove: 'Remove {{name}}',
+    removed: '{{name}} removed',
+    staff: 'Staff number',
+    loadError: "Couldn't load other people.",
+  },
+
+  /**
+   * [Inc 2] S15b Edit customer (`PATCH /clients/:id`): Add customer step 1 in edit mode. b1208: reached from
+   * Customers (the edit button) and from the answer card's "Fix it". The field labels are `add.name`,
+   * `add.mobile`, `second.label` and `add.notes`.
    */
   edit: {
     title: 'Edit customer',

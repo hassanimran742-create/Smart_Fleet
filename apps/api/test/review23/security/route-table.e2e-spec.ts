@@ -3,6 +3,10 @@
  * method, path, the role rule (Roles / ExactRoles / none), @Public, @SettingSwitch and @Feature, to
  * REVIEW23_ROUTES_OUT (a JSON file) when set. It asserts only the facts the review relies on:
  * every Inc 2/3 route has an explicit role rule unless it is the public /c/ page.
+ *
+ * b1208 (BUILD_SPEC §4.1, §7.3 S4): each new route exists with the roles §4.1 lets through (whatever decorator
+ * spells it), its switch, and whether it is public. S4's own routes always run; the routes S1, S2 and S3 build
+ * run unless B1208_ALL_ROUTES=0 (on by default since the server gate G1 merged S1–S4).
  */
 import * as fs from 'fs';
 import type { INestApplication } from '@nestjs/common';
@@ -16,6 +20,29 @@ import { IS_PUBLIC_KEY } from '../../../src/common/decorators/public.decorator';
 import { FEATURE_KEY, SETTING_SWITCH_KEY } from '../../../src/common/features/feature';
 
 jest.setTimeout(120_000);
+
+/** b1208: rows of routes another server lane builds (S1, S2, S3); on by default since G1 merged S1–S4 (B1208_ALL_ROUTES=0 skips them). */
+const itAllRoutes = process.env.B1208_ALL_ROUTES === '0' ? it.skip : it;
+
+/** Every role a token can carry (Prisma `UserRole`). */
+const ALL_ROLES = ['SUPER_ADMIN', 'ADMIN', 'DISPATCHER', 'STORE_KEEPER', 'DISTRIBUTOR', 'DRIVER', 'CLIENT'];
+
+/** The roles a route's rule lets through: `Roles(X)` lets the office through as well, `Exact(X)` only X. */
+function rolesLetThrough(rule: string): string[] {
+  const exact = /^Exact\((.*)\)$/.exec(rule);
+  if (exact) return exact[1].split(',').sort();
+  const roles = /^Roles\((.*)\)\+SA$/.exec(rule);
+  if (roles) return [...new Set([...roles[1].split(','), 'SUPER_ADMIN'])].sort();
+  return [...ALL_ROLES].sort();
+}
+
+/** b1208 §4.1: a new route, the roles it lets through, its switch, and whether it is public. */
+interface NewRoute {
+  method: string;
+  path: string;
+  roles: string[] | 'PUBLIC';
+  settingSwitch?: string;
+}
 
 interface RouteRow {
   controller: string;
@@ -39,7 +66,8 @@ describeDb('review23 security: route table', () => {
     await app?.close();
   });
 
-  it('lists every route with its role rule', () => {
+  /** Walks every controller handler: method, path, role rule, public, switch and feature. */
+  function routeTable(): RouteRow[] {
     const discovery = app.get(DiscoveryService);
     const scanner = app.get(MetadataScanner);
     const reflector = app.get(Reflector);
@@ -89,8 +117,62 @@ describeDb('review23 security: route table', () => {
       }
     }
     rows.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+    return rows;
+  }
+
+  /** Each route is in the table once, with the roles, switch and public flag it should have. */
+  function expectRoutes(routes: NewRoute[]): void {
+    const rows = routeTable();
+    for (const route of routes) {
+      const found = rows.filter((row) => row.method === route.method && row.path === route.path);
+      expect({ route: `${route.method} ${route.path}`, count: found.length }).toEqual({ route: `${route.method} ${route.path}`, count: 1 });
+      const [row] = found;
+      expect({
+        route: `${route.method} ${route.path}`,
+        roles: row.isPublic ? 'PUBLIC' : rolesLetThrough(row.rule),
+        settingSwitch: row.settingSwitch,
+      }).toEqual({
+        route: `${route.method} ${route.path}`,
+        roles: route.roles === 'PUBLIC' ? 'PUBLIC' : [...route.roles].sort(),
+        settingSwitch: route.settingSwitch ?? null,
+      });
+    }
+  }
+
+  it('lists every route with its role rule', () => {
+    const rows = routeTable();
     const out = process.env.REVIEW23_ROUTES_OUT;
     if (out) fs.writeFileSync(out, JSON.stringify(rows, null, 2));
     expect(rows.length).toBeGreaterThan(50);
+  });
+
+  it("b1208 S4's new routes: a customer's other people (the shop; the office reads) and a top-up's screenshot (the shop)", () => {
+    expectRoutes([
+      { method: 'GET', path: '/clients/:id/contacts', roles: ['DISTRIBUTOR', 'SUPER_ADMIN'] },
+      { method: 'DELETE', path: '/clients/:id/contacts/:contactId', roles: ['DISTRIBUTOR'] },
+      { method: 'POST', path: '/payments/:id/proof', roles: ['DISTRIBUTOR'] },
+    ]);
+  });
+
+  itAllRoutes('b1208 the new routes of S1, S2 and S3 let through only the roles §4.1 gives them', () => {
+    const confirmations = 'confirmation.enabled';
+    expectRoutes([
+      { method: 'POST', path: '/orders/:id/confirmation/send', roles: ['DRIVER', 'SUPER_ADMIN'], settingSwitch: confirmations },
+      { method: 'POST', path: '/orders/:id/confirmation/no-answer', roles: ['DRIVER'], settingSwitch: confirmations },
+      { method: 'POST', path: '/orders/:id/confirmation/recipients', roles: ['DRIVER', 'SUPER_ADMIN'], settingSwitch: confirmations },
+      { method: 'POST', path: '/webhooks/messaging/:provider/inbound', roles: 'PUBLIC' },
+      { method: 'POST', path: '/admin/messaging/sms-replies/simulate', roles: ['SUPER_ADMIN'] },
+      { method: 'POST', path: '/cylinder-makers', roles: ['SUPER_ADMIN'] },
+      { method: 'PATCH', path: '/cylinder-makers/:id', roles: ['SUPER_ADMIN'] },
+      { method: 'POST', path: '/cylinders/register', roles: ['DISTRIBUTOR', 'SUPER_ADMIN'] },
+      { method: 'PATCH', path: '/cylinders/:id/stamps', roles: ['DISTRIBUTOR', 'SUPER_ADMIN'] },
+      { method: 'GET', path: '/admin/cylinders', roles: ['SUPER_ADMIN'] },
+    ]);
+    // `GET /cylinder-makers`: every office, shop and driver user (cylinders §5.2 (a)); a rule may also let in the
+    // roles no pilot login holds, so only these three are pinned.
+    const makers = routeTable().filter((row) => row.method === 'GET' && row.path === '/cylinder-makers');
+    expect(makers).toHaveLength(1);
+    expect(makers[0].isPublic).toBe(false);
+    expect(rolesLetThrough(makers[0].rule)).toEqual(expect.arrayContaining(['SUPER_ADMIN', 'DISTRIBUTOR', 'DRIVER']));
   });
 });

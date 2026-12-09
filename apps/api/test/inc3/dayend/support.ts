@@ -32,6 +32,7 @@ import { SettingsService } from '../../../src/modules/settings/settings.service'
 import { authHeader } from '../../helpers/auth';
 import { assertSafeTestDatabase, getTestPrisma, resetDb } from '../../helpers/db';
 import {
+  addDayCloseLines,
   cellText,
   dayCloseLines,
   dayCloseOf,
@@ -275,6 +276,57 @@ export async function submittedDay(
   if (submit.status !== 200) throw new Error(`submit ${date}: ${submit.status} ${JSON.stringify(submit.body)}`);
   const day = await dayCloseOf(w.std.DA.id, date);
   if (!day) throw new Error('no day row');
+  return { id: day.id, version };
+}
+
+// ---------- b1208: a format-1 day's extra numbers (sheet format 2 has no Extra cylinders sheet) ----------
+
+/** One extra number of a format-1 sheet: the number written, its size and state. */
+export interface Format1Extra {
+  /** "AG-C0099": the line's `sheet_key`. */
+  number: string;
+  size?: 'kg11_8' | 'kg15' | 'kg45_4';
+  state?: CylinderState;
+}
+
+/**
+ * b1208 (change 8, cylinders.md §5.7): an extra number of a format-1 day, as an upload of a format-1 sheet (with
+ * its Extra cylinders sheet) stored it before the release: an UNKNOWN_CYLINDER line with no cylinder, the row's
+ * size and state, reported in the store. Format 2 has no Extra sheet, so a case about a format-1 day's approval
+ * (DAY-007, DAY-023, the review23 re-sends) inserts it after a format-2 upload. Returns the line id.
+ */
+export async function addFormat1Extra(w: DayWorld, dayId: string, extra: Format1Extra): Promise<string> {
+  const [id] = await addDayCloseLines(dayId, [
+    {
+      cylinderId: null,
+      sheetKey: extra.number,
+      cylinderTypeId: w.std.sizes[extra.size ?? 'kg11_8'],
+      reportedPlace: 'STORE',
+      reportedState: extra.state ?? CylinderState.EMPTY,
+      diff: 'UNKNOWN_CYLINDER',
+    },
+  ]);
+  return id;
+}
+
+/**
+ * {@link submittedDay} for a format-1 day: the sheet sent (format 2), then its extra numbers added as a format-1
+ * upload stored them ({@link addFormat1Extra}), then the submit.
+ */
+export async function submittedFormat1Day(
+  w: DayWorld,
+  rows: Record<string, DaySheetCount>,
+  extras: Format1Extra[],
+  p: { date?: string; note?: string } = {},
+): Promise<{ id: string; version: number }> {
+  const date = p.date ?? D21;
+  const last = await sendSheet(w, rows, { date });
+  const version = last.body.version as number;
+  const day = await dayCloseOf(w.std.DA.id, date);
+  if (!day) throw new Error('no day row');
+  for (const extra of extras) await addFormat1Extra(w, day.id, extra);
+  const submit = await w.calls.submit(w.std.DA, date, { version, ...(p.note ? { note: p.note } : {}) });
+  if (submit.status !== 200) throw new Error(`submit ${date}: ${submit.status} ${JSON.stringify(submit.body)}`);
   return { id: day.id, version };
 }
 

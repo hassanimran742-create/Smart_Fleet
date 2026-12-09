@@ -23,8 +23,10 @@ import { useTripFinish } from './FinishTripSheet';
 import { fetchTrip } from './tripApi';
 import {
   UNLOAD_GROUPS,
+  comingBackOf,
   hasOpenStop,
   isTripOpen,
+  keepForCustomersOf,
   stepPosition,
   storeNameOf,
   tripVanLeftOf,
@@ -106,6 +108,11 @@ function useUnloadProgress(trip: TripDetail | undefined): { done: number; total:
  * cylinders are left, when a tap gets the server's answer ("The store must scan in 2 more from your
  * van.", or the leftovers sheet when the office allows it); the filled main button at "All 5 unloaded".
  * Unlabelled returns have no holder, so they aren't listed and never block.
+ *
+ * b1208 (trips §2.6, R8, R9): the driver may unload before the last visit. While a stop is still open (mid-trip)
+ * the screen lists only what comes back (`comingBackOf`: never a full still owed to a customer), with "Keep 2 full
+ * for your customers." when some are, or "Nothing to unload now."; no count and no ticks (cylinders also leave at
+ * the customers), and the footer is "Back to trip". Once every stop is closed: the screen as before.
  */
 export function UnloadScreen() {
   const { t } = useTranslation();
@@ -182,6 +189,32 @@ export function UnloadScreen() {
                       <NoticeStrip tone="neutral" message={t('driver.steps.closed')} testID="unload.state" />
                     )
                   }
+                  testID="unload"
+                />
+              );
+            }
+            // b1208: mid-trip (a stop still open), only what comes back; a server without the list: as before.
+            const back = comingBackOf(view);
+            if (hasOpenStop(view) && back) {
+              const keep = keepForCustomersOf(view);
+              // The hint only while nothing stays for a customer: beside "Keep 2 full…" it reads as the opposite
+              // instruction and takes the screen past its 14 words (BUILD_SPEC §5.1).
+              const hint = back.length > 0 && keep === 0;
+              return (
+                <StepFrame
+                  notice={
+                    keep > 0 ? (
+                      <NoticeStrip tone="warning" icon="cylinder" message={t('driver.unload.keep', { count: keep })} testID="unload.keep" />
+                    ) : undefined
+                  }
+                  title={title}
+                  control={hint ? <Text testID="unload.hint">{t('driver.unload.hint')}</Text> : undefined}
+                  count={
+                    back.length === 0 ? (
+                      <NoticeStrip tone="success" icon="ok" message={t('driver.unload.nothingNow')} testID="unload.nothingNow" />
+                    ) : undefined
+                  }
+                  details={back.length > 0 ? <UnloadGroups rows={back.map((cylinder) => ({ ...cylinder, received: false }))} /> : undefined}
                   testID="unload"
                 />
               );

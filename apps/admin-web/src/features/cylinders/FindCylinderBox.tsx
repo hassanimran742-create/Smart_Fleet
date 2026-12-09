@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cx, TextInput } from '../../ui';
 import { useDistributors } from '../distributors/api';
-import { readCylinderNumber } from './code';
+import { lookupCodes } from './code';
 import './cylinders.css';
 
 export interface FindCylinderBoxProps {
@@ -19,7 +19,8 @@ export interface FindCylinderBoxProps {
  * Find cylinder (UX_ADMIN §3.5, website spec "Forward rules"): one search box with the placeholder "Find
  * cylinder". Enter (or a USB scanner, which types and presses Enter) opens `/cylinders/find/$number`.
  * "ag-c42" is written out as AG-C0042; a bare 42 is read with the distributor's code while there is only
- * one distributor (with more, the page asks for the full number); a scanned QR value goes as it is.
+ * one distributor; a scanned QR value goes as it is. b1208 (cylinders §8.2): a serial ("240225"), a label
+ * ("FAS 240225") or a USB-scanned serial goes as typed (`lookupCodes`; the page tries an old number after it).
  */
 export function FindCylinderBox({ tone = 'page', onNavigate, className }: FindCylinderBoxProps) {
   const { t } = useTranslation('cylinders');
@@ -32,7 +33,7 @@ export function FindCylinderBox({ tone = 'page', onNavigate, className }: FindCy
     const value = text.trim();
     if (!value) return;
     const only = distributors.data?.length === 1 ? (distributors.data[0]?.code ?? null) : null;
-    const { code } = readCylinderNumber(value, only);
+    const code = lookupCodes(value, only)[0] ?? value;
     setText('');
     void navigate({ to: '/cylinders/find/$number', params: { number: code } });
     onNavigate?.();

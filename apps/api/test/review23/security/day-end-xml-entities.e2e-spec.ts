@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { INestApplication } from '@nestjs/common';
 import JSZip from 'jszip';
+import { DAY_SHEET_FORMAT } from '@smartfleet/shared-types';
 import { describeDb } from '../../helpers/describe-db';
 import { BOOT_TIMEOUT_MS, createDayEndApp, D21, download, freshWorld, storageCalls, upload, type DayWorld } from '../../inc3/dayend/support';
 
@@ -34,22 +35,23 @@ describeDb('review23 security: XML entities in a day-end upload', () => {
     // exceljs keeps the "About" values (the format word among them) in the shared strings part.
     const name = 'xl/sharedStrings.xml';
     const original = await zip.file(name)?.async('string');
-    if (!original || !original.includes('smart-fleet-day-end/1')) throw new Error('no format word in the shared strings');
+    // b1208: the sheet's format word is format 2's (DAY_SHEET_FORMAT).
+    if (!original || !original.includes(DAY_SHEET_FORMAT)) throw new Error('no format word in the shared strings');
     zip.file(name, aboutXml(original));
     return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   }
 
   it('REV23-SEC-XXE an external entity or a "billion laughs" DOCTYPE in the sheet is refused at once and reads nothing', async () => {
     const secret = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rev23-xxe-')), 'secret.txt');
-    fs.writeFileSync(secret, 'smart-fleet-day-end/1');
+    fs.writeFileSync(secret, DAY_SHEET_FORMAT);
     const sheet = await download(w, D21);
     const doctype = (entities: string) => (xml: string) =>
-      xml.replace(/^(<\?xml[^>]*\?>)/, `$1<!DOCTYPE sst [${entities}]>`).replace(/smart-fleet-day-end\/1/g, '&e;');
+      xml.replace(/^(<\?xml[^>]*\?>)/, `$1<!DOCTYPE sst [${entities}]>`).split(DAY_SHEET_FORMAT).join('&e;');
     let laughs = '<!ENTITY l0 "lol">';
     for (let i = 1; i <= 9; i++) laughs += `<!ENTITY l${i} "${`&l${i - 1};`.repeat(10)}">`;
     const files = {
       external: await withAbout(sheet, doctype(`<!ENTITY e SYSTEM "file:///${secret.split(path.sep).join('/')}">`)),
-      internal: await withAbout(sheet, doctype('<!ENTITY e "smart-fleet-day-end/1">')),
+      internal: await withAbout(sheet, doctype(`<!ENTITY e "${DAY_SHEET_FORMAT}">`)),
       laughs: await withAbout(sheet, doctype(`${laughs}<!ENTITY e "&l9;">`)),
     };
     for (const [kind, file] of Object.entries(files)) {

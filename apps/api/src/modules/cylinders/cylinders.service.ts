@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CustodyType, CylinderState } from '@prisma/client';
 import type { BulkRegisteredCylinder } from '@smartfleet/shared-types';
+import { formatNo } from '@smartfleet/shared-utils';
 import type { BulkRegisterInput } from '@smartfleet/shared-validation';
 import { randomBytes } from 'crypto';
 import { actorUserId, type Actor } from '../../common/auth/actor';
@@ -10,7 +11,6 @@ import { validationMessage } from '../../common/errors/messages';
 import { isUniqueViolation } from '../../common/errors/prisma-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { cylinderShortCode } from '../custody/cylinder-codes';
 import { ScanService } from '../custody/scan.service';
 import { LOCKING_TX } from '../orders/support/tx';
 import { sizeLabelOf } from '../pricing/size-label';
@@ -108,9 +108,9 @@ export class CylindersService {
           })),
         });
         const created = await tx.cylinder.findMany({
-          where: { serial: { in: serials } },
+          where: { qrCode: { in: serials } }, // b1208 F: re-read by the unique qr_code (serial is no longer unique)
           orderBy: [{ shortNo: 'asc' }],
-          select: { id: true, qrCode: true, shortNo: true },
+          select: { id: true, qrCode: true, serial: true, shortNo: true }, // b1208 F: serial, as qr_code is nullable
         });
         await this.scans.registerMoves(tx, { actorUserId: userId, storeId, cylinderIds: created.map((cylinder) => cylinder.id) });
         await tx.inventoryLot.upsert({
@@ -132,17 +132,17 @@ export class CylindersService {
               count: created.length,
               state,
               distributor: distributor.businessName,
-              from: cylinderShortCode(distributor.code, start),
-              to: cylinderShortCode(distributor.code, start + created.length - 1),
+              from: formatNo(distributor.code, 'CYLINDER', start),
+              to: formatNo(distributor.code, 'CYLINDER', start + created.length - 1),
             },
           },
           tx,
         );
         return created.map((cylinder) => ({
           id: cylinder.id,
-          code: cylinder.qrCode,
+          code: cylinder.qrCode ?? cylinder.serial, // b1208 F: qr_code is nullable
           shortNo: cylinder.shortNo as number,
-          shortCode: cylinderShortCode(distributor.code, cylinder.shortNo) as string,
+          shortCode: formatNo(distributor.code, 'CYLINDER', cylinder.shortNo as number),
           sizeLabel,
         }));
       }, LOCKING_TX);

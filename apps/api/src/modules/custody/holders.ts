@@ -2,7 +2,7 @@ import { CustodyType } from '@prisma/client';
 import type { CylinderHolderDto, CylinderStateValue, ScannedCylinderDto } from '@smartfleet/shared-types';
 import { sizeLabelOf } from '../pricing/size-label';
 import type { Db } from '../orders/support/tx';
-import { cylinderShortCode } from './cylinder-codes';
+import { CYLINDER_LABEL_SELECT, cylinderLabelOf } from './cylinder-codes';
 
 /** A holder as stored: `custody_type` + `custody_id`. */
 export interface HolderRef {
@@ -56,27 +56,29 @@ export async function holderLabel(db: Db, ref: HolderRef): Promise<string> {
   return labelOf(await holderLabels(db, [ref]), ref) ?? '';
 }
 
-/** The cylinder of a scan answer, as it is now (API_CONTRACT §9.3 `ScanResult.cylinder`). */
+/**
+ * The cylinder of a scan answer, as it is now (API_CONTRACT §9.3 `ScanResult.cylinder`). b1208 (change 8):
+ * `code` is the old QR value, else the stamped serial (what a scan sends to name it); `shortCode` is the label
+ * ("FAS 240225" or "AG-C0042").
+ */
 export async function scannedCylinder(db: Db, cylinderId: string): Promise<ScannedCylinderDto> {
   const cylinder = await db.cylinder.findUniqueOrThrow({
     where: { id: cylinderId },
     select: {
+      ...CYLINDER_LABEL_SELECT,
       id: true,
-      qrCode: true,
-      shortNo: true,
       state: true,
       custodyType: true,
       custodyId: true,
       cylinderType: { select: { id: true, name: true, weightKg: true } },
-      distributor: { select: { code: true } },
     },
   });
   const holder: HolderRef = { type: cylinder.custodyType, id: cylinder.custodyId };
   return {
     id: cylinder.id,
-    code: cylinder.qrCode,
+    code: cylinder.qrCode ?? cylinder.serial,
     shortNo: cylinder.shortNo,
-    shortCode: cylinderShortCode(cylinder.distributor.code, cylinder.shortNo),
+    shortCode: cylinderLabelOf(cylinder),
     size: { id: cylinder.cylinderType.id, label: sizeLabelOf(cylinder.cylinderType) },
     state: cylinder.state as CylinderStateValue,
     holder: { type: shownHolderType(holder.type), label: await holderLabel(db, holder) },

@@ -1,6 +1,6 @@
 import { randomInt } from 'crypto';
 import type { UserRole } from '@prisma/client';
-import { formatPkPhone } from '@smartfleet/shared-utils';
+import { compareCylinders, formatPkPhone } from '@smartfleet/shared-utils';
 
 /**
  * What a setup run hands back to the person running it (API_CONTRACT §10.3): the new logins' passwords,
@@ -44,19 +44,27 @@ export function loginLines(logins: readonly NewLogin[]): string[] {
 
 /** One label to print: a cylinder the run registered. */
 export interface CylinderLabel {
-  shortNo: number;
-  /** AG-C0001: the number printed on the label (and typed by people). */
+  /** The old label's number; b1208: null for a cylinder registered by maker + serial. */
+  shortNo: number | null;
+  /** The label printed and typed by people: "AG-C0001", b1208 or "ALP 240225" (maker short name + serial). */
   shortCode: string;
-  /** The value the QR code encodes (`cylinders.qr_code`), scanned by the apps. */
+  /** The value the QR code encodes: the old label's `qr_code`, b1208 or the stamped serial (a maker's QR holds it). */
   qrValue: string;
   /** "11.8 kg". */
   sizeLabel: string;
   state: 'FULL' | 'EMPTY';
   distributorCode: string;
   distributorName: string;
+  /** b1208 (change 8): the maker, the stamped serial, T.D "12.25" and T.W "13.5"; absent or null for an old label. */
+  maker?: { name: string; shortName: string } | null;
+  serial?: string | null;
+  serialNorm?: string | null;
+  testDate?: string | null;
+  tareKg?: string | null;
 }
 
-export const LABEL_CSV_HEADER = ['Cylinder number', 'QR value', 'Size', 'State', 'Shop code', 'Shop'] as const;
+/** The six columns of Inc 3, then b1208's stamps (cylinders.md §5.8), empty for an old label. */
+export const LABEL_CSV_HEADER = ['Cylinder number', 'QR value', 'Size', 'State', 'Shop code', 'Shop', 'Maker', 'Serial', 'Test date', 'Tare kg'] as const;
 
 /** A CSV cell: quoted when needed, and never read as a formula by a spreadsheet. */
 function cell(value: string): string {
@@ -64,12 +72,33 @@ function cell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** The labels file: a header, then one row per cylinder in label-number order (CRLF, for label printers and Excel). */
+/**
+ * The labels file: a header, then one row per cylinder, by shop and in the one list order (b1208,
+ * `compareCylinders`: old labels by number first, then by maker short name and serial). CRLF, for label printers
+ * and Excel.
+ */
 export function labelsCsv(labels: readonly CylinderLabel[]): string {
+  const sortKey = (label: CylinderLabel) => ({
+    shortNo: label.shortNo,
+    makerShortName: label.maker?.shortName ?? null,
+    serialNorm: label.serialNorm ?? null,
+    label: label.shortCode,
+  });
   const rows = [...labels]
-    .sort((a, b) => a.distributorCode.localeCompare(b.distributorCode) || a.shortNo - b.shortNo)
+    .sort((a, b) => a.distributorCode.localeCompare(b.distributorCode) || compareCylinders(sortKey(a), sortKey(b)))
     .map((label) =>
-      [label.shortCode, label.qrValue, label.sizeLabel, label.state === 'FULL' ? 'Full' : 'Empty', label.distributorCode, label.distributorName]
+      [
+        label.shortCode,
+        label.qrValue,
+        label.sizeLabel,
+        label.state === 'FULL' ? 'Full' : 'Empty',
+        label.distributorCode,
+        label.distributorName,
+        label.maker?.name ?? '',
+        label.serial ?? '',
+        label.testDate ?? '',
+        label.tareKg ?? '',
+      ]
         .map(cell)
         .join(','),
     );

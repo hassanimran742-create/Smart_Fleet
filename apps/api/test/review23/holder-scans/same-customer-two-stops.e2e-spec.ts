@@ -10,7 +10,8 @@
  * ADR-13 "on the same visit", TEST_CASES DRV-027 step 4 expects 201 on a later visit: "the rule is per
  * visit"), and a visit is a DELIVERY stop (§9.3), one per order. This test pins that documented behaviour.
  * Widening the rule to every stop of one customer on one run is an owner's rule change (ADR-13, §9.2,
- * DRV-027) and would flip the last assertion.
+ * DRV-027) and would flip the last assertion. b1208 (U-14): R14 stays per visit; and an Undo at the first visit
+ * after the take-back at the next one is refused, so the first visit's given list stays as it was.
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
@@ -61,5 +62,30 @@ describeDb('review23 holder-scans: a cylinder given at one stop and taken back a
     const back = await scans.tripScan(std.DR1, t1.id, { stopId: secondStop, action: 'TAKE_BACK', code: w.ag(1).qrCode, returnState: 'EMPTY' });
     expect(back.status).toBe(201);
     expect(await w.holder(1)).toMatchObject({ custodyType: 'VEHICLE', custodyId: t1.vehicleId, state: 'EMPTY' });
+  });
+
+  it("DRV-068 (REV23 holder-scans-06, b1208) an Undo at her first visit is refused once the cylinder came back at her next visit; the first visit's list stays", async () => {
+    const { std, scans } = w;
+    const first = await w.placeOrder([{ size: '11.8', full: 1 }]);
+    const second = await w.placeOrder([{ size: '11.8', full: 1, back: 1 }]);
+    const t1 = await w.assign(first, std.DR1);
+    expect((await w.assign(second, std.DR1)).id).toBe(t1.id);
+    await w.load(std.DR1, t1, [1, 2]);
+    await w.doneLoading(std.DR1, t1);
+
+    // AG-C0001 is given at the first visit (still open), then taken back at the second (R14 is per visit).
+    await w.hand(std.DR1, t1, first, [1]);
+    const firstStop = await t1.stopFor(first.id);
+    const secondStop = await t1.stopFor(second.id);
+    await scans.tripScan(std.DR1, t1.id, { stopId: secondStop, action: 'TAKE_BACK', code: w.ag(1).qrCode, returnState: 'EMPTY' }).expect(201);
+
+    // Its last move is no longer the first visit's hand-over: the undo there is refused (visit §3 edge 8).
+    const undo = await scans.undo(std.DR1, t1.id, { stopId: firstStop, code: w.ag(1).qrCode });
+    expect({ status: undo.status, code: undo.body.code }).toEqual({ status: 409, code: 'SCAN_NOT_WITH_THIS_CUSTOMER' });
+    expect(undo.body.details.progress).toMatchObject({ type: 'DELIVERY', give: { doneCount: 1 } });
+    const rows = await w.db.stopCylinder.findMany({ where: { tripStopId: firstStop, cylinderId: w.ag(1).id } });
+    expect(rows.map((row) => row.direction)).toEqual(['GIVEN']);
+    expect(await w.holder(1)).toMatchObject({ custodyType: 'VEHICLE', custodyId: t1.vehicleId, state: 'EMPTY' });
+    expect(await w.db.cylinderEvent.count({ where: { cylinderId: w.ag(1).id, eventType: 'HANDOVER_UNDONE' } })).toBe(0);
   });
 });

@@ -2,11 +2,13 @@
  * CNF-028: link tokens never reach the logs, the API's error bodies, Sentry or the message log
  * (CUSTOMER_PAGE §5 redaction, §8, §12; API_CONTRACT §2.1). Everything the API writes while a delivery's
  * link is issued, shared, rotated, opened, answered, refused and failed is captured and searched.
+ * b1208: the recipients' own tokens too (the driver's WhatsApp send, the office's text), and the webhook secret
+ * header never reaches Sentry.
  */
 import type { INestApplication } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { ConfirmationServiceImpl } from '../../../src/modules/confirmation/confirmation.interface';
-import { customerLinks, tokenFromUrl } from '../../helpers/customer-links';
+import { customerLinks, recipientToken, tokenFromUrl } from '../../helpers/customer-links';
 import { getTestPrisma } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
 import type { StandardData } from '../../helpers/standard-data';
@@ -19,6 +21,7 @@ import {
   deliverX1,
   freshStandard,
   pageCalls,
+  recipientsOf,
   setSetting,
   waitForSends,
 } from './support';
@@ -64,6 +67,7 @@ describeDb('CNF-028 link tokens are redacted everywhere', () => {
 
   it('CNF-028 link tokens never reach logs, error bodies, Sentry or the message log', async () => {
     await setSetting(app, 'messaging.allowlist', ['+923001234567']);
+    await setSetting(app, 'confirmation.autoSms', true);
     const captured: string[] = [];
     const methods = ['log', 'error', 'warn', 'debug', 'verbose'] as const;
     const spies = methods.map((method) =>
@@ -87,13 +91,25 @@ describeDb('CNF-028 link tokens are redacted everywhere', () => {
       const d1 = await deliverX1(app, std);
       tokens.push(d1.token as string);
       for (const via of ['WHATSAPP', 'SMS', 'SHARE_SHEET', 'COPY'] as const) {
-        const shared = await customerLinks(app).share(std.DA, d1.order.id, via).expect(200);
+        const shared = await customerLinks(app).share(std.SA1, d1.order.id, via).expect(200);
         expect(tokenFromUrl(shared.body.url)).toBe(d1.token);
       }
-      await customerLinks(app).newLink(std.DA, d1.order.id, { send: 'SMS' }).expect(200);
+      await customerLinks(app).newLink(std.SA1, d1.order.id, { send: 'SMS' }).expect(200);
       await waitForSends();
       const token = await currentToken(d1.order.id);
       tokens.push(token);
+      // b1208: the driver's WhatsApp send (the main number's SHARE-class link) and the office's text (its SMS-class link).
+      const whatsapp = await customerLinks(app).send(std.DR1, d1.order.id, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }).expect(200);
+      await customerLinks(app).send(std.SA1, d1.order.id, { channel: 'SMS', recipient: { kind: 'MAIN' } }).expect(200);
+      await waitForSends();
+      const [main] = await recipientsOf(d1.order.id);
+      const shareToken = await recipientToken(main.id, 'SHARE');
+      const smsToken = await recipientToken(main.id, 'SMS');
+      expect(whatsapp.body.message).toContain(shareToken);
+      // Both classes are searched: the SHARE-class link goes only to the driver's own WhatsApp, never to a log.
+      tokens.push(smsToken, shareToken);
+      await pageCalls(app).get(shareToken).expect(200);
+      await pageCalls(app).get(smsToken).expect(200);
 
       // Step 2: the page, a broken token, the API path, and one forced 500.
       await pageCalls(app).get(token).expect(200);
@@ -115,22 +131,26 @@ describeDb('CNF-028 link tokens are redacted everywhere', () => {
 
     // Step 3: search everything captured, the error bodies and the message log.
     const messages = await getTestPrisma().outboundMessage.findMany({});
-    expect(messages.length).toBeGreaterThanOrEqual(6);
+    expect(messages.length).toBeGreaterThanOrEqual(8);
     const haystack = [...captured, ...bodies, ...messages.map((row) => row.bodyRedacted)];
     for (const text of haystack) {
       expect(text).not.toMatch(LINK_PATTERN);
       for (const token of tokens) expect(text.includes(token)).toBe(false);
     }
     for (const row of messages) expect(row.bodyRedacted).toContain('[link]');
-    const mockLines = captured.filter((line) => line.includes('sms.deliveryConfirm.v1') && line.includes('"chars"'));
-    expect(mockLines.length).toBeGreaterThanOrEqual(2);
+    const mockLines = captured.filter((line) => /sms\.deliveryConfirm\.v[12]/.test(line) && line.includes('"chars"'));
+    expect(mockLines.length).toBeGreaterThanOrEqual(3);
     for (const line of mockLines) expect(line).not.toContain('http');
     expect(captured.some((line) => line.includes('/c/[token]'))).toBe(true);
 
     // Sentry: the request URL and breadcrumbs are redacted before an event leaves.
     const sentry = sentryOptions();
-    const event = sentry.beforeSend({ request: { url: `https://smartfleetpk.com/c/${tokens[1]}?done=1`, headers: {} } }) as { request: { url: string } };
+    const event = sentry.beforeSend({
+      request: { url: `https://smartfleetpk.com/c/${tokens[1]}?done=1`, headers: { 'x-webhook-secret': 'the-secret', authorization: 'Bearer x', accept: 'text/html' } },
+    }) as { request: { url: string; headers: Record<string, string> } };
     expect(event.request.url).toBe('https://smartfleetpk.com/c/[token]?done=1');
+    // b1208: the SMS company's webhook secret never leaves the server either.
+    expect(event.request.headers).toEqual({ accept: 'text/html' });
     const crumb = sentry.beforeBreadcrumb({ data: { url: `/c/${tokens[1]}/other`, to: `/c/${tokens[0]}`, from: '/c/x' } }) as { data: Record<string, string> };
     expect(crumb.data).toEqual({ url: '/c/[token]/other', to: '/c/[token]', from: '/c/[token]' });
   });

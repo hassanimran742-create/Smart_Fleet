@@ -64,6 +64,9 @@ const GLYPHS = {
   // Inc 2/3 (spec §0.2, §6): the Send link sheet's "Text message" and "Make a new link".
   sms: 'message-text-outline',
   link: 'link-variant',
+  // b1208 (BUILD_SPEC §5): the Delivered list's Undo, and Edit (the take-back notice, the customer list).
+  undo: 'undo-variant',
+  edit: 'pencil-outline',
 } as const satisfies Record<string, Glyph>;
 
 export type IconName = keyof typeof GLYPHS;

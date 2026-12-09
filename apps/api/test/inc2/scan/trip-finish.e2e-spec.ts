@@ -69,7 +69,8 @@ describeDb('inc2 scan: finish trip, leftovers and the van check', () => {
     expect(loaded.body).toMatchObject({ code: 'TRIP_VAN_NOT_EMPTY', message: messageOf('TRIP_VAN_NOT_EMPTY', { count: 1 }) });
     expect(loaded.body.details).toEqual({
       count: 1,
-      cylinders: [{ shortCode: 'AG-C0011', sizeLabel: '11.8 kg', state: 'EMPTY', came: 'TAKEN_BACK' }],
+      // b1208 (R8): at "Finish trip" every visit is closed, so nothing is out for delivery.
+      cylinders: [{ shortCode: 'AG-C0011', sizeLabel: '11.8 kg', state: 'EMPTY', came: 'TAKEN_BACK', outForDelivery: false }],
       leftoversAllowed: false,
     });
     expect((await w.db.trip.findUniqueOrThrow({ where: { id: t1.id } })).status).toBe('IN_PROGRESS');

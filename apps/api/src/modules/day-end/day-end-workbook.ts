@@ -2,7 +2,6 @@ import ExcelJS from 'exceljs';
 import {
   DAY_SHEET_ABOUT_KEYS,
   DAY_SHEET_CYLINDER_HEADERS,
-  DAY_SHEET_EXTRA_HEADERS,
   DAY_SHEET_NAMES,
   DAY_SHEET_PLACE_WORDS,
   DAY_SHEET_STATE_WORDS,
@@ -12,21 +11,23 @@ import {
 /**
  * [Inc 3] The day-end workbook (API_CONTRACT §10.2) written and read with exceljs 4.4.0. The layout comes
  * from shared-types (`DAY_SHEET_*`), the one contract for the sheet maker, the upload reader, the apps
- * and the tests:
+ * and the tests. b1208 (change 8): sheet format 2.
  *
- * - "Cylinders": header row 1 (`DAY_SHEET_CYLINDER_HEADERS`), then one row per cylinder;
- * - "Extra cylinders": header row 1 (`DAY_SHEET_EXTRA_HEADERS`), for numbers found that aren't listed;
+ * - "Cylinders": header row 1 (`DAY_SHEET_CYLINDER_HEADERS`, first "Cylinder"), then one row per cylinder,
+ *   its first cell the cylinder's label ("FAS 240225" or "AG-C0042");
  * - "About" (exceljs `veryHidden`): column A the key, column B the value (`DAY_SHEET_ABOUT_KEYS`).
  *
- * Nothing here reads the database or decides a rule; the row rules are in day-end-rows.ts.
+ * Format 2 has no "Extra cylinders" sheet (a found cylinder is added in the app, with its stamps); an extra sheet
+ * in an uploaded file is ignored. Nothing here reads the database or decides a rule; the row rules are in
+ * day-end-rows.ts.
  */
 
 export const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** One "Cylinders" row as the sheet maker writes it ("App says" is the app at the sheet time). */
 export interface DaySheetRowOut {
-  /** "AG-C0042". */
-  number: string;
+  /** b1208: the cylinder's label, "FAS 240225" or "AG-C0042". */
+  cylinder: string;
   /** "11.8 kg". */
   size: string;
   /** "In my store", "On driver's van · LEA-101", "With customer · Sana" or "Missing". */
@@ -34,9 +35,6 @@ export interface DaySheetRowOut {
   /** "Full", "Empty", "Part-filled", "Damaged", or empty for a LOST cylinder. */
   appState: string;
 }
-
-/** Extra rows offered with the size and state lists (more can be typed). */
-const EXTRA_ROWS_WITH_LISTS = 200;
 
 /** exceljs 4.4.0 keeps range validations on `worksheet.dataValidations`, which its typings leave out. */
 function validations(sheet: ExcelJS.Worksheet): { add(address: string, validation: ExcelJS.DataValidation): void } {
@@ -48,13 +46,7 @@ function listFormula(words: readonly string[]): string {
 }
 
 /** Builds the sheet the shop downloads (one row per cylinder, in the order given). */
-export async function buildDaySheetWorkbook(p: {
-  about: DaySheetAbout;
-  rows: readonly DaySheetRowOut[];
-  /** The sizes the Extra cylinders sheet offers ("11.8 kg"), lightest first. */
-  sizes: readonly string[];
-  createdAt: Date;
-}): Promise<Buffer> {
+export async function buildDaySheetWorkbook(p: { about: DaySheetAbout; rows: readonly DaySheetRowOut[]; createdAt: Date }): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Smart Fleet';
   workbook.created = p.createdAt;
@@ -63,22 +55,16 @@ export async function buildDaySheetWorkbook(p: {
   const stateWords = Object.values(DAY_SHEET_STATE_WORDS);
 
   const main = workbook.addWorksheet(DAY_SHEET_NAMES.CYLINDERS, { views: [{ state: 'frozen', ySplit: 1 }] });
-  const widths = [17, 10, 30, 14, 20, 18, 34];
+  // b1208: the first column holds the label ("FAS 240225"), so it is wider.
+  const widths = [20, 10, 30, 14, 20, 18, 34];
   main.columns = DAY_SHEET_CYLINDER_HEADERS.map((header, index) => ({ header, width: widths[index] }));
   styleHeader(main.getRow(1), [5, 6, 7]);
-  for (const row of p.rows) main.addRow([row.number, row.size, row.appWhere, row.appState || null, null, null, null]);
+  for (const row of p.rows) main.addRow([row.cylinder, row.size, row.appWhere, row.appState || null, null, null, null]);
   if (p.rows.length > 0) {
     const last = p.rows.length + 1;
     validations(main).add(`E2:E${last}`, listValidation(placeWords, 'Where', 'Choose In my store, On driver\'s van, With customer or Missing.'));
     validations(main).add(`F2:F${last}`, listValidation(stateWords, 'State', 'Choose Full, Empty, Part-filled or Damaged.'));
   }
-
-  const extra = workbook.addWorksheet(DAY_SHEET_NAMES.EXTRA, { views: [{ state: 'frozen', ySplit: 1 }] });
-  extra.columns = DAY_SHEET_EXTRA_HEADERS.map((header, index) => ({ header, width: [17, 12, 14][index] }));
-  styleHeader(extra.getRow(1), [1, 2, 3]);
-  const lastExtra = EXTRA_ROWS_WITH_LISTS + 1;
-  if (p.sizes.length > 0) validations(extra).add(`B2:B${lastExtra}`, listValidation(p.sizes, 'Size', 'Choose a size from the list.'));
-  validations(extra).add(`C2:C${lastExtra}`, listValidation(stateWords, 'State', 'Choose Full, Empty, Part-filled or Damaged.'));
 
   const about = workbook.addWorksheet(DAY_SHEET_NAMES.ABOUT, { state: 'veryHidden' });
   for (const key of DAY_SHEET_ABOUT_KEYS) about.addRow([key, p.about[key]]);
@@ -163,13 +149,14 @@ export function readAbout(workbook: ExcelJS.Workbook): Record<string, string> | 
 /** One "Cylinders" row as uploaded: its Excel row number and the cells the rules read. */
 export interface UploadedCylinderRow {
   row: number;
+  /** b1208: the "Cylinder" cell, the label as written ("FAS 240225"; an old number or a serial is read too). */
   number: string;
   where: string;
   state: string;
   why: string;
 }
 
-/** One "Extra cylinders" row as uploaded. */
+/** One "Extra cylinders" row as uploaded (format 1; b1208: never read, so `UploadedDaySheet.extra` is always []). */
 export interface UploadedExtraRow {
   row: number;
   number: string;
@@ -193,15 +180,14 @@ function headersMatch(sheet: ExcelJS.Worksheet, expected: readonly string[]): bo
 }
 
 /**
- * The "Cylinders" and "Extra cylinders" rows, or null when either sheet is missing or its header row
- * changed (check 7). Rows with every read cell blank are left out: a cylinder row emptied or deleted
- * matches. Cells right of the contract's columns are ignored.
+ * The "Cylinders" rows, or null when the sheet is missing or its header row changed (check 7). Rows with every
+ * read cell blank are left out: a cylinder row emptied or deleted matches. Cells right of the contract's columns
+ * are ignored. b1208 (format 2): an "Extra cylinders" sheet in the file is ignored, so `extra` is always [].
  */
 export function readUploadedRows(workbook: ExcelJS.Workbook): UploadedDaySheet | null {
   const main = sheetNamed(workbook, DAY_SHEET_NAMES.CYLINDERS);
-  const extra = sheetNamed(workbook, DAY_SHEET_NAMES.EXTRA);
-  if (!main || !extra) return null;
-  if (!headersMatch(main, DAY_SHEET_CYLINDER_HEADERS) || !headersMatch(extra, DAY_SHEET_EXTRA_HEADERS)) return null;
+  if (!main) return null;
+  if (!headersMatch(main, DAY_SHEET_CYLINDER_HEADERS)) return null;
 
   const cylinders: UploadedCylinderRow[] = [];
   main.eachRow((row, rowNumber) => {
@@ -211,13 +197,5 @@ export function readUploadedRows(workbook: ExcelJS.Workbook): UploadedDaySheet |
     cylinders.push({ row: rowNumber, number: cells[0], where: cells[4], state: cells[5], why: cells[6] });
   });
 
-  const extras: UploadedExtraRow[] = [];
-  extra.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
-    const cells = DAY_SHEET_EXTRA_HEADERS.map((_, index) => cellText(row.getCell(index + 1).value));
-    if (cells.every((cell) => cell.trim() === '')) return;
-    extras.push({ row: rowNumber, number: cells[0], size: cells[1], state: cells[2] });
-  });
-
-  return { cylinders, extra: extras };
+  return { cylinders, extra: [] };
 }

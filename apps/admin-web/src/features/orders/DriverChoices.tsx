@@ -5,6 +5,7 @@ import i18n from '../../i18n';
 import { formatDay } from '../../i18n/format';
 import { EmptyState, ErrorState, Field, RadioCards, SearchField, SkeletonText, StatusChip, type RadioCardOption } from '../../ui';
 import { useBusyDrivers, useDriverChoices } from './api';
+import { loadingAt, onAnotherTrip } from './joins';
 
 /** With more drivers than this, the list shows "Find a driver" (website spec W29). */
 const SEARCH_FROM = 7;
@@ -28,9 +29,13 @@ export function unavailableReason(driver: DriverOfficeDto, currentDriverId: stri
   return null;
 }
 
-/** The list order of website spec W29: on duty and free, on duty on a trip, offline, can't take it. */
-function rank(driver: DriverOfficeDto, blocked: boolean, onTrip: boolean): number {
+/**
+ * The list order of website spec W29: on duty and free, on duty on a trip, offline, can't take it. b1208 (trips
+ * §2.8): a driver whose trip from this order's store is still loading comes first, because the order joins it.
+ */
+function rank(driver: DriverOfficeDto, blocked: boolean, onTrip: boolean, loadingHere: boolean): number {
   if (blocked) return 3;
+  if (loadingHere) return -1;
   if (!driver.isOnline) return 2;
   return onTrip ? 1 : 0;
 }
@@ -40,6 +45,11 @@ export interface DriverChoicesProps {
   currentDriverId: string | null;
   /** The order being assigned: its own trip doesn't count as "on a trip". */
   orderId?: string;
+  /**
+   * b1208 (trips §2.8): the order's start store. A driver whose trip still loads there is ranked first with "Van
+   * LEA-101 · loading here". The refill dialog passes nothing and is unchanged.
+   */
+  joinStoreId?: string | null;
   value: string | null;
   onChange: (driverId: string) => void;
   /** The main button was pressed with nobody picked: "Pick a driver." under the list. */
@@ -54,7 +64,7 @@ export interface DriverChoicesProps {
  * take the job stay listed, greyed out, with the reason. "Find a driver" shows with more than 6 drivers.
  * No automatic option and no store picker (ADR-12).
  */
-export function DriverChoices({ currentDriverId, orderId, value, onChange, showPickError, listRef }: DriverChoicesProps) {
+export function DriverChoices({ currentDriverId, orderId, joinStoreId, value, onChange, showPickError, listRef }: DriverChoicesProps) {
   const { t } = useTranslation(['orders', 'common']);
   const drivers = useDriverChoices();
   const busy = useBusyDrivers();
@@ -66,8 +76,9 @@ export function DriverChoices({ currentDriverId, orderId, value, onChange, showP
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const rows = (drivers.data ?? []).map((driver) => {
       const reason = unavailableReason(driver, currentDriverId);
-      const onTrip = Array.from(busy.data?.get(driver.id) ?? []).some((id) => id !== orderId);
-      return { driver, reason, onTrip };
+      const onTrip = onAnotherTrip(driver.id, orderId, busy.data);
+      const loadingHere = reason === null && loadingAt(driver.id, joinStoreId, busy.data);
+      return { driver, reason, onTrip, loadingHere };
     });
     return rows
       .filter(({ driver }) => {
@@ -77,22 +88,24 @@ export function DriverChoices({ currentDriverId, orderId, value, onChange, showP
       })
       .sort(
         (a, b) =>
-          rank(a.driver, a.reason !== null, a.onTrip) - rank(b.driver, b.reason !== null, b.onTrip) ||
+          rank(a.driver, a.reason !== null, a.onTrip, a.loadingHere) - rank(b.driver, b.reason !== null, b.onTrip, b.loadingHere) ||
           a.driver.user.name.localeCompare(b.driver.user.name),
       )
-      .map(({ driver, reason, onTrip }) => ({
+      .map(({ driver, reason, onTrip, loadingHere }) => ({
         value: driver.id,
         label: driver.user.name,
         description: driver.currentVehicle
-          ? onTrip
-            ? t('assign.vanTrip', { plate: driver.currentVehicle.plateNo })
-            : t('assign.van', { plate: driver.currentVehicle.plateNo })
+          ? loadingHere
+            ? t('assign.vanLoading', { plate: driver.currentVehicle.plateNo })
+            : onTrip
+              ? t('assign.vanTrip', { plate: driver.currentVehicle.plateNo })
+              : t('assign.van', { plate: driver.currentVehicle.plateNo })
           : t('assign.noVan'),
         meta: <StatusChip kind="presence" value={driver.isOnline ? 'ONLINE' : 'OFFLINE'} />,
         disabled: reason !== null,
         disabledReason: reason ?? undefined,
       }));
-  }, [drivers.data, busy.data, t, currentDriverId, orderId, query]);
+  }, [drivers.data, busy.data, t, currentDriverId, orderId, joinStoreId, query]);
 
   if (drivers.isPending) return <SkeletonText lines={4} />;
   if (drivers.isError) {

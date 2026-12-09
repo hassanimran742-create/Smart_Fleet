@@ -2,6 +2,9 @@
  * The standard test data of docs/pilot/TEST_CASES.md ("Standard test data"), built with the factories
  * so every DB suite can name SA1, DA, C1… exactly as the cases do. Same names, phones, codes, zones,
  * prices and balances; the zones are three adjacent boxes in Lahore, and the cylinders are optional.
+ * b1208 (change 8): the makers ALP "Alpha Cylinders" and BET "Beta Cylinders" are always there; with
+ * `stampedCylinders`, Ahmed Gas's store also holds ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25,
+ * T.W 13.5, 13.8 and 13.6 kg): one serial, two makers.
  *
  *   const std = await createStandardData();
  *   await request(app.getHttpServer()).post('/api/v1/orders').set(authHeader(std.DA.actor)).send(x1Body(std));
@@ -14,6 +17,8 @@ import {
   createClient,
   createDistributor,
   createDriver,
+  createMaker,
+  createStampedCylinder,
   createStore,
   createUser,
   createZone,
@@ -22,6 +27,7 @@ import {
   type TestClient,
   type TestDistributor,
   type TestDriver,
+  type TestMaker,
   type TestUser,
   type TestZone,
 } from './factories';
@@ -68,6 +74,10 @@ export interface StandardData {
   C1: TestClient;
   C2: TestClient;
   C3: TestClient;
+  /** b1208: the office's makers, always there. */
+  makers: { ALP: TestMaker; BET: TestMaker };
+  /** b1208: the stamped cylinders, with `stampedCylinders` (ids by label); else absent. */
+  stamped?: { ALP240225: string; BET240225: string; ALP240226: string };
 }
 
 /** 6 kg, 11.8 kg, 15 kg and 45.4 kg, created once per database. */
@@ -90,7 +100,7 @@ async function standardSizes(db = getTestPrisma()): Promise<StandardSizes> {
   return out;
 }
 
-export async function createStandardData(opts: { cylinders?: boolean } = {}): Promise<StandardData> {
+export async function createStandardData(opts: { cylinders?: boolean; stampedCylinders?: boolean } = {}): Promise<StandardData> {
   const db = getTestPrisma();
   const lahore = await createCity({ name: 'Lahore' });
   // Three adjacent 0.05° boxes, west to east: North, South, East. "Outside" is east of East.
@@ -159,7 +169,23 @@ export async function createStandardData(opts: { cylinders?: boolean } = {}): Pr
     }
   }
 
-  return { SA1, SA2, DA, DB, DR1, DR2, zones: { North, South, East }, outside, sizes, C1, C2, C3 };
+  // b1208 (change 8): the office's makers, and the stamped cylinders on request.
+  const makers = {
+    ALP: await createMaker(db, { name: 'Alpha Cylinders', shortName: 'ALP' }),
+    BET: await createMaker(db, { name: 'Beta Cylinders', shortName: 'BET' }),
+  };
+  let stamped: StandardData['stamped'];
+  if (opts.stampedCylinders) {
+    const stampedCylinder = async (makerId: string, serial: string, tareKg: number) =>
+      (await createStampedCylinder(db, { distributorId: DA.id, makerId, serial, cylinderTypeId: sizes.kg11_8, testDate: '2025-12', tareKg })).id;
+    stamped = {
+      ALP240225: await stampedCylinder(makers.ALP.id, '240225', 13.5),
+      BET240225: await stampedCylinder(makers.BET.id, '240225', 13.8),
+      ALP240226: await stampedCylinder(makers.ALP.id, '240226', 13.6),
+    };
+  }
+
+  return { SA1, SA2, DA, DB, DR1, DR2, zones: { North, South, East }, outside, sizes, C1, C2, C3, makers, ...(stamped ? { stamped } : {}) };
 }
 
 /** X1: Ahmed Gas orders 2 × 11.8 kg + 1 × 45.4 kg for Sana in North, Rs 250 (TEST_CASES.md "Worked money examples"). */

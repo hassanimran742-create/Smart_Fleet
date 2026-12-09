@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import type {
   DeliveryFailureReason,
   DriverHomeDto,
+  GiveShortReason,
   ReturnState,
   ScanResult,
   StopFinishResult,
@@ -14,7 +15,9 @@ import { api } from '../../api/client';
 import { toApiError, type ApiError } from '../../api/errors';
 import { qk } from '../../api/keys';
 import type { ScanRead } from '../../ui/scan';
-import type { TripDetail, TripOrder } from './tripModel';
+import { tripScanBody, type TripDetail, type TripOrder, type TripScanAction } from './tripModel';
+
+export type { TripScanAction };
 
 /**
  * The driver's Inc 2 routes (API_CONTRACT §9.3; UX_MOBILE Appendix B, R2–R7). Every move is one scan per
@@ -64,29 +67,24 @@ export async function arriveAtStop(stopId: string): Promise<void> {
   await api.patch(`/trips/stops/${stopId}/arrive`);
 }
 
-/** The driver's scan actions on a trip (API_CONTRACT §9.3). */
-export type TripScanAction = 'LOAD' | 'HANDOVER' | 'TAKE_BACK';
-
 /**
  * `POST /trips/:tripId/scans`: 201 RECORDED for a new move; 200 ALREADY_RECORDED for a resend (same
  * scan id, `Idempotent-Replay`) or the same move again (`X-Already-Applied`). A refusal carries
- * `details.progress`, so the count stays right after it.
+ * `details.progress`, so the count stays right after it. b1208: the read's `makerId` goes with it
+ * (`tripScanBody`); 409 CYLINDER_PICK_MAKER `{serial, makers, progress}` asks "Which maker?".
  */
 export async function postTripScan(tripId: string, stopId: string, action: TripScanAction, read: ScanRead): Promise<ScanResult> {
-  const body: Record<string, unknown> = {
-    scanId: read.scanId,
-    stopId,
-    action,
-    code: read.code,
-    entryMethod: read.entryMethod,
-  };
-  if (action === 'TAKE_BACK') body.returnState = read.returnState ?? 'EMPTY';
-  if (read.lat !== undefined && read.lng !== undefined) {
-    body.lat = read.lat;
-    body.lng = read.lng;
-  }
-  const { data } = await api.post<ScanResult>(`/trips/${tripId}/scans`, body);
+  const { data } = await api.post<ScanResult>(`/trips/${tripId}/scans`, tripScanBody(stopId, action, read));
   return data;
+}
+
+/**
+ * b1208 (change 2b, U-12.3): "Undo" of a hand-over on the open visit is a real read of the cylinder: the read's own
+ * code, entry method and maker, sent as UNDO_HANDOVER (a typed one follows every typed rule). The cylinder goes
+ * back on the van as Full. 409 SCAN_NOT_GIVEN_THIS_VISIT when it wasn't given on this visit.
+ */
+export function undoHandover(tripId: string, stopId: string, read: ScanRead): Promise<ScanResult> {
+  return postTripScan(tripId, stopId, 'UNDO_HANDOVER', read);
 }
 
 /** One unlabelled or other-brand return on a visit: a size, a state and how many. */
@@ -110,15 +108,31 @@ export interface TakeBackShort {
   note?: string;
 }
 
+/** b1208 (change 2): why a visit gave fewer than ordered. */
+export interface GiveShort {
+  reasonCode: GiveShortReason;
+  /** Required for OTHER (3–300 characters). */
+  note?: string;
+}
+
+/** The finish's body: why fewer were given (b1208) and why fewer came back; each only when it applies. */
+export interface FinishStopBody {
+  takeBackShort?: TakeBackShort;
+  giveShort?: GiveShort;
+}
+
 /**
  * `POST /trips/:tripId/stops/:stopId/finish`: "Done loading" at the store, "Finish visit" at a customer.
- * 409 LOAD_INCOMPLETE, DELIVERY_SCANS_INCOMPLETE or TAKE_BACK_SHORT (unless `takeBackShort` says why).
+ * 409 LOAD_INCOMPLETE, or at a visit (b1208, U-19) DELIVERY_NONE_GIVEN `{ordered}`, GIVE_SHORT `{ordered,
+ * given}` unless `giveShort` says why, and TAKE_BACK_SHORT `{expected, taken}` unless `takeBackShort` says why.
+ * Answers the order, the next open stop and, b1208, the visit's customer OK (`confirm`; null while confirmation is
+ * off). A repeat (a double tap) answers the same with `X-Already-Applied`.
  */
-export async function finishStop(tripId: string, stopId: string, takeBackShort?: TakeBackShort): Promise<StopFinishResult> {
-  const { data } = await api.post<StopFinishResult>(
-    `/trips/${tripId}/stops/${stopId}/finish`,
-    takeBackShort ? { takeBackShort } : {},
-  );
+export async function finishStop(tripId: string, stopId: string, body: FinishStopBody = {}): Promise<StopFinishResult> {
+  const sent: FinishStopBody = {};
+  if (body.takeBackShort) sent.takeBackShort = body.takeBackShort;
+  if (body.giveShort) sent.giveShort = body.giveShort;
+  const { data } = await api.post<StopFinishResult>(`/trips/${tripId}/stops/${stopId}/finish`, sent);
   return data;
 }
 

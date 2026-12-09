@@ -1,5 +1,5 @@
 {
-  "description": "Sample pilot setup file: the standard test data of TEST_CASES.md (pilot/test.json is the same data). Load it on a test server with: npm run pilot:setup -- --file docs/pilot/pilot-setup.sample.json --test. Every section and key is described in API_CONTRACT 10.3; the file is checked with shared-validation pilotSetupFileSchema. Opening balances need --test.",
+  "description": "Sample pilot setup file: the standard test data of TEST_CASES.md (pilot/test.json is the same data without the listed cylinders). Load it on a test server with: npm run pilot:setup -- --file docs/pilot/pilot-setup.sample.json --test. Every section and key is described in API_CONTRACT 10.3. Stock by count (old AG-C labels) and opening balances need --test; live stock lists each cylinder by maker and serial, as the last stock entry does.",
   "city": { "name": "Lahore", "countryCode": "PK" },
   "zones": [
     {
@@ -27,6 +27,10 @@
     { "code": "STD_11_8KG", "name": "11.8 kg", "weightKg": 11.8, "capacityUnits": 1 },
     { "code": "STD_15KG", "name": "15 kg", "weightKg": 15, "capacityUnits": 2 },
     { "code": "STD_45_4KG", "name": "45.4 kg", "weightKg": 45.4, "capacityUnits": 4 }
+  ],
+  "makers": [
+    { "name": "Alpha Cylinders", "shortName": "ALP" },
+    { "name": "Beta Cylinders", "shortName": "BET" }
   ],
   "distributors": [
     {
@@ -85,7 +89,16 @@
   "stock": [
     { "distributor": "AG", "cylinderType": "STD_11_8KG", "count": 20, "state": "FULL" },
     { "distributor": "AG", "cylinderType": "STD_15KG", "count": 10, "state": "FULL" },
-    { "distributor": "AG", "cylinderType": "STD_45_4KG", "count": 5, "state": "FULL" }
+    { "distributor": "AG", "cylinderType": "STD_45_4KG", "count": 5, "state": "FULL" },
+    {
+      "distributor": "AG",
+      "state": "FULL",
+      "cylinders": [
+        { "maker": "ALP", "serial": "240225", "cylinderType": "STD_11_8KG", "testDate": "2025-12", "tareKg": 13.5 },
+        { "maker": "BET", "serial": "240225", "cylinderType": "STD_11_8KG", "testDate": "2025-12", "tareKg": 13.8 },
+        { "maker": "ALP", "serial": "240226", "cylinderType": "STD_11_8KG", "testDate": "2025-12", "tareKg": 13.6 }
+      ]
+    }
   ],
   "customers": [
     { "distributor": "AG", "name": "Sana", "phone": "0300 1234567", "address": { "label": "Sana's house", "lat": 31.53, "lng": 74.23 } },

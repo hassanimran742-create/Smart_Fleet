@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -9,6 +10,7 @@ import {
   colors,
   EmptyState,
   FirstLoadState,
+  Icon,
   layout,
   ListRow,
   resolveStatus,
@@ -18,6 +20,7 @@ import {
   StatusChip,
   Text,
 } from '../../ui';
+import { caseRowOf, type CaseChip } from './cases/caseRows';
 import { fetchMyCases } from './shared/api';
 import { rowTime } from './shared/format';
 import { useShopNavigation } from './shared/navigation';
@@ -26,10 +29,14 @@ import { StaleNotice } from './shared/StaleNotice';
 
 /**
  * [Inc 2] S15 Customer problems (UX_MOBILE §7.3; Inc 2/3 spec §2.7): the shop's open problems
- * (`GET /alerts/mine`), WhatsApp-like: the customer's name, the grey line "AG-0142 · “Nothing came”"
- * (or just the order number), the time on the right and the red answer chip below; a row opens its
- * order. Reached from Home only while `features.confirmations` is on. No footer: the office closes
- * problems; the shop only reads them.
+ * (`GET /alerts/mine?type=CASES`), WhatsApp-like: the customer's name, the grey line, the time on the
+ * right and the chip below; a row opens its order. No footer: the office closes problems; the shop only
+ * reads them.
+ *
+ * b1208 (U-20, U-30): every kind, with its own grey line and chip (`cases/caseRows.ts`): a customer's
+ * answer as before; "AG-0142 · Took back 1 of 3" with "Customer had none"; "AG-0142 · Finished without
+ * answer" (or "No answer by trip end", "No answer, link expired") with "Not confirmed"; and "Other person:
+ * Ali" under an answer from another person. Reached from Home whatever the confirmation switch.
  */
 export function CasesScreen() {
   const { t } = useTranslation();
@@ -76,25 +83,45 @@ export function CasesScreen() {
   );
 }
 
-/** One problem: who, then what (the order and the customer's note), the time on the right. */
+/** The chip's words, for screen readers. */
+function chipLabel(chip: CaseChip, t: TFunction): string {
+  if (chip.kind === 'unknown') return t('stages.unknown');
+  return resolveStatus(chip.kind, chip.value, t)?.label ?? t('stages.unknown');
+}
+
+/** One problem: who, then what (the order and why), the time on the right, the chip below. */
 function CaseRow({ item, onPress }: { item: CaseDto; onPress: () => void }) {
   const { t } = useTranslation();
-  const comment = item.comment?.trim();
+  const row = caseRowOf(item, t);
   const time = rowTime(item.openedAt, whenTranslate);
-  const title = t('home.cases.row', { customer: item.customerName });
-  const subtitle = comment ? t('home.cases.sub', { shortCode: item.order.shortCode, comment }) : item.order.shortCode;
-  const spoken = [title, subtitle, time, resolveStatus('answer', item.answer, t)?.label].filter(Boolean).join(', ');
+  const spoken = [row.title, row.subtitle, time, chipLabel(row.chip, t), row.other].filter(Boolean).join(', ');
   return (
     <ListRow
-      title={title}
-      subtitle={subtitle}
+      title={row.title}
+      subtitle={row.subtitle}
       accessibilityLabel={spoken}
       trailing={
         <Text variant="caption" tone="secondary" numberOfLines={1}>
           {time}
         </Text>
       }
-      below={<StatusChip kind="answer" value={item.answer} />}
+      below={
+        <>
+          {row.chip.kind === 'unknown' ? (
+            <StatusChip tone="neutral" label={t('stages.unknown')} />
+          ) : (
+            <StatusChip kind={row.chip.kind} value={row.chip.value} />
+          )}
+          {row.other ? (
+            <View style={styles.other}>
+              <Icon name="warn" size={16} tone="warning" />
+              <Text variant="caption" tone="warning">
+                {row.other}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      }
       onPress={onPress}
       chevron
     />
@@ -110,4 +137,6 @@ const styles = StyleSheet.create({
   header: { padding: layout.gutter },
   empty: { padding: layout.gutter },
   divider: { height: 1, backgroundColor: colors.border },
+  // "Other person: Ali" on its own line, under the chip.
+  other: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexBasis: '100%' },
 });

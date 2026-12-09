@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DistributorStatus, Prisma, UserRole, UserStatus } from '@prisma/client';
 import type { SafeUserDto } from '@smartfleet/shared-types';
 import { parseRequest, updateMeSchema, type SetUserRoleInput, type SetUserStatusInput } from '@smartfleet/shared-validation';
@@ -11,6 +11,7 @@ import { toFieldErrors } from '../../common/pipes/zod-body.pipe';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { SessionCheckService } from '../auth/session-check.service';
+import { FilesService } from '../files/files.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -123,6 +124,9 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly sessions: SessionCheckService,
+    // b1208 F1: re-signs the stored photo link on read. Optional, like the drivers' service: without the files
+    // module the stored value is answered as it is.
+    @Optional() private readonly files?: FilesService,
   ) {}
 
   /** `GET /users` (office). */
@@ -133,7 +137,7 @@ export class UsersService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 500,
     });
-    return rows.map(toSafeUser);
+    return this.safeUsers(rows);
   }
 
   /** `GET /users/me` and `GET /users/:id` (office). */
@@ -141,7 +145,26 @@ export class UsersService {
     if (!UUID.test(id)) throw new AppError('NOT_FOUND');
     const row = await this.prisma.user.findUnique({ where: { id }, select: SAFE_USER_SELECT });
     if (!row) throw new AppError('NOT_FOUND');
-    return toSafeUser(row);
+    return this.safeUser(row);
+  }
+
+  /** The row as `SafeUserDto` (see {@link safeUsers}). */
+  private async safeUser(row: SafeUserRow): Promise<SafeUserDto> {
+    const [dto] = await this.safeUsers([row]);
+    return dto;
+  }
+
+  /**
+   * The rows as `SafeUserDto`; b1208 F1 (uploads.md §2.11): the stored photo is a 1-hour signed link, so its
+   * `uploads/…` key is signed again on every read (anything else passes through). b1208 review (SEC-1 = SRV-2): only
+   * a key that is the user's own picture upload or the office's (`FilesService.signStoredPhotos`); any other key
+   * answers null, so a photo field is never a way to sign someone else's file.
+   */
+  private async safeUsers(rows: SafeUserRow[]): Promise<SafeUserDto[]> {
+    const dtos = rows.map(toSafeUser);
+    if (!this.files) return dtos;
+    const photos = await this.files.signStoredPhotos(rows.map((row) => ({ url: row.profilePictureUrl, ownerUserId: row.id })));
+    return dtos.map((dto, index) => ({ ...dto, profilePictureUrl: photos[index] }));
   }
 
   /**

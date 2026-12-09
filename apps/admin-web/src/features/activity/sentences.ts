@@ -53,23 +53,85 @@ function walletCheckParams(params: Params): Params {
     : { ...params, context: 'mismatch', count: mismatches };
 }
 
-/** Inc 2 rows about one order: the customer's answer, a new link, a sorted problem. */
-const ORDER_NUMBER_ACTIONS: ReadonlySet<string> = new Set(['confirmation.answer', 'confirmation.new_link', 'case.resolve']);
+/**
+ * Inc 2 rows about one order: the customer's answer, a new link, a sorted problem; b1208: a visit that ended
+ * without the customer's answer, and a no-answer problem that closed itself; b1208 review (SRV-5): a number on the
+ * link that now counts by the customer's current numbers.
+ */
+const ORDER_NUMBER_ACTIONS: ReadonlySet<string> = new Set([
+  'confirmation.answer',
+  'confirmation.new_link',
+  'case.resolve',
+  'confirmation.no_answer',
+  'case.auto_resolve',
+  'confirmation.recipient_kind',
+]);
+
+/**
+ * b1208: the variant of an order-numbered row that says more than `_order`: how the customer answered (a text
+ * reply, another person, a test reply; contacts §2.16), an expired link opened again (U-25), and how a no-answer
+ * mark came (the trip-end net, the link running out).
+ */
+function orderVariant(row: AuditLogDto): string {
+  const diff = isRecord(row.diff) ? row.diff : {};
+  switch (row.action) {
+    case 'confirmation.answer':
+      if (diff.simulated === true) return 'test';
+      if (diff.by === 'OTHER') return 'other';
+      return diff.source === 'SMS_REPLY' ? 'text' : 'order';
+    case 'confirmation.new_link':
+      return diff.reopened === true ? 'reopened' : 'order';
+    case 'confirmation.no_answer':
+      if (diff.source === 'TRIP_FINISHED') return 'tripEnd';
+      return diff.source === 'LINK_EXPIRED' ? 'expired' : 'order';
+    default:
+      return 'order';
+  }
+}
 
 /**
  * The order's number for those rows: the row's `no` when the API writes one, else the customer's link
- * label ("link:AG-0001", the actor of an answer). With it the sentence names the order (`_order`).
+ * label ("link:AG-0001", the actor of an answer). With it the sentence names the order (`_order`, or the
+ * b1208 variant of `orderVariant`).
  */
 function orderNumberParams(row: AuditLogDto, params: Params): Params {
   const fromLink = /^link:(.+)$/.exec(row.actor.label ?? '')?.[1];
   const no = typeof params.no === 'string' && params.no ? params.no : fromLink;
-  return no ? { ...params, no, context: 'order' } : params;
+  return no ? { ...params, no, context: orderVariant(row) } : params;
+}
+
+/**
+ * b1208: rows whose sentence depends on what the diff says, not on the distributor: a typed undo, a saved person
+ * again, stamps fixed (they were there before), a maker archived or restored (cylinders §8.4, contacts §2.16).
+ */
+function b1208Params(row: AuditLogDto, params: Params): Params | null {
+  const diff = isRecord(row.diff) ? row.diff : {};
+  switch (row.action) {
+    case 'order.handover_undo':
+      return diff.entryMethod === 'TYPED' ? { ...params, context: 'typed' } : params;
+    case 'client.contact_add':
+      return diff.revived === true ? { ...params, context: 'revived' } : params;
+    case 'cylinders.stamps': {
+      const before = isRecord(diff.before) ? diff.before : {};
+      return typeof before.maker === 'string' && before.maker ? { ...params, context: 'fix' } : params;
+    }
+    case 'cylinder_maker.update': {
+      const after = isRecord(diff.after) ? diff.after : {};
+      if (after.isActive === false) return { ...params, context: 'archive' };
+      if (after.isActive === true) return { ...params, context: 'restore' };
+      return params;
+    }
+    default:
+      return null;
+  }
 }
 
 /** The template params of a row, with what the page adds. */
 function sentenceParams(row: AuditLogDto, context: ActivityContext): Params {
   let params: Params = { ...activityParams(row) };
   if (ORDER_NUMBER_ACTIONS.has(row.action)) return orderNumberParams(row, params);
+  const own = b1208Params(row, params);
+  if (own) return own;
   if (row.action === 'setting.update') params = settingParams(row, params);
   else if (row.action === 'wallet.check') params = walletCheckParams(params);
   else if (params.distributor !== undefined) params = { ...params, context: LOG_CONTEXT };
@@ -121,7 +183,8 @@ const AREA_PREFIXES: { readonly [A in ActivityArea]: readonly string[] } = {
   money: ['topup.', 'wallet.', 'price.'],
   orders: ['order.', 'trip.', 'refill.', 'cylinders.', 'custody.', 'confirmation.', 'case.', 'day.'],
   expenses: ['expense.', 'expense_type.'],
-  settings: ['setting.', 'zone.', 'pilot.'],
+  // b1208 (cylinders §8.4): the makers are set-up data, as zones are.
+  settings: ['setting.', 'zone.', 'pilot.', 'cylinder_maker.'],
   people: ['user.', 'distributor.', 'driver.', 'client.'],
 };
 

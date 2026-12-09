@@ -16,6 +16,9 @@ export const today = {
       label_one: 'top-up to check',
       label_other: 'top-ups to check',
       oldest: 'Oldest {{wait}}',
+      /** b1208 (uploads §2.7): requests waiting for the shop's screenshot, after " · ". */
+      waitingProof_one: '{{count}} waiting for a screenshot',
+      waitingProof_other: '{{count}} waiting for screenshots',
       action: 'Check top-ups',
     },
     orders: {

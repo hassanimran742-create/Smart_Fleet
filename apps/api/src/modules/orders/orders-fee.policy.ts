@@ -10,8 +10,8 @@ import type { Db, Tx } from './support/tx';
  * What the fee rules read from an order (API_CONTRACT §5.5). `storeDepartedAt` is the STORE_PICKUP
  * departure of the order's current trip, `deliveryArrivedAt` the first arrival at one of this order's
  * DELIVERY stops on any trip it was on (a reassignment cancels the old stop but keeps its arrival, so a
- * driver change never makes a started order refundable again), and `handoverStarted` a DELIVERED
- * cylinder event for the order (Inc 1).
+ * driver change never makes a started order refundable again), and `handoverStarted` a hand-over for the
+ * order still in force (Inc 1; b1208: net of the driver's undos, U-13).
  */
 export interface OrderForPolicy {
   id: string;
@@ -24,13 +24,20 @@ export interface OrderForPolicy {
   loadStartedAt: Date | null;
   storeDepartedAt: Date | null;
   deliveryArrivedAt: Date | null;
+  /**
+   * b1208 (U-13): net of undos: more DELIVERED events than HANDOVER_UNDONE events for the order. Feeds the cancel
+   * terms, ORDER_HANDOVER_STARTED (cancel and fail) and MARK_FAILED: after every hand-over is undone, "Could not
+   * deliver" and the no-refund cancel work again.
+   */
   handoverStarted: boolean;
   /**
-   * A cylinder moved on the order's current trip other than a hand-back at the store (SCAN_IN): a load,
-   * or a cylinder given to or taken from a customer. assign-driver then refuses a driver change (§7.6
-   * rule 4), so REASSIGN isn't offered (§1.6). It moves no money. Absent reads as false.
+   * b1208 (R5, U-13): a cylinder was given to or taken back from the order's customer for this order (a DELIVERED or
+   * PICKED_UP_EMPTY event with its `order_id`, any trip, scan or office), even if undone since (gross). With
+   * `loadStartedAt`, assign-driver then refuses a driver change (§7.6 rule 4, per order), so REASSIGN isn't offered
+   * (§1.6). Loads on its trip before it joined don't count. It moves no money. Absent reads as false. (Was
+   * `tripMoved`: any non-SCAN_IN event on the order's current trip.)
    */
-  tripMoved?: boolean;
+  orderMoved?: boolean;
 }
 
 /** What a cancel would do now. */
@@ -163,8 +170,8 @@ export class OrdersFeePolicy {
 /**
  * Loads the fee-rule view of orders: their own columns, their current trip's store-stop departure, the
  * first arrival at any of their delivery stops (old trips included: ADR-07 counts "the order's delivery
- * stop was reached", and the office may still change the driver after that), whether a cylinder was
- * handed over for them, and whether a cylinder moved on their current trip other than a hand-back.
+ * stop was reached", and the office may still change the driver after that), whether a hand-over for them
+ * is in force (net of undos), and whether a cylinder was given to or taken back from their customer for them.
  */
 export async function loadOrdersForPolicy(db: Db, ids: readonly string[]): Promise<Map<string, OrderForPolicy>> {
   if (ids.length === 0) return new Map();
@@ -183,7 +190,7 @@ export async function loadOrdersForPolicy(db: Db, ids: readonly string[]): Promi
     },
   });
   const tripIds = [...new Set(orders.map((order) => order.tripId).filter((id): id is string => id !== null))];
-  const [storeStops, arrivals, handovers, moves] = await Promise.all([
+  const [storeStops, arrivals, moves] = await Promise.all([
     tripIds.length
       ? db.tripStop.findMany({
           where: { tripId: { in: tripIds }, stopType: 'STORE_PICKUP' },
@@ -196,23 +203,16 @@ export async function loadOrdersForPolicy(db: Db, ids: readonly string[]): Promi
       where: { orderId: { in: [...ids] }, stopType: 'DELIVERY', arrivedAt: { not: null } },
       select: { orderId: true, arrivedAt: true },
     }),
-    db.cylinderEvent.findMany({
-      where: { orderId: { in: [...ids] }, eventType: 'DELIVERED' },
-      select: { orderId: true },
-      distinct: ['orderId'],
+    // b1208 (U-13): each order's hand-overs, undos and take-backs. `handoverStarted` nets the undos; `orderMoved`
+    // (R5) is gross, the same check as assign-driver rule 4 (trip-writes.ts orderHasHandOrTakeBack).
+    db.cylinderEvent.groupBy({
+      by: ['orderId', 'eventType'],
+      where: { orderId: { in: [...ids] }, eventType: { in: ['DELIVERED', 'HANDOVER_UNDONE', 'PICKED_UP_EMPTY'] } },
+      _count: { _all: true },
     }),
-    // The current trips with a cylinder event other than a hand-back (SCAN_IN): the same check as
-    // assign-driver rule 4 (trip-writes.ts tripHasLoadOrHandover), for the REASSIGN button.
-    tripIds.length
-      ? db.cylinderEvent.findMany({
-          where: { tripId: { in: tripIds }, eventType: { not: 'SCAN_IN' } },
-          select: { tripId: true },
-          distinct: ['tripId'],
-        })
-      : Promise.resolve([]),
   ]);
-  const handedOver = new Set(handovers.map((row) => row.orderId));
-  const movedTrips = new Set(moves.map((row) => row.tripId));
+  const countOf = (orderId: string, eventType: string) =>
+    moves.find((row) => row.orderId === orderId && row.eventType === eventType)?._count._all ?? 0;
   const firstArrival = new Map<string, Date>();
   for (const stop of arrivals) {
     if (!stop.orderId || !stop.arrivedAt) continue;
@@ -233,8 +233,8 @@ export async function loadOrdersForPolicy(db: Db, ids: readonly string[]): Promi
       loadStartedAt: order.loadStartedAt,
       storeDepartedAt: store?.departedAt ?? null,
       deliveryArrivedAt: firstArrival.get(order.id) ?? null,
-      handoverStarted: handedOver.has(order.id),
-      tripMoved: order.tripId !== null && movedTrips.has(order.tripId),
+      handoverStarted: countOf(order.id, 'DELIVERED') > countOf(order.id, 'HANDOVER_UNDONE'),
+      orderMoved: countOf(order.id, 'DELIVERED') > 0 || countOf(order.id, 'PICKED_UP_EMPTY') > 0,
     });
   }
   return out;

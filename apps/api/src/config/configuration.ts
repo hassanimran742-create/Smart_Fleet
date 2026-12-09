@@ -29,10 +29,73 @@ export function appEnvironment(env: Record<string, string | undefined> = process
   return 'development';
 }
 
+/** b1208 (contacts §2.9.2): how the `http` SMS provider writes the number in `{{to}}`. */
+export type MessagingHttpToFormat = 'intl' | 'e164' | 'local';
+
+/** b1208: the default body of the `http` SMS provider (JSON; each value JSON-escaped). */
+export const DEFAULT_MESSAGING_HTTP_BODY = '{"to":"{{to}}","text":"{{text}}","from":"{{from}}","ref":"{{ref}}"}';
+
+/** b1208 (contacts §2.9.3): the messaging env, read in one place. Secrets live only here and in env. */
+export interface MessagingConfig {
+  /** `MESSAGING_PROVIDER`: mock (default) or http. */
+  provider: string;
+  /** `MESSAGING_SMS_SENDER`: the sender id or number (`{{from}}`). */
+  sender: string;
+  /** `MESSAGING_SMS_TWO_WAY=true`: the sender number takes replies. */
+  twoWay: boolean;
+  /** `MESSAGING_INBOUND_SECRET`: the inbound webhook's shared secret; empty = the webhook answers 404. */
+  inboundSecret: string;
+  http: {
+    /** `MESSAGING_HTTP_URL`: the provider's send endpoint (https). */
+    url: string;
+    /** `MESSAGING_HTTP_HEADERS`: a JSON object of extra request headers. */
+    headers: Record<string, string>;
+    /** `MESSAGING_HTTP_BODY`: the body template with `{{to}}`, `{{text}}`, `{{from}}`, `{{ref}}` (`form:` prefix = form-encoded). */
+    body: string;
+    /** `MESSAGING_HTTP_TO_FORMAT`: intl 923001234567 (default), e164 +923001234567, local 03001234567. */
+    toFormat: MessagingHttpToFormat;
+    /** `MESSAGING_HTTP_ID_PATH`: the dot path of the provider's message id in its JSON answer (default `id`). */
+    idPath: string;
+  };
+}
+
+/**
+ * The messaging env as the services read it (at call time, so a test can set it), and as the config factory
+ * exposes it under `messaging`. An unreadable `MESSAGING_HTTP_HEADERS` reads as no headers (the boot guards refuse
+ * it in production and staging).
+ */
+export function messagingConfig(env: Record<string, string | undefined> = process.env): MessagingConfig {
+  let headers: Record<string, string> = {};
+  try {
+    const parsed: unknown = env.MESSAGING_HTTP_HEADERS ? JSON.parse(env.MESSAGING_HTTP_HEADERS) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      headers = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([, value]) => typeof value === 'string')) as Record<string, string>;
+    }
+  } catch {
+    headers = {};
+  }
+  const toFormat = (env.MESSAGING_HTTP_TO_FORMAT ?? '').trim().toLowerCase();
+  return {
+    provider: (env.MESSAGING_PROVIDER ?? '').trim() || 'mock',
+    sender: (env.MESSAGING_SMS_SENDER ?? '').trim(),
+    twoWay: (env.MESSAGING_SMS_TWO_WAY ?? '').trim().toLowerCase() === 'true',
+    inboundSecret: (env.MESSAGING_INBOUND_SECRET ?? '').trim(),
+    http: {
+      url: (env.MESSAGING_HTTP_URL ?? '').trim(),
+      headers,
+      body: env.MESSAGING_HTTP_BODY && env.MESSAGING_HTTP_BODY.trim() !== '' ? env.MESSAGING_HTTP_BODY : DEFAULT_MESSAGING_HTTP_BODY,
+      toFormat: toFormat === 'e164' || toFormat === 'local' ? toFormat : 'intl',
+      idPath: (env.MESSAGING_HTTP_ID_PATH ?? '').trim() || 'id',
+    },
+  };
+}
+
 export default () => ({
   api: {
     port: Number(process.env.API_PORT ?? process.env.PORT ?? 3000),
   },
+  /** b1208 (contacts §2.9.3): the confirmation texts' provider and the inbound webhook. */
+  messaging: messagingConfig(),
   app: {
     environment: appEnvironment(),
     /** Where an out-of-date phone gets the new app (`GET /app/config` `links.updateUrl`). */

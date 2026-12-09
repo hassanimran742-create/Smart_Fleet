@@ -12,6 +12,11 @@ export const GLOBAL_PREFIX = 'api/v1';
 export const PAGE_BODY_LIMIT = '8kb';
 /** At most this many fields in a page body (the form has three). */
 export const PAGE_BODY_FIELDS = 20;
+/** b1208 (contacts §2.10.2): the SMS company's inbound webhook takes JSON or a form, at most 8 KB and 20 fields. */
+export const INBOUND_BODY_LIMIT = '8kb';
+export const INBOUND_BODY_FIELDS = 20;
+/** b1208: where the inbound webhook's own body parsers are mounted. */
+export const INBOUND_WEBHOOK_PREFIX = `/${GLOBAL_PREFIX}/webhooks/messaging`;
 
 /**
  * CORS for the apps (API_CONTRACT §3.7): the configured origins (CORS_ORIGINS, comma-separated;
@@ -56,6 +61,18 @@ export function configureApp(app: INestApplication): INestApplication {
     },
     function customerPageJson(req, res, next) {
       pageJson(req, res, next);
+    },
+  );
+  // b1208: the SMS company's inbound texts get the same small, wrapped parsers (a refusal is 400 VALIDATION_FAILED).
+  const inboundForm = urlencoded({ extended: false, limit: INBOUND_BODY_LIMIT, parameterLimit: INBOUND_BODY_FIELDS });
+  const inboundJson = json({ limit: INBOUND_BODY_LIMIT });
+  instance.use?.(
+    INBOUND_WEBHOOK_PREFIX,
+    function messagingInboundForm(req, res, next) {
+      inboundForm(req, res, next);
+    },
+    function messagingInboundJson(req, res, next) {
+      inboundJson(req, res, next);
     },
   );
   app.setGlobalPrefix(GLOBAL_PREFIX, { exclude: [...CONFIRM_PAGE_PREFIX_EXCLUDE] });

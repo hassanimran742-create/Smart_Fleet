@@ -2,6 +2,8 @@
  * Customer problems (cases, API_CONTRACT §9.6, CUSTOMER_PAGE §7): the answers that `confirmation.
  * caseOnAnswers` names open one CUSTOMER_PROBLEM case in the answer's own transaction; the office lists
  * and resolves them with a note (audited, once); the shop sees its own. No money action exists.
+ * b1208 (U-20): a case has a `kind`; `answer` is null for the kinds that aren't an answer. The Inc 2 queries
+ * (`?type=CUSTOMER_PROBLEM`, `/alerts/mine` without a type) still list only customer answers.
  */
 import type { INestApplication } from '@nestjs/common';
 import { AlertSeverity, AlertType } from '@prisma/client';
@@ -11,6 +13,7 @@ import { authHeader } from '../../helpers/auth';
 import { customerLinks } from '../../helpers/customer-links';
 import { getTestPrisma } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { seedCase } from '../../helpers/factories';
 import { http } from '../../helpers/http';
 import type { StandardData } from '../../helpers/standard-data';
 import {
@@ -84,9 +87,13 @@ describeDb('customer problems (cases)', () => {
     expect(office.body.items.map((c: { order: { id: string } }) => c.order.id)).toEqual([d1.order.id, d2.order.id]);
     expect(office.body.items[0]).toMatchObject({
       status: 'OPEN',
+      kind: 'CUSTOMER_PROBLEM',
       order: { id: d1.order.id, shortCode: 'AG-0001' },
       answer: 'NO',
       comment: 'Nothing came',
+      takeBack: null,
+      noAnswer: null,
+      autoResolved: null,
       customerName: 'Sana',
       distributor: { id: std.DA.id, businessName: 'Ahmed Gas' },
       resolvedAt: null,
@@ -209,6 +216,7 @@ describeDb('customer problems (cases)', () => {
     const res = await links().resolveCase(std.SA1, caseId, note).expect(200);
     expect(res.body).toMatchObject({
       id: caseId,
+      kind: 'CUSTOMER_PROBLEM',
       status: 'RESOLVED',
       resolvedBy: { id: std.SA1.id, name: 'Owner' },
       resolutionNote: note,
@@ -231,8 +239,8 @@ describeDb('customer problems (cases)', () => {
       resourceId: caseId,
       reason: note,
     });
-    // [Inc 2/3 UI gate] The row names the order, so the Activity line can say which one.
-    expect(audit.body.items[0].diff).toMatchObject({ orderId: d1.order.id, no: d1.order.shortCode });
+    // [Inc 2/3 UI gate] The row names the order, so the Activity line can say which one; b1208: and the kind.
+    expect(audit.body.items[0].diff).toMatchObject({ orderId: d1.order.id, no: d1.order.shortCode, kind: 'CUSTOMER_PROBLEM' });
   });
 
   it('CAS-006 the resolve note must be 5 to 300 characters', async () => {
@@ -317,8 +325,21 @@ describeDb('customer problems (cases)', () => {
       resourceId: std.DA.id,
       distributorId: std.DA.id,
     });
+    // b1208: a case of another kind for the same shop (a visit finished with "Customer had none").
+    const hadNone = await seedCase(db(), {
+      kind: 'CUSTOMER_HAD_NONE',
+      orderId: d1.order.id,
+      distributorId: std.DA.id,
+      context: { orderId: d1.order.id, orderShortCode: d1.order.shortCode, distributorId: std.DA.id, expected: 2, taken: 0, driver: { id: std.DR1.id, name: 'Kashif' } },
+    });
+    // The 0.1.1 shop app asks without a type: customer answers only. With `type=CASES`, every kind.
     const mine = await links().myCases(std.DA).expect(200);
     expect(mine.body.items.map((c: { id: string }) => c.id)).toEqual([caseId]);
+    const every = await http(app).get('/api/v1/alerts/mine?type=CASES').set(authHeader(std.DA.actor)).expect(200);
+    expect(every.body.items.map((c: { id: string; kind: string }) => [c.kind, c.id])).toEqual([
+      ['CUSTOMER_PROBLEM', caseId],
+      ['CUSTOMER_HAD_NONE', hadNone.id],
+    ]);
     expect((await links().myCases(std.DB).expect(200)).body).toEqual({ items: [], nextCursor: null });
     const denied = await links().cases(std.DA, { status: 'OPEN' }).expect(403);
     expect(denied.body).toMatchObject({ code: 'PERMISSION_DENIED', message: "Your account can't do this." });
@@ -330,9 +351,16 @@ describeDb('customer problems (cases)', () => {
   });
 
   it('CAS-013 the old alert routes can\'t close a customer problem, and the old alert list leaves cases out', async () => {
-    const [a, b] = await delivered(2);
+    const [a, b, c] = await delivered(3);
     const ca = await openCase(a);
     const cb = await openCase(b);
+    // b1208: nor a case of the new kinds (c's visit ended without the customer's answer).
+    const noAnswer = await seedCase(db(), {
+      kind: 'CUSTOMER_NO_ANSWER',
+      orderId: c.order.id,
+      distributorId: std.DA.id,
+      context: { orderId: c.order.id, orderShortCode: c.order.shortCode, distributorId: std.DA.id, source: 'DRIVER', driver: { id: std.DR1.id, name: 'Kashif' }, tripId: null, sends: { driver: 0, total: 0 }, lastSendAt: null },
+    });
     const wallet = await app.get(AlertsService).raise({
       alertType: AlertType.WALLET_CHECK_MISMATCH,
       severity: AlertSeverity.CRITICAL,
@@ -342,19 +370,28 @@ describeDb('customer problems (cases)', () => {
       resourceId: std.DA.id,
     });
     const office = authHeader(std.SA1.actor);
-    for (const path of ['acknowledge', 'resolve']) {
-      expect((await http(app).patch(`/api/v1/alerts/${ca}/${path}`).set(office).expect(404)).body.code).toBe('NOT_FOUND');
+    for (const id of [ca, noAnswer.id]) {
+      for (const path of ['acknowledge', 'resolve']) {
+        expect((await http(app).patch(`/api/v1/alerts/${id}/${path}`).set(office).expect(404)).body.code).toBe('NOT_FOUND');
+      }
     }
     const legacy = await http(app).get('/api/v1/alerts').set(office).expect(200);
     expect(Array.isArray(legacy.body)).toBe(true);
     expect(legacy.body.map((alert: { id: string }) => alert.id)).toContain(wallet.id);
     expect(legacy.body.some((alert: { alertType: string }) => alert.alertType === 'CUSTOMER_PROBLEM')).toBe(false);
+    expect(legacy.body.some((alert: { alertType: string }) => alert.alertType === 'CUSTOMER_NO_ANSWER')).toBe(false);
 
     expect((await links().resolveCase(std.SA1, cb, 'Called the customer').expect(200)).body.status).toBe('RESOLVED');
     const resolved = await links().cases(std.SA1, { status: 'RESOLVED' }).expect(200);
     expect(resolved.body.items.map((c: { id: string }) => c.id)).toEqual([cb]);
     const open = await http(app).get('/api/v1/alerts').query({ type: 'CUSTOMER_PROBLEM' }).set(office).expect(200);
     expect(open.body.items.map((c: { id: string }) => c.id)).toEqual([ca]);
+    // b1208: the new query lists every kind; a no-answer case carries no answer until the customer gives one.
+    const cases = await http(app).get('/api/v1/alerts').query({ type: 'CASES' }).set(office).expect(200);
+    expect(cases.body.items.map((c: { id: string; kind: string; answer: string | null }) => [c.kind, c.id, c.answer])).toEqual([
+      ['CUSTOMER_PROBLEM', ca, 'NO'],
+      ['CUSTOMER_NO_ANSWER', noAnswer.id, null],
+    ]);
 
     expect(await db().alert.findUniqueOrThrow({ where: { id: ca } })).toMatchObject({ status: 'OPEN', resolvedAt: null, resolutionNote: null });
     expect(await db().alert.findUniqueOrThrow({ where: { id: cb } })).toMatchObject({ status: 'RESOLVED', resolutionNote: 'Called the customer' });

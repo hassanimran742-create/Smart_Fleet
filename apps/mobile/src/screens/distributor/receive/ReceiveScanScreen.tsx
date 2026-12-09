@@ -22,6 +22,10 @@ import { afterReceive, sizeProgress, vanById, vanProgress, type IncomingVan } fr
  * more sizes, "Type number" while typed numbers are on, and the footer "Done", always enabled (leaving
  * never loses a saved scan; reads not yet saved ask first). A cylinder off another van says whose van.
  * The count is the server's: it moves only when a scan is saved. Polls `GET /store/incoming` every 15 s.
+ *
+ * b1208 (change 8, cylinders §6.6): a serial two makers share answers 409 CYLINDER_PICK_MAKER; the ScanPanel
+ * asks "Which maker?" and reads again with the maker, which is sent as `makerId`. Labels ("FAS 240225")
+ * come in `shortCode`.
  */
 export function ReceiveScanScreen() {
   const { t } = useTranslation();
@@ -58,7 +62,12 @@ export function ReceiveScanScreen() {
   const plate = van?.vehicle.plateNo ?? null;
   const onScan = useCallback(
     async (read: ScanRead): Promise<ScanReply> => {
-      const result = await sendStoreScan({ scanId: read.scanId, code: read.code, entryMethod: read.entryMethod });
+      const result = await sendStoreScan({
+        scanId: read.scanId,
+        code: read.code,
+        entryMethod: read.entryMethod,
+        ...(read.makerId ? { makerId: read.makerId } : {}),
+      });
       queryClient.setQueryData<StoreIncomingDto>(qk.store.incoming, (data) => (data ? afterReceive(data, result) : data));
       void queryClient.invalidateQueries({ queryKey: qk.store.incoming });
       // A refill completes on its last cylinder back (API_CONTRACT §10.1).

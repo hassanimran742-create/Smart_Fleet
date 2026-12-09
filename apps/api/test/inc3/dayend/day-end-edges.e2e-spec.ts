@@ -4,6 +4,7 @@
  * a lost cylinder found again, and the fixed answers of the office's actions in every other state.
  */
 import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { CylinderState } from '@prisma/client';
 import { DAY_SHEET_LIMITS } from '@smartfleet/shared-types';
@@ -116,15 +117,23 @@ describeDb('day-end: edges (paging, ids, hostile files, typed numbers, repeats)'
     const sheet = await download(w);
     const rows: Record<string, { where: string }> = {};
     for (let n = 1; n <= 35; n++) rows[`AG-C${String(n).padStart(4, '0')}`] = { where: 'Shop' };
-    const extra = Array.from({ length: 90 }, (_, i) => ({ number: `AG-C${String(100 + i)}`, size: 'Huge', state: 'Empty' }));
-    const res = await upload(w, await fill(sheet, rows, { extra }));
+    // b1208 (sheet format 2): no Extra cylinders sheet; 90 numbers the shop doesn't have, added under the list.
+    const res = await upload(
+      w,
+      await fill(sheet, rows, {
+        edit: (book) => {
+          const main = book.getWorksheet('Cylinders') as ExcelJS.Worksheet;
+          for (let i = 0; i < 90; i++) main.addRow([`AG-C${String(100 + i)}`, '11.8 kg', 'In my store', 'Full', 'In my store', 'Empty', 'Found it']);
+        },
+      }),
+    );
     expect(errorOf(res)).toEqual({ status: 422, code: 'DAY_SHEET_ROW_ERRORS' });
     expect(res.body.details.total).toBe(125);
     expect(res.body.details.rows).toHaveLength(100);
     expect(res.body.details.rows[0]).toMatchObject({ sheet: 'CYLINDERS', row: 2, code: 'PLACE_UNKNOWN' });
     expect(res.body.details.rows[34]).toMatchObject({ sheet: 'CYLINDERS', row: 36 });
-    expect(res.body.details.rows[35]).toMatchObject({ sheet: 'EXTRA', row: 2, code: 'SIZE_UNKNOWN' });
-    expect(res.body.details.rows[99]).toMatchObject({ sheet: 'EXTRA', row: 66 });
+    expect(res.body.details.rows[35]).toMatchObject({ sheet: 'CYLINDERS', row: 37, code: 'NOT_ON_LIST' });
+    expect(res.body.details.rows[99]).toMatchObject({ sheet: 'CYLINDERS', row: 101, code: 'NOT_ON_LIST' });
   });
 
   it('reads a typed number on the Cylinders sheet, and a deleted row matches', async () => {

@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { AlertStatus, AlertType, FillingOrderStatus, LedgerEntryType, PaymentStatus, UserStatus } from '@prisma/client';
-import type { AdminSummaryDto } from '@smartfleet/shared-types';
+import { CASE_KINDS, type AdminSummaryDto } from '@smartfleet/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { dayEndTodayCard } from '../day-end/day-end-today';
 import { boardTabWhere, CANCELLED_FAILED_DAYS_BEFORE } from '../orders/order-tabs';
 import { currentBusinessDays } from '../orders/support/business-day';
+import { PAYMENT_HAS_PROOF, PAYMENT_NO_PROOF } from '../payments/payment.dto';
 import { SettingsService } from '../settings/settings.service';
 
 /**
@@ -15,6 +16,8 @@ import { SettingsService } from '../settings/settings.service';
  * From Inc 2 it adds `problems`: the open customer problems (G07-22). From Inc 3 it adds `refills`: the
  * refills waiting for a driver (PENDING) and the oldest one, and `dayEnd`: the days waiting for approval and
  * the oldest of them (left out while `dayEnd.enabled` is off).
+ * b1208: `problems` counts open cases of every kind (U-20); `topups` adds `waitingForProof` and `oldestReadyAt`
+ * (uploads.md §2.5): `toCheck` and `oldestWaitingAt` keep counting every request being checked.
  */
 @Injectable()
 export class AdminSummaryService {
@@ -29,10 +32,14 @@ export class AdminSummaryService {
       currentBusinessDays(this.settings, CANCELLED_FAILED_DAYS_BEFORE, now),
     ]);
     const todayRange = { gte: today.start, lt: today.end };
+    // b1208 (change 9): while the rule is on, a request without its screenshot waits for the shop, not the office.
+    const proofRequired = await this.settings.get('topup.proofRequired');
 
     const [
       toCheck,
       oldestWaiting,
+      waitingForProof,
+      oldestReady,
       approvedToday,
       needsDriver,
       oldestNeedsDriver,
@@ -49,6 +56,12 @@ export class AdminSummaryService {
     ] = await Promise.all([
       this.prisma.payment.count({ where: { status: PaymentStatus.PENDING } }),
       this.prisma.payment.findFirst({ where: { status: PaymentStatus.PENDING }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
+      proofRequired ? this.prisma.payment.count({ where: { AND: [{ status: PaymentStatus.PENDING }, PAYMENT_NO_PROOF] } }) : Promise.resolve(0),
+      this.prisma.payment.findFirst({
+        where: { AND: [{ status: PaymentStatus.PENDING }, ...(proofRequired ? [PAYMENT_HAS_PROOF] : [])] },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { createdAt: true },
+      }),
       this.approvedToday(today.start, today.end),
       this.prisma.order.count({ where: boardTabWhere('needs-driver', today, week) }),
       this.prisma.order.findFirst({ where: boardTabWhere('needs-driver', today, week), orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
@@ -78,6 +91,8 @@ export class AdminSummaryService {
         toCheck,
         oldestWaitingAt: oldestWaiting ? oldestWaiting.createdAt.toISOString() : null,
         approvedToday,
+        waitingForProof,
+        oldestReadyAt: oldestReady ? oldestReady.createdAt.toISOString() : null,
       },
       orders: {
         needsDriver,
@@ -142,11 +157,12 @@ export class AdminSummaryService {
   }
 
   /**
-   * [Inc 2] The open CUSTOMER_PROBLEM cases and the oldest one's `createdAt` (0 and null when none is
-   * open): the Problems badge, the Today badge and the Customer problems card (API_CONTRACT §7.13, §9.6).
+   * [Inc 2] The open cases and the oldest one's `createdAt` (0 and null when none is open): the Problems
+   * badge, the Today badge and the Customer problems card (API_CONTRACT §7.13, §9.6). b1208 (U-20): cases of
+   * every kind (`CASE_KINDS`).
    */
   private async openProblems(): Promise<NonNullable<AdminSummaryDto['problems']>> {
-    const where = { alertType: AlertType.CUSTOMER_PROBLEM, status: AlertStatus.OPEN };
+    const where = { alertType: { in: [...CASE_KINDS] as AlertType[] }, status: AlertStatus.OPEN };
     const [open, oldest] = await Promise.all([
       this.prisma.alert.count({ where }),
       this.prisma.alert.findFirst({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),

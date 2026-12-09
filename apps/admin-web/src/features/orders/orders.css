@@ -229,11 +229,71 @@
   overflow-wrap: anywhere;
 }
 
-.sf-order__answer-copy {
-  display: grid;
-  justify-items: start;
+/* b1208 (U-30): the section's buttons, here and never in the footer. */
+.sf-order__answer-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   margin-block-start: var(--sp-1);
+}
+
+/* An other person's answer: the warning sign and the warning words, never colour alone. */
+.sf-order__answered-other {
+  color: var(--warning-fg);
+  font-size: var(--fs-13);
+}
+
+/* "Sends (n)" and "Text replies": one line per row, muted. */
+.sf-order__log {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--fs-13);
+}
+
+.sf-order__log-row {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.sf-order__test {
+  margin-inline-start: var(--sp-2);
+  padding-inline: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+/* A text link inside a line ("Open problem", "Open WhatsApp"). */
+.sf-order__link {
+  color: var(--primary);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sf-order__link:hover {
+  text-decoration: underline;
+}
+
+/* "Resend link…": a How card's icon and words on one line; Someone else's two fields. */
+.sf-resend__how {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.sf-resend__someone {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.sf-test-reply__text {
+  display: grid;
+  gap: var(--sp-2);
 }
 
 .sf-order__taken-back {
@@ -315,6 +375,18 @@
   flex: none;
 }
 
+/* b1208: "240225 · pick the maker" and a button per maker, on the next line under the chip. */
+.sf-manual__chip {
+  flex-wrap: wrap;
+}
+
+.sf-manual__makers {
+  flex-basis: 100%;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
 /* "Still needed: …" at the start of the footer; red once the main button was pressed with sizes missing. */
 .sf-manual__still {
   align-self: center;
@@ -329,11 +401,11 @@
 }
 
 /* The link, when the browser blocks the clipboard: wide enough to see and select. */
-.sf-order__answer-copy .sf-copy-manual {
+.sf-order-dialog .sf-copy-manual {
   inline-size: 100%;
 }
 
-.sf-order__answer-copy .sf-copy-manual .sf-input {
+.sf-order-dialog .sf-copy-manual .sf-input {
   inline-size: 100%;
 }
 

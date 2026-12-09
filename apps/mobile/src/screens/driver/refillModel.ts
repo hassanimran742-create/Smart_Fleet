@@ -67,6 +67,8 @@ export async function fetchDriverRefill(id: string): Promise<DriverRefill> {
  */
 export async function postRefillScan(id: string, phase: RefillScanPhase, read: ScanRead): Promise<RefillScanResult> {
   const body: Record<string, unknown> = { scanId: read.scanId, phase, code: read.code, entryMethod: read.entryMethod };
+  // b1208 (cylinders §7.1): the maker picked on "Which maker?" (409 CYLINDER_PICK_MAKER with the refill's progress).
+  if (read.makerId) body.makerId = read.makerId;
   if (read.lat !== undefined && read.lng !== undefined) {
     body.lat = read.lat;
     body.lng = read.lng;

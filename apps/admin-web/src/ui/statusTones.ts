@@ -1,5 +1,6 @@
 import {
   CalendarOff,
+  CircleAlert,
   Cylinder,
   Store,
   TriangleAlert,
@@ -86,7 +87,21 @@ export const STATUS_TONES: { readonly [K in StatusKind]: Partial<Record<StatusVa
   transfer: { REQUESTED: 'warning', IN_TRANSIT: 'info', COMPLETED: 'success', CANCELLED: 'neutral' },
   module: { ON: 'success', OFF: 'neutral' },
   /** [Inc 2] The customer's answer (settled point G07-23, kept by the lead on 2026-10-23). */
-  answer: { YES: 'success', PARTLY: 'warning', NO: 'danger', OTHER: 'warning', PENDING: 'warning', EXPIRED: 'neutral', CANCELLED: 'neutral' },
+  answer: {
+    YES: 'success',
+    PARTLY: 'warning',
+    NO: 'danger',
+    OTHER: 'warning',
+    PENDING: 'warning',
+    EXPIRED: 'neutral',
+    CANCELLED: 'neutral',
+    // b1208 (U-29): finished without the customer's answer, and the problem is open: a person must look.
+    UNCONFIRMED: 'danger',
+  },
+  /** b1208 review (owner rule 7): "Other person" after the answer chip is grey, a plain fact, as in the apps. */
+  answeredBy: { OTHER: 'neutral' },
+  /** b1208 (U-29): a problem kind with its own chip; the other kinds show the answer chip. */
+  problem: { CUSTOMER_HAD_NONE: 'warning' },
   /** [Inc 3] A day-end's stage (UX_ADMIN §4.3). */
   dayEnd: { NOT_STARTED: 'neutral', READY: 'info', SENT_BACK: 'danger', WAITING_FOR_APPROVAL: 'warning', APPROVED: 'success' },
   /** [Inc 3] A refill's stage with its count (UX_ADMIN §4.1): the tones of `refillStage`. */
@@ -128,7 +143,9 @@ export const STATUS_ICONS: { readonly [K in StatusKind]?: Partial<Record<StatusV
   cylinder: { FAULTY: TriangleAlert },
   severity: { WARNING: TriangleAlert },
   // Amber that isn't waiting takes the warning icon, never the clock (UX_PRINCIPLES §4.1).
-  answer: { PARTLY: TriangleAlert, OTHER: TriangleAlert },
+  answer: { PARTLY: TriangleAlert, OTHER: TriangleAlert, UNCONFIRMED: CircleAlert },
+  // b1208 (U-29): "Customer had none" is amber but nobody is waiting: the warning icon.
+  problem: { CUSTOMER_HAD_NONE: TriangleAlert },
   dayEnd: { READY: Upload },
   refillProgress: { PICKING_UP: Store, PICKED_UP: Truck, COMING_BACK: Truck, BACK_AT_STORE: Store },
   // "App: needs update" is amber but nobody is waiting: the warning icon, never the clock.

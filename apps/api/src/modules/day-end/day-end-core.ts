@@ -10,7 +10,7 @@ import type {
   DayEndStage,
   DayEndSummary,
 } from '@smartfleet/shared-types';
-import { businessDate, businessDayRange, deriveDayCloseFix, deriveDayEndStage, type BusinessDayOptions } from '@smartfleet/shared-utils';
+import { businessDate, businessDayRange, compareCylinders, deriveDayCloseFix, deriveDayEndStage, type BusinessDayOptions } from '@smartfleet/shared-utils';
 import { businessDateParamSchema } from '@smartfleet/shared-validation';
 import { AppError } from '../../common/errors/app-error';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -101,9 +101,9 @@ export function isRightAfterReopen(day: DayClose): boolean {
   return !day.uploadedAt || day.uploadedAt.getTime() <= day.reopenedAt.getTime();
 }
 
-/** A differing line with what the DTOs need: its cylinder (number, last move) and its size. */
+/** A differing line with what the DTOs need: its cylinder (number, b1208 maker and serial, last move) and its size. */
 const LINE_INCLUDE = {
-  cylinder: { select: { shortNo: true, lastEvent: { select: { id: true, createdAt: true } } } },
+  cylinder: { select: { shortNo: true, serialNorm: true, maker: { select: { shortName: true } }, lastEvent: { select: { id: true, createdAt: true } } } },
   cylinderType: { select: { name: true, weightKg: true } },
 } satisfies Prisma.DayCloseLineInclude;
 
@@ -129,13 +129,19 @@ export function movedSince(line: Pick<LineWithRefs, 'cylinder' | 'appliedEventId
   return last.createdAt.getTime() > sheetAt.getTime();
 }
 
-/** Sheet order: the listed cylinders by number, then the extra numbers. */
+/**
+ * Sheet order (b1208, `compareCylinders`): the listed cylinders, old labels by number first, then by maker short
+ * name and serial; then the extra numbers of a format-1 day, by key.
+ */
 function sheetOrder(a: LineWithRefs, b: LineWithRefs): number {
-  const an = a.cylinder?.shortNo ?? null;
-  const bn = b.cylinder?.shortNo ?? null;
-  if (an !== null && bn !== null) return an - bn;
-  if (an !== null) return -1;
-  if (bn !== null) return 1;
+  if (a.cylinder && b.cylinder) {
+    return compareCylinders(
+      { shortNo: a.cylinder.shortNo, makerShortName: a.cylinder.maker?.shortName ?? null, serialNorm: a.cylinder.serialNorm, label: a.sheetKey },
+      { shortNo: b.cylinder.shortNo, makerShortName: b.cylinder.maker?.shortName ?? null, serialNorm: b.cylinder.serialNorm, label: b.sheetKey },
+    );
+  }
+  if (a.cylinder) return -1;
+  if (b.cylinder) return 1;
   return a.sheetKey.localeCompare(b.sheetKey);
 }
 

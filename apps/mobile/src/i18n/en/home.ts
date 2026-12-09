@@ -29,6 +29,8 @@ export const home = {
     customers: 'Customers',
     history: 'History',
     refills: 'Refills',
+    /** b1208 (change 8): the fifth tile, S21 Cylinders. */
+    cylinders: 'Cylinders',
     /** [Inc 2] The Receive status row (S13; Inc 2/3 spec §2.1), while `features.scanFlow` is on. */
     receive: 'Receive from driver',
     /** The row's grey line, in bold brand text: the cylinders still on the vans. */
@@ -54,7 +56,7 @@ export const home = {
   moreOrders: '+{{count}} more',
   moreOrders_plural: '+{{count}} more',
 
-  /** [Inc 2] Open customer problems (S15), the red Home row, only while `features.confirmations` is on. */
+  /** [Inc 2] Open customer problems (S15), the red Home row. b1208: every kind, whatever the confirmation switch. */
   problems: '{{count}} customer problem',
   problems_plural: '{{count}} customer problems',
   problemsHelp: 'The office will look into it',
@@ -63,6 +65,14 @@ export const home = {
     title: 'Customer problems',
     row: '{{customer}}',
     sub: '{{shortCode}} · “{{comment}}”',
+    /** b1208 (change 3): "Customer had none" at the door. */
+    hadNoneSub: '{{shortCode}} · Took back {{taken}} of {{expected}}',
+    /** b1208 (change 4): no answer, by how the step closed. */
+    noAnswer: {
+      DRIVER: '{{shortCode}} · Finished without answer',
+      TRIP_FINISHED: '{{shortCode}} · No answer by trip end',
+      LINK_EXPIRED: '{{shortCode}} · No answer, link expired',
+    },
     empty: 'No customer problems.',
   },
 

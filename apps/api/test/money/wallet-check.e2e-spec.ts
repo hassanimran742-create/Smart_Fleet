@@ -12,6 +12,7 @@ import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb, walletMismatches } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import { seedProofFile } from '../helpers/factories';
 import { http as client } from '../helpers/http';
 import { createStandardData, x1OrderBody, x2OrderBody, type StandardData } from '../helpers/standard-data';
 import { auditRows, balanceOf, expectRunningBalances, insertOrder, key, minutesAgo, setCompanyAccount } from './money-fixtures';
@@ -19,6 +20,8 @@ import { auditRows, balanceOf, expectRunningBalances, insertOrder, key, minutesA
 describeDb('money: the nightly wallet check', () => {
   let app: INestApplication;
   let std: StandardData;
+  /** b1208: DA's screenshot, attached to every request DA sends here. */
+  let daProof: string;
   const db = () => getTestPrisma();
   const http = () => client(app);
 
@@ -31,6 +34,8 @@ describeDb('money: the nightly wallet check', () => {
     app.get(SettingsService).invalidate();
     std = await createStandardData();
     await setCompanyAccount(app);
+    // b1208 (change 9): the screenshot DA's requests carry, so the office can approve them.
+    daProof = (await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id })).id;
   });
 
   afterAll(async () => {
@@ -47,7 +52,7 @@ describeDb('money: the nightly wallet check', () => {
       .post('/api/v1/payments/topup-requests')
       .set(shop())
       .set('Idempotency-Key', idempotencyKey)
-      .send({ amountPaisa, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP' });
+      .send({ amountPaisa, payerName: 'Ahmed Raza', payerChannel: 'BANK_APP', proofFileId: daProof });
   }
 
   function approve(paymentId: string, bankReference: string, bankAmountPaisa: number, who = office()) {
@@ -235,11 +240,12 @@ describeDb('money: the nightly wallet check', () => {
     await normalDay();
     // More of the day: DB tops up and the office corrects it; a top-up is rejected.
     const dbShop = authHeader(std.DB.actor);
+    const dbProof = await seedProofFile(db(), { userId: std.DB.userId, distributorId: std.DB.id });
     const dbRequest = await http()
       .post('/api/v1/payments/topup-requests')
       .set(dbShop)
       .set('Idempotency-Key', key('a', 1))
-      .send({ amountPaisa: 300000, payerName: 'Bilal Khan', payerChannel: 'EASYPAISA_APP' })
+      .send({ amountPaisa: 300000, payerName: 'Bilal Khan', payerChannel: 'EASYPAISA_APP', proofFileId: dbProof.id })
       .expect(201);
     await approve(dbRequest.body.id, 'EP-2001-0001', 250000).expect(200);
     const rejected = await topupRequest(100000, key('a', 2)).expect(201);

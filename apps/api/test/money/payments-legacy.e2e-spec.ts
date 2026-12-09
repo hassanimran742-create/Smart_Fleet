@@ -2,9 +2,12 @@
  * Payment routes kept for the installed 0.1.0 apps and the old office screen (API_CONTRACT §7.2, §7.9,
  * Appendix A): the switched-off webhook, the legacy top-up, bank-proof and verify routes, and the
  * company account that only the logged CLI can change. TOP-025, TOP-026 and TOP-027.
+ * b1208 (change 9): the legacy bank-proof runs the rules of `POST /payments/:id/proof` (audited, repeat-safe), so
+ * the 0.1.0 app adds its receipt later and the office then approves (TOP-035).
  */
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { FilesService } from '../../src/modules/files/files.service';
 import { SettingsService } from '../../src/modules/settings/settings.service';
 import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
@@ -22,6 +25,9 @@ describeDb('money: legacy payment routes', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
+    // Uploads go to a stubbed object store (no bucket needed; URLs are still signed for real).
+    const s3 = (app.get(FilesService) as unknown as { s3: { send: (command: unknown) => Promise<unknown> } }).s3;
+    jest.spyOn(s3, 'send').mockImplementation(async () => ({}));
   });
 
   beforeEach(async () => {
@@ -106,9 +112,18 @@ describeDb('money: legacy payment routes', () => {
       .set(shop())
       .send({ proofUrl: `http://localhost:9000/smartfleet/${mine.storageKey}` })
       .expect(200);
-    expect(attached.body).toMatchObject({ id: row.id, status: 'PENDING' });
+    expect(attached.body).toMatchObject({ id: row.id, status: 'PENDING', hasProof: true, needsProof: false, allowedActions: ['ADD_PROOF'] });
+    expect(attached.headers['x-already-applied']).toBeUndefined();
     expect(attached.body.proofUrl).toEqual(expect.stringContaining(mine.storageKey));
     expect((await db().payment.findUniqueOrThrow({ where: { id: row.id } })).proofFileId).toBe(mine.id);
+    // b1208: audited like the new route; the same file again changes nothing and writes no second row.
+    const added = await auditRows('topup.proof_add');
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ actorUserId: std.DA.userId, resourceType: 'Payment', resourceId: row.id, distributorId: std.DA.id });
+    expect(added[0].diff).toMatchObject({ shortCode: 'AG-T001', replaced: false, before: { proofFileId: null }, after: { proofFileId: mine.id } });
+    const again = await http().post(`/api/v1/payments/${row.id}/bank-proof`).set(shop()).send({ proofUrl: mine.storageKey }).expect(200);
+    expect(again.headers['x-already-applied']).toBe('true');
+    expect(await auditRows('topup.proof_add')).toHaveLength(1);
     const other = await http().post(`/api/v1/payments/${row.id}/bank-proof`).set(authHeader(std.DB.actor)).send({ proofUrl: mine.storageKey }).expect(404);
     expect(other.body.code).toBe('NOT_FOUND');
     // Someone else's upload can't be attached.
@@ -128,12 +143,52 @@ describeDb('money: legacy payment routes', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].reason).toBe('Rejected through the legacy verify route');
     expect(await db().ledgerEntry.count({ where: { paymentId: row.id } })).toBe(0);
-    // A proof can't be attached once the request was handled.
-    expect((await http().post(`/api/v1/payments/${row.id}/bank-proof`).set(shop()).send({ proofUrl: mine.storageKey }).expect(409)).body.code).toBe(
-      'TOPUP_NOT_PENDING',
-    );
+    // b1208: once the request was handled, its own screenshot again is a harmless repeat (200, X-Already-Applied),
+    // and another picture is refused; the shop never learns which office user decided.
+    const same = await http().post(`/api/v1/payments/${row.id}/bank-proof`).set(shop()).send({ proofUrl: mine.storageKey }).expect(200);
+    expect(same.headers['x-already-applied']).toBe('true');
+    const second = await upload(std.DA.userId);
+    const handled = await http().post(`/api/v1/payments/${row.id}/bank-proof`).set(shop()).send({ proofUrl: second.storageKey }).expect(409);
+    expect(handled.body).toMatchObject({ code: 'TOPUP_NOT_PENDING', details: { status: 'REJECTED', reviewedBy: null } });
+    expect((await db().payment.findUniqueOrThrow({ where: { id: row.id } })).proofFileId).toBe(mine.id);
+    expect(await auditRows('topup.proof_add')).toHaveLength(1);
     // The legacy verify is office only (DISPATCHER no longer gets in).
     await http().post(`/api/v1/payments/${row.id}/verify`).set(shop()).send({ approve: false }).expect(403);
+  });
+
+  it('TOP-035 the installed 0.1.0 app adds its receipt later through the old route, audited', async () => {
+    const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]), Buffer.alloc(2048, 0x35)]);
+    const bank = (bankReference: string) => ({ bankReference, bankAmountPaisa: 500000, bankTime: new Date(Date.now() - 60_000).toISOString() });
+    // Step 1: the legacy create never carries a screenshot.
+    const started = await http().post('/api/v1/payments/topup').set(shop()).send({ amountPaisa: 500000, provider: 'BANK_MANUAL' }).expect(201);
+    const id = started.body.paymentId as string;
+    expect(await db().payment.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'PENDING', proofFileId: null, proofUrl: null });
+    // Step 2: so the office can't approve it yet; nothing moves.
+    const waiting = await http().post(`/api/v1/payments/${id}/approve`).set(office()).send(bank('FT-0035-0001')).expect(409);
+    expect(waiting.body).toMatchObject({ code: 'TOPUP_PROOF_REQUIRED', message: "Waiting for the shop's screenshot." });
+    expect((await db().payment.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
+    expect(await db().ledgerEntry.count({ where: { paymentId: id } })).toBe(0);
+    expect(await db().payment.count({ where: { bankReferenceKey: 'FT00350001' } })).toBe(0);
+    // Step 3: "Upload receipt": the 0.1.0 upload (no purpose: a shop's upload is a TOP-UP screenshot), then
+    // bank-proof with the URL it returned.
+    const up = await http().post('/api/v1/files/upload').set(shop()).attach('file', JPEG, { filename: 'slip.jpg', contentType: 'image/jpeg' }).expect(201);
+    const proof = await http().post(`/api/v1/payments/${id}/bank-proof`).set(shop()).send({ proofUrl: up.body.url }).expect(200);
+    expect(proof.headers['x-already-applied']).toBeUndefined();
+    expect(proof.body).toMatchObject({ id, status: 'PENDING', hasProof: true, needsProof: false });
+    expect(proof.body.proofUrl).toEqual(expect.stringContaining(up.body.key));
+    const rows = await auditRows('topup.proof_add');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorKind: 'USER', actorUserId: std.DA.userId, resourceId: id, distributorId: std.DA.id });
+    expect(rows[0].diff).toMatchObject({ replaced: false, before: { proofFileId: null }, after: { proofFileId: up.body.fileId } });
+    // Step 4: the app's retry is a repeat.
+    const repeat = await http().post(`/api/v1/payments/${id}/bank-proof`).set(shop()).send({ proofUrl: up.body.url }).expect(200);
+    expect(repeat.headers['x-already-applied']).toBe('true');
+    expect(await auditRows('topup.proof_add')).toHaveLength(1);
+    // Step 5: now the office approves, against that screenshot.
+    const approved = await http().post(`/api/v1/payments/${id}/approve`).set(office()).send(bank('FT-0035-0002')).expect(200);
+    expect(approved.body.payment).toMatchObject({ status: 'SUCCESS', hasProof: true, needsProof: false, allowedActions: [] });
+    expect((await auditRows('topup.approve'))[0].diff).toMatchObject({ proofFileId: up.body.fileId });
+    expect(await balanceOf(std.DA.id)).toBe(1_000_000n);
   });
 
   it('TOP-026 the old office list keeps its shape, office only, and its "Rejected" filter finds new rejections', async () => {

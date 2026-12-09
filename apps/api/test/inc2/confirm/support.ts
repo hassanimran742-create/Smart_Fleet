@@ -403,8 +403,18 @@ export class SpyProvider implements MessagingProvider {
   readonly calls: OutboundRequest[] = [];
   next: SendResult | ((req: OutboundRequest) => Promise<SendResult> | SendResult) = { kind: 'SKIPPED', reason: 'MOCK_PROVIDER' };
   private readonly mock = new MockMessagingProvider();
+  /** b1208 (U-22): an SMS company that really delivers (`smsOk` follows test mode), or the mock (false, the default). */
+  delivers: boolean;
+  /** b1208: replies come back through the webhook (the mock's default: true). */
+  supportsReplies: boolean;
 
-  constructor(readonly name = 'mock') {}
+  constructor(
+    readonly name = 'mock',
+    opts: { delivers?: boolean; supportsReplies?: boolean } = {},
+  ) {
+    this.delivers = opts.delivers ?? false;
+    this.supportsReplies = opts.supportsReplies ?? true;
+  }
 
   supports(): boolean {
     return true;
@@ -431,4 +441,59 @@ export function withSpyProvider(spy: MessagingProvider) {
 /** The messaging service of an app (to shorten the provider's time limit in a test). */
 export function messagingOf(app: INestApplication): MessagingServiceImpl {
   return app.get(MessagingServiceImpl);
+}
+
+// ---------- b1208 additions (changes 4–7) ----------
+
+/** b1208: the cases of one kind (or every case kind), oldest first. */
+export async function casesOfKind(kind: 'CUSTOMER_PROBLEM' | 'CUSTOMER_HAD_NONE' | 'CUSTOMER_NO_ANSWER', orderId?: string) {
+  return getTestPrisma().alert.findMany({
+    where: { alertType: kind, ...(orderId ? { resourceId: orderId } : {}) },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+}
+
+/** b1208: an order's recipients (`confirmation_recipients`), oldest first. */
+export async function recipientsOf(orderId: string) {
+  const row = await getTestPrisma().deliveryConfirmation.findUnique({ where: { orderId }, select: { id: true } });
+  if (!row) return [];
+  return getTestPrisma().confirmationRecipient.findMany({ where: { confirmationId: row.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+}
+
+/** b1208: the texts received for an order (`inbound_messages`), oldest first. */
+export async function repliesOf(orderId?: string) {
+  if (!orderId) return getTestPrisma().inboundMessage.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  const row = await getTestPrisma().deliveryConfirmation.findUnique({ where: { orderId }, select: { id: true } });
+  if (!row) return [];
+  return getTestPrisma().inboundMessage.findMany({ where: { confirmationId: row.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+}
+
+/**
+ * b1208: several orders delivered on ONE trip of DR1 (a multi-order trip), each visit finished as the stop finish
+ * does it (`finishDelivery`). Each order is a 1 × 11.8 kg order of C1, C2, C3… in turn (default 3 orders).
+ */
+export async function deliverOnOneTrip(
+  app: INestApplication,
+  std: StandardData,
+  opts: { orders?: number; deliver?: boolean[] } = {},
+): Promise<{ trip: TestTrip; deliveries: X1Delivery[] }> {
+  const clients = [std.C1, std.C2, std.C1, std.C2];
+  const count = opts.orders ?? 3;
+  const orders: TestOrder[] = [];
+  for (let i = 0; i < count; i++) {
+    orders.push(
+      await createOrder({ distributor: std.DA, client: clients[i % clients.length], feePaisa: X1_FEE_PAISA, lines: [{ cylinderTypeId: std.sizes.kg11_8, fullCount: 1 }] }),
+    );
+  }
+  const trip = await createTrip({ driver: std.DR1, distributor: std.DA, orders });
+  const cylinders = await registerCylinders({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, count });
+  await loadVan({ trip, driver: std.DR1, cylinders, finishLoading: true });
+  const deliveries: X1Delivery[] = [];
+  for (let i = 0; i < count; i++) {
+    const order = orders[i];
+    await handOver({ trip, order, driver: std.DR1, cylinders: [cylinders[i]] });
+    const delivery: X1Delivery = { order, trip, stopId: trip.deliveryStopFor(order.id), given: [cylinders[i]], issued: null, confirmationId: null, token: null };
+    deliveries.push(opts.deliver?.[i] === false ? delivery : await finishDelivery(app, delivery, std.DR1.userId));
+  }
+  return { trip, deliveries };
 }

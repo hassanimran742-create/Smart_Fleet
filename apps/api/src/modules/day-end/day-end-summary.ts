@@ -12,7 +12,9 @@ import { compareSizes, toCylinderSize } from '../pricing/size-label';
  *   cylinder is "Missing", so it is in none of them); `inStore.bySize` per size, lightest first.
  * - `deliveredToday` / `takenBackToday` / `receivedToday`: moves of its cylinders in that business day
  *   (start inclusive, end exclusive): hand-overs to customers (DELIVERED), take-backs (PICKED_UP_EMPTY), and
- *   the store's receive scans into its store (SCAN_IN).
+ *   the store's receive scans into its store (SCAN_IN). b1208 (change 2b): `deliveredToday` is net of the
+ *   driver's undos (HANDOVER_UNDONE) over the same range and distributor, never below 0. An approved day reads
+ *   its frozen totals, so a later undo shows on the next day's sheet.
  */
 
 export interface DayCounts {
@@ -28,7 +30,7 @@ export async function countDay(
   db: Db,
   p: { distributorId: string; homeStoreId: string; range: { start: Date; end: Date } },
 ): Promise<DayCounts> {
-  const [groups, delivered, takenBack, received] = await Promise.all([
+  const [groups, delivered, undone, takenBack, received] = await Promise.all([
     db.cylinder.groupBy({
       by: ['cylinderTypeId', 'custodyType', 'state'],
       where: { distributorId: p.distributorId },
@@ -36,6 +38,9 @@ export async function countDay(
     }),
     db.cylinderEvent.count({
       where: { eventType: CylinderEventType.DELIVERED, createdAt: { gte: p.range.start, lt: p.range.end }, cylinder: { distributorId: p.distributorId } },
+    }),
+    db.cylinderEvent.count({
+      where: { eventType: CylinderEventType.HANDOVER_UNDONE, createdAt: { gte: p.range.start, lt: p.range.end }, cylinder: { distributorId: p.distributorId } },
     }),
     db.cylinderEvent.count({
       where: { eventType: CylinderEventType.PICKED_UP_EMPTY, createdAt: { gte: p.range.start, lt: p.range.end }, cylinder: { distributorId: p.distributorId } },
@@ -83,7 +88,7 @@ export async function countDay(
       },
       onVans: byPlace.VAN,
       withCustomers: byPlace.CUSTOMER,
-      deliveredToday: delivered,
+      deliveredToday: Math.max(0, delivered - undone),
       takenBackToday: takenBack,
       receivedToday: received,
     },

@@ -181,6 +181,8 @@ export const common = {
     clientApp: 'Customer app sign-in',
     confirmations: 'Customer confirmation',
     dayEnd: 'Day-end',
+    /** b1208: `cylinders.shopRegistration.enabled`. */
+    addCylinders: 'Shops add cylinders',
   },
   legacy: {
     movedTitle: 'This screen has moved',

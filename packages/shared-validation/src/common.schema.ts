@@ -2,8 +2,11 @@ import { z } from 'zod';
 import type { ValidationCode } from './messages';
 
 /** Empty or blank optional fields (installed apps send `""`) count as not sent. */
-const blankToUndefined = (value: unknown): unknown =>
+export const blankToUndefined = (value: unknown): unknown =>
   value === null || (typeof value === 'string' && value.trim() === '') ? undefined : value;
+
+/** b1208: a blank field on update means "remove it" (null); absent (undefined) stays absent. */
+export const blankToNull = (value: unknown): unknown => (typeof value === 'string' && value.trim() === '' ? null : value);
 
 /** A database id. */
 export const uuidSchema = z.string().trim().uuid();

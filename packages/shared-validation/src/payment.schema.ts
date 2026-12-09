@@ -7,6 +7,7 @@ import {
   requireNoteFor,
   rupeeAmountSchema,
   textSchema,
+  uuidSchema,
 } from './common.schema';
 import { ADMIN_TOPUP_TABS, PAYER_CHANNELS, PAYMENT_PROVIDERS, TOPUP_REJECT_REASONS } from './internal/codes';
 
@@ -27,6 +28,10 @@ export const manualBankProofSchema = z.object({
   proofUrl: z.string().url(),
   bankRef: z.string().min(3).max(64),
 });
+
+/** b1208: `POST /payments/:id/proof` (distributor): the screenshot of an own request being checked (API_CONTRACT §7.9). */
+export const topupProofSchema = z.object({ proofFileId: uuidSchema });
+export type TopupProofInput = z.infer<typeof topupProofSchema>;
 
 /** Legacy `POST /payments/:id/bank-proof` `{ proofUrl }`: the URL or key of the caller's own upload. */
 export const bankProofSchema = z.object({

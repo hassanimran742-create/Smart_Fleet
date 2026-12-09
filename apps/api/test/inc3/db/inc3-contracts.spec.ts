@@ -45,7 +45,7 @@ import { AppError } from '../../../src/common/errors/app-error';
 import { AuditLogService } from '../../../src/modules/audit-log/audit-log.service';
 import { isEditableOverApi, isShipped, RELEASE_INCREMENT, SETTINGS } from '../../../src/modules/settings/registry';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
-import { APP_SEEN_MIGRATION, FLAT_COST_MIGRATION, INC2_SCHEMA, INC3_MIGRATION, INC3_SCHEMA, MIGRATIONS_DIR } from '../../helpers/migrations';
+import { APP_SEEN_MIGRATION, FLAT_COST_MIGRATION, INC2_SCHEMA, INC3_MIGRATION, INC3_SCHEMA, MIGRATIONS_DIR, OWNER_BATCH_1208_MIGRATION } from '../../helpers/migrations';
 
 const API_DIR = path.resolve(__dirname, '..', '..', '..');
 
@@ -93,7 +93,10 @@ describe('Inc 3 settings (API_CONTRACT §6, §10)', () => {
 
   it('this build ships Increment 3: dayEnd.enabled is live, editable, public, and on by default', () => {
     expect(RELEASE_INCREMENT).toBe(3);
-    expect(INC3_KEYS).toEqual(['dayEnd.enabled']);
+    // b1208 (U-06): the top-up screenshot switch and shop registration are inc-3 keys too, in SETTING_KEYS order.
+    expect(INC3_KEYS).toEqual(['topup.proofRequired', 'dayEnd.enabled', 'cylinders.shopRegistration.enabled']);
+    expect(SETTINGS['topup.proofRequired']).toMatchObject({ default: true, public: false, editable: false, inc: 3, type: 'boolean' });
+    expect(SETTINGS['cylinders.shopRegistration.enabled']).toMatchObject({ default: true, public: true, editable: true, inc: 3, type: 'boolean' });
     expect(isShipped('dayEnd.enabled')).toBe(true);
     expect(isEditableOverApi('dayEnd.enabled')).toBe(true);
     expect(SETTINGS['dayEnd.enabled']).toMatchObject({ default: true, public: true, editable: true, inc: 3, type: 'boolean' });
@@ -429,9 +432,10 @@ describe('the day-end sheet rules (shared-utils, API_CONTRACT §10.2)', () => {
   });
 
   it('the sheet layout is one contract: the names, the headers in DAY-001 order, the About keys and the limits', () => {
+    // b1208 (change 8): the Extra cylinders sheet's name and headers stay for format 1 only (format 2 writes none).
     expect(types.DAY_SHEET_NAMES).toEqual({ CYLINDERS: 'Cylinders', EXTRA: 'Extra cylinders', ABOUT: 'About' });
     expect(types.DAY_SHEET_CYLINDER_HEADERS).toEqual([
-      'Cylinder number',
+      'Cylinder',
       'Size',
       'App says: where',
       'App says: state',
@@ -441,7 +445,8 @@ describe('the day-end sheet rules (shared-utils, API_CONTRACT §10.2)', () => {
     ]);
     expect(types.DAY_SHEET_EXTRA_HEADERS).toEqual(['Cylinder number', 'Size', 'State']);
     expect(types.DAY_SHEET_ABOUT_KEYS).toEqual(['format', 'distributorId', 'distributorCode', 'businessDate', 'sheetFileId']);
-    expect(types.DAY_SHEET_FORMAT).toBe('smart-fleet-day-end/1');
+    expect(types.DAY_SHEET_FORMAT).toBe('smart-fleet-day-end/2');
+    expect(types.DAY_SHEET_FORMAT_1).toBe('smart-fleet-day-end/1');
     expect(types.DAY_SHEET_LIMITS).toMatchObject({ maxBytes: 2_097_152, maxMb: 2, maxRowsPerSheet: 20_000, maxListedRowErrors: 100, reasonMin: 3, reasonMax: 200 });
   });
 
@@ -450,9 +455,9 @@ describe('the day-end sheet rules (shared-utils, API_CONTRACT §10.2)', () => {
       PLACE_UNKNOWN: "Where: use In my store, On driver's van, With customer or Missing.",
       STATE_UNKNOWN: 'State: use Full, Empty, Part-filled or Damaged.',
       REASON_REQUIRED: 'Write why this row is different.',
-      NOT_ON_LIST: 'Not your cylinder. Put new numbers on Extra cylinders.',
+      NOT_ON_LIST: 'Not on your list. Add new cylinders in the app.',
       DUPLICATE_NUMBER: 'This number is on the sheet twice.',
-      NUMBER_INVALID: "This isn't a cylinder number.",
+      NUMBER_INVALID: "Don't change the Cylinder column.",
       OTHER_SHOP_NUMBER: "Another shop's label. Call the office.",
       ON_LIST: 'Already on the Cylinders sheet. Fill in its row there.',
       SIZE_UNKNOWN: 'Pick a size from the list, like 11.8 kg.',
@@ -506,7 +511,7 @@ describe('the inc3 migration file', () => {
 
   it('is the last migration of the Increment 3 release (users_app_seen and flat_delivery_cost come next), UTF-8 without a BOM, with LF line endings', () => {
     const names = fs.readdirSync(MIGRATIONS_DIR).filter((name) => /^\d{14}_/.test(name)).sort();
-    expect(names.slice(names.indexOf(INC3_MIGRATION))).toEqual([INC3_MIGRATION, APP_SEEN_MIGRATION, FLAT_COST_MIGRATION]);
+    expect(names.slice(names.indexOf(INC3_MIGRATION))).toEqual([INC3_MIGRATION, APP_SEEN_MIGRATION, FLAT_COST_MIGRATION, OWNER_BATCH_1208_MIGRATION]);
     const bytes = fs.readFileSync(file);
     expect(bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
     expect(bytes.includes(Buffer.from('\r\n'))).toBe(false);

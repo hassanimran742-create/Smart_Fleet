@@ -45,6 +45,7 @@ import { OrderRow } from './shared/OrderRow';
 import { useClients, useOrderPages } from './shared/queries';
 import { usePullRefresh, useRefetchOnReturn } from './shared/refresh';
 import { savedAtText } from './shared/StaleNotice';
+import { oldestNeedingScreenshot } from './topup/proofModel';
 
 /** Home shows at most this many active orders; "+n more" opens My orders (shop spec §D item 6). */
 const ACTIVE_ROWS = 3;
@@ -56,9 +57,14 @@ const ACTIVE_ROWS = 3;
  * status rows, each only while its feature is on (Inc 2/3 spec §2.1): the red customer problems row
  * first, then Receive from driver with what is coming back (polled with `store.incoming`), then the
  * Day-end sheet, naming the day that waits for the shop (red when the office sent it back) or today's
- * state, and opening that day. Then four tiles (My orders with its count, Customers, History, Refills),
- * up to three active orders, and "New order" as the one main button, or "Call office" while the store
- * isn't set up.
+ * state, and opening that day. Then the tiles (My orders with its count, Customers, History, Refills,
+ * Cylinders), up to three active orders, and "New order" as the one main button, or "Call office" while
+ * the store isn't set up.
+ *
+ * b1208: the problems row counts every kind (`/alerts/mine?type=CASES`) and no longer waits for
+ * `features.confirmations` ("Customer had none" needs no confirmation); one problem opens its order, more
+ * open S15. The wallet card's row reads "Screenshot needed" while a top-up waits for its screenshot, and
+ * opens the oldest one (change 9). A fifth tile, Cylinders (change 8); Refills takes the `fuel` icon.
  */
 export function DistributorHomeScreen() {
   const { t } = useTranslation();
@@ -75,13 +81,8 @@ export function DistributorHomeScreen() {
   // "Get started" asks for the customers only when nothing is under way, so most shops never fetch it here.
   const quiet = !!data && data.orders.active === 0 && data.orders.deliveredToday === 0;
   const clients = useClients({ enabled: quiet });
-  // [Inc 2] Open customer problems, only while confirmations are switched on (S15).
-  const confirmationsOn = config.features.confirmations;
-  const cases = useQuery<Page<CaseDto>, ApiError>({
-    queryKey: qk.cases.mine,
-    queryFn: fetchMyCases,
-    enabled: confirmationsOn,
-  });
+  // [Inc 2] Open customer problems (S15). b1208: every kind, always asked (U-20).
+  const cases = useQuery<Page<CaseDto>, ApiError>({ queryKey: qk.cases.mine, queryFn: fetchMyCases });
   // [Inc 2] What the vans are bringing back (S13), polled every 15 s while Home is focused.
   const scanFlowOn = config.features.scanFlow;
   const incomingPoll = useFocusedInterval(POLL_MS.storeIncoming, scanFlowOn);
@@ -107,7 +108,7 @@ export function DistributorHomeScreen() {
         refetchHome(),
         activeCount > 0 ? refetchActive() : undefined,
         quiet ? refetchClients() : undefined,
-        confirmationsOn ? refetchCases() : undefined,
+        refetchCases(),
         scanFlowOn ? refetchIncoming() : undefined,
         dayEndOn ? refetchDayEnd() : undefined,
       ]),
@@ -120,7 +121,6 @@ export function DistributorHomeScreen() {
       refetchDayEnd,
       activeCount,
       quiet,
-      confirmationsOn,
       scanFlowOn,
       dayEndOn,
     ],
@@ -134,7 +134,7 @@ export function DistributorHomeScreen() {
     navigation.setOptions({ title: businessName ? t('home.greeting', { name: businessName }) : t('common.appName') });
   }, [navigation, businessName, t]);
 
-  const openCases = confirmationsOn ? cases.data?.items ?? [] : [];
+  const openCases = cases.data?.items ?? [];
   // A failed /store/incoming with nothing saved hides its row; the wallet card's strip says the rest.
   const vans = scanFlowOn ? incoming.data?.vans : undefined;
   const coming = vans ? cylindersComing(vans) : 0;
@@ -174,6 +174,7 @@ export function DistributorHomeScreen() {
           onBeingChecked={(one) =>
             one ? navigation.navigate('TopupStatus', { id: one.id }) : navigation.navigate('Wallet', { filter: 'topups' })
           }
+          onNeedsScreenshot={(payment) => navigation.navigate('TopupStatus', { id: payment.id })}
         />
 
         {showGetStarted && data ? (
@@ -246,12 +247,18 @@ export function DistributorHomeScreen() {
               ? [
                   <HomeTile
                     key="refills"
-                    icon="cylinder"
+                    icon="fuel"
                     label={t('home.tiles.refills')}
                     onPress={() => navigation.navigate('Refills')}
                   />,
                 ]
               : []),
+            <HomeTile
+              key="cylinders"
+              icon="cylinder"
+              label={t('home.tiles.cylinders')}
+              onPress={() => navigation.navigate('Cylinders')}
+            />,
           ]}
         </TileGrid>
 
@@ -278,21 +285,25 @@ interface WalletCardProps {
   onAddMoney: () => void;
   /** Opens the one top-up being checked, or History on "Top-ups" when there are several. */
   onBeingChecked: (one: PaymentDto | null) => void;
+  /** b1208: opens the top-up that waits for its screenshot. */
+  onNeedsScreenshot: (payment: PaymentDto) => void;
 }
 
 /** The wallet card (agreed sample screen 1): brand background, white text, never "Rs 0" while loading. */
-function WalletCard({ wallet, loading, failed, savedAt, onRetry, onAddMoney, onBeingChecked }: WalletCardProps) {
+function WalletCard({ wallet, loading, failed, savedAt, onRetry, onAddMoney, onBeingChecked, onNeedsScreenshot }: WalletCardProps) {
   const { t } = useTranslation();
   const bannerShowing = useNoConnection();
   const pendingCount = wallet?.pendingTopupCount ?? 0;
   const showPending = !!wallet && isPositivePaisa(wallet.pendingTopupPaisa);
-  // With one request being checked, the row opens it; the id comes from the shop's top-up list.
+  // The shop's top-up list, whenever one is being checked: one being checked opens itself, and (b1208)
+  // one that waits for its screenshot turns the row into "Screenshot needed".
   const mine = useQuery<PaymentDto[], ApiError>({
     queryKey: qk.topups.mine,
     queryFn: fetchMyTopups,
-    enabled: showPending && pendingCount === 1,
+    enabled: showPending,
   });
   const onePending = pendingCount === 1 ? mine.data?.find((p) => p.stage === 'BEING_CHECKED') ?? null : null;
+  const needsShot = showPending ? oldestNeedingScreenshot(mine.data) : null;
   // Nothing saved and no connection: the card says so at once, not after the retries (which go on).
   const unavailable = failed || (!wallet && loading && bannerShowing);
 
@@ -334,7 +345,23 @@ function WalletCard({ wallet, loading, failed, savedAt, onRetry, onAddMoney, onB
         </View>
       ) : null}
 
-      {showPending ? (
+      {needsShot ? (
+        <Pressable
+          onPress={() => onNeedsScreenshot(needsShot)}
+          accessibilityRole="button"
+          accessibilityHint={t('wallet.card.needsScreenshotHint')}
+          android_ripple={{ color: colors.rippleOnBrand }}
+          style={styles.pendingRow}
+          testID="home.needsScreenshot"
+        >
+          <Icon name="photo" size={20} tone="onBrand" />
+          <Text tone="onBrand" style={styles.flex}>
+            {t('topup.status.needsScreenshot')}
+          </Text>
+          <MoneyText paisa={needsShot.amountPaisa} variant="bodyStrong" tone="onBrand" />
+          <Icon name="chevron" size={20} tone="onBrand" />
+        </Pressable>
+      ) : showPending ? (
         <Pressable
           onPress={() => onBeingChecked(onePending)}
           accessibilityRole="button"

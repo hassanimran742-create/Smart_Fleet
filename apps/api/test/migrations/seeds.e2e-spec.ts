@@ -1,10 +1,11 @@
 /**
  * MIG-011: the old demo seed refuses to run and changes nothing, and seed.ts refuses production
  * (DATA_MODEL §2.5 "Seeds", API_CONTRACT §3.7, §10.3, G11-13). The scripts run as npm runs them.
+ * b1208 (change 8, cylinders.md §5.8): the development seed adds the two makers ALP and BET, once.
  */
 import { spawnSync } from 'child_process';
 import { UserStatus } from '@prisma/client';
-import { API_DIR, getTestPrisma } from '../helpers/db';
+import { API_DIR, getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
 import { createUser } from '../helpers/factories';
 import { createStandardData } from '../helpers/standard-data';
@@ -60,5 +61,30 @@ describeDb('migrations: seeds', () => {
     expect(nodeProd.code).toBe(1);
     expect(nodeProd.output).toContain('seed.ts is for development and test servers');
     expect(await snapshot()).toEqual(before);
+  }, 600_000);
+
+  it('MIG-011 b1208 the development seed adds the makers ALP and BET once, and a second run leaves them as they are', async () => {
+    // After MIG-011 (whose fixture holds the seeded admin's phone): a clean database.
+    await resetDb();
+    const db = getTestPrisma();
+    const makers = () =>
+      db.cylinderMaker.findMany({ select: { id: true, name: true, nameKey: true, shortName: true, isActive: true }, orderBy: { shortName: 'asc' } });
+
+    const first = npmRun('seed', { APP_ENV: 'development' });
+    expect(first.code).toBe(0);
+    expect(first.output).toContain('Seeded cylinder makers: ALP Alpha Cylinders, BET Beta Cylinders');
+    const seeded = await makers();
+    expect(seeded.map((m) => [m.shortName, m.name, m.nameKey, m.isActive])).toEqual([
+      ['ALP', 'Alpha Cylinders', 'alphacylinders', true],
+      ['BET', 'Beta Cylinders', 'betacylinders', true],
+    ]);
+
+    // The office renamed ALP; a second run adds nothing beside it and changes neither maker.
+    await db.cylinderMaker.update({ where: { id: seeded[0].id }, data: { name: 'Alpha Gas Cylinders', nameKey: 'alphagascylinders' } });
+    const renamed = await makers();
+    const second = npmRun('seed', { APP_ENV: 'development' });
+    expect(second.code).toBe(0);
+    expect(await makers()).toEqual(renamed);
+    expect(renamed.map((m) => m.id)).toEqual(seeded.map((m) => m.id));
   }, 600_000);
 });

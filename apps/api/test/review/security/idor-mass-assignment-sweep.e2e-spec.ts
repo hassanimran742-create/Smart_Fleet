@@ -6,6 +6,10 @@
  *   nothing of DB's changes.
  * - DR2 calls every driver route with DR1's trip, stop, order and refill: 404, nothing moves.
  * - Extra body fields that would change the owner, the price, the status or the role are dropped.
+ *
+ * b1208 (BUILD_SPEC §7.3 S4): the batch's new routes. S4's own rows (a customer's other people and second number,
+ * a top-up's screenshot) always run; the rows of the routes S1, S2 and S3 build run unless B1208_ALL_ROUTES=0,
+ * on by default since the server gate G1 merged S1–S4.
  */
 import type { INestApplication } from '@nestjs/common';
 import { systemActor } from '../../../src/common/auth/actor';
@@ -16,6 +20,7 @@ import { createTestApp } from '../../helpers/app';
 import { authHeader } from '../../helpers/auth';
 import { getTestPrisma, resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { seedProofFile } from '../../helpers/factories';
 import { http, type TestRequest, type TestResponse } from '../../helpers/http';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT, x1OrderBody, type StandardData } from '../../helpers/standard-data';
 import { APP_BOOT_TIMEOUT_MS, TEST_TIMEOUT_MS } from '../../security/security-helpers';
@@ -26,6 +31,9 @@ const KEY = (n: number) => `9e5e1111-0000-4000-8000-${String(n).padStart(12, '0'
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]), Buffer.alloc(2048, 0x41)]);
 
 type Call = [method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string, body?: Record<string, unknown>];
+
+/** b1208: rows of routes another server lane builds (S1, S2, S3); on by default since G1 merged S1–S4 (B1208_ALL_ROUTES=0 skips them). */
+const itAllRoutes = process.env.B1208_ALL_ROUTES === '0' ? it.skip : it;
 
 describeDb('review security: IDOR and mass-assignment sweep', () => {
   let app: INestApplication;
@@ -79,17 +87,33 @@ describeDb('review security: IDOR and mass-assignment sweep', () => {
     const cylinder = await db().cylinder.create({
       data: { serial: 'BG-C0001', qrCode: 'BG-C0001-QR', distributorId: std.DB.id, cylinderTypeId: std.sizes.kg11_8, state: 'FULL', custodyType: 'STORE', custodyId: std.DB.homeStoreId },
     });
-    return { order: order.body.id as string, file: file.body.fileId as string, fileKey: file.body.key as string, topup: topup.body.id as string, station: station.body.id as string, refill: refill.body.id as string, cylinder };
+    // b1208: an "other person" saved on Hina (a driver adds one at the door).
+    const contact = await db().clientContact.create({
+      data: { clientId: std.C3.id, distributorId: std.DB.id, name: 'Hina neighbour', phoneE164: '+923015550103', addedByUserId: std.DR2.userId },
+    });
+    return {
+      order: order.body.id as string,
+      file: file.body.fileId as string,
+      fileKey: file.body.key as string,
+      topup: topup.body.id as string,
+      station: station.body.id as string,
+      refill: refill.body.id as string,
+      cylinder,
+      contact: contact.id,
+    };
   }
 
   it('REV-SEC-SWEEP DA gets 404 on every route that names one of DB\'s records, and nothing of DB\'s changes', async () => {
     const b = await bilalRecords();
     const shop = authHeader(std.DA.actor);
+    const ownPicture = await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id });
     const before = {
       order: await db().order.findUniqueOrThrow({ where: { id: b.order } }),
       topup: await db().payment.findUniqueOrThrow({ where: { id: b.topup } }),
       refill: await db().fillingOrder.findUniqueOrThrow({ where: { id: b.refill } }),
       addresses: await db().clientAddress.count({ where: { clientId: std.C3.id } }),
+      hina: await db().client.findUniqueOrThrow({ where: { id: std.C3.id } }),
+      contacts: await db().clientContact.findMany({ where: { clientId: std.C3.id } }),
     };
     const calls: Array<[Call, number, string]> = [
       [['get', `/orders/${b.order}`], 404, 'NOT_FOUND'],
@@ -108,6 +132,11 @@ describeDb('review security: IDOR and mass-assignment sweep', () => {
       [['patch', `/filling-orders/${b.refill}/cancel`, { reason: 'Not mine' }], 404, 'NOT_FOUND'],
       [['get', `/cylinders/by-qr/${b.cylinder.qrCode}`], 404, 'NOT_FOUND'],
       [['get', `/custody/cylinders/${b.cylinder.id}/history`], 404, 'NOT_FOUND'],
+      // b1208: a top-up's screenshot (even DA's own picture), a customer's other people and second number.
+      [['post', `/payments/${b.topup}/proof`, { proofFileId: ownPicture.id }], 404, 'NOT_FOUND'],
+      [['get', `/clients/${std.C3.id}/contacts`], 404, 'CLIENT_NOT_FOUND'],
+      [['delete', `/clients/${std.C3.id}/contacts/${b.contact}`], 404, 'CLIENT_NOT_FOUND'],
+      [['patch', `/clients/${std.C3.id}`, { secondPhone: '0321 5550102' }], 404, 'CLIENT_NOT_FOUND'],
     ];
     let n = 0;
     for (const [call, status, code] of calls) {
@@ -129,6 +158,9 @@ describeDb('review security: IDOR and mass-assignment sweep', () => {
     expect(await db().payment.findUniqueOrThrow({ where: { id: b.topup } })).toEqual(before.topup);
     expect(await db().fillingOrder.findUniqueOrThrow({ where: { id: b.refill } })).toEqual(before.refill);
     expect(await db().clientAddress.count({ where: { clientId: std.C3.id } })).toBe(before.addresses);
+    expect(await db().client.findUniqueOrThrow({ where: { id: std.C3.id } })).toEqual(before.hina);
+    expect(await db().clientContact.findMany({ where: { clientId: std.C3.id } })).toEqual(before.contacts);
+    expect(await db().auditLog.count({ where: { action: { in: ['topup.proof_add', 'client.contact_remove', 'client.update'] } } })).toBe(0);
   });
 
   it('REV-SEC-SWEEP DR2 gets 404 on every driver route that names DR1\'s trip, stop, order or refill', async () => {
@@ -218,5 +250,78 @@ describeDb('review security: IDOR and mass-assignment sweep', () => {
     // A driver's own profile edit can't touch office fields.
     const self = await send(authHeader(std.DR1.actor), ['patch', `/drivers/${std.DR1.id}/profile`, { name: 'Kashif', licenceNo: 'FAKE-1' }]);
     expect({ status: self.status, code: self.body.code }).toEqual({ status: 403, code: 'USER_FIELD_OFFICE_ONLY' });
+    // b1208: adding a screenshot changes the screenshot and nothing else.
+    const picture = await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id });
+    await send(shop, [
+      'post',
+      `/payments/${topup.body.id}/proof`,
+      { proofFileId: picture.id, status: 'SUCCESS', bankReference: 'FT-2', bankAmountPaisa: 5000000, amountPaisa: 5000000, distributorId: std.DB.id },
+    ]).expect(200);
+    expect(await db().payment.findUniqueOrThrow({ where: { id: topup.body.id } })).toMatchObject({
+      distributorId: std.DA.id,
+      status: 'PENDING',
+      proofFileId: picture.id,
+      amountPaisa: 50000n,
+      bankReference: null,
+      bankAmountPaisa: null,
+    });
+    // b1208: a customer's second number edit can't move the customer to another shop.
+    await send(shop, ['patch', `/clients/${client.body.client.id}`, { secondPhone: '0321 5550104', distributorId: std.DB.id, userId: std.DB.userId }]).expect(200);
+    expect(await db().client.findUniqueOrThrow({ where: { id: client.body.client.id } })).toMatchObject({
+      distributorId: std.DA.id,
+      userId: null,
+      secondPhone: '+923215550104',
+    });
+  });
+
+  itAllRoutes('REV-SEC-SWEEP (b1208) DA is refused on the other lanes\' new routes that name DB\'s records, and nothing changes', async () => {
+    await app.get(SettingsService).set('confirmation.enabled', true, systemActor('cli:settings'), 'Review sweep confirmations on', { allowNotEditable: true });
+    const b = await bilalRecords();
+    const shop = authHeader(std.DA.actor);
+    const before = await db().cylinder.findUniqueOrThrow({ where: { id: b.cylinder.id } });
+    const calls: Array<[Call, number, string]> = [
+      // The shop never sends, finishes or adds recipients (U-24): refused before the order is read.
+      [['post', `/orders/${b.order}/confirmation/send`, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }], 403, 'PERMISSION_DENIED'],
+      [['post', `/orders/${b.order}/confirmation/no-answer`, {}], 403, 'PERMISSION_DENIED'],
+      [['post', `/orders/${b.order}/confirmation/recipients`, { kind: 'NEW', name: 'Ali', phone: '0301 2345678' }], 403, 'PERMISSION_DENIED'],
+      // DB's cylinder reads like an unknown one.
+      [['patch', `/cylinders/${b.cylinder.id}/stamps`, { makerId: std.makers.ALP.id, serial: '240299', testDate: '2025-12', tareKg: 13.5 }], 404, 'NOT_FOUND'],
+    ];
+    for (const [call, status, code] of calls) {
+      const res: TestResponse = await send(shop, call);
+      expect({ call: `${call[0].toUpperCase()} ${call[1]}`, status: res.status, code: res.body.code }).toEqual({ call: `${call[0].toUpperCase()} ${call[1]}`, status, code });
+    }
+    expect(await db().cylinder.findUniqueOrThrow({ where: { id: b.cylinder.id } })).toEqual(before);
+    expect(await db().confirmationRecipient.count()).toBe(0);
+    expect(await db().clientContact.count({ where: { clientId: std.C3.id } })).toBe(1);
+  });
+
+  itAllRoutes('REV-SEC-SWEEP (b1208) DR2 gets 404 on the customer link and the undo of DR1\'s order', async () => {
+    await app.get(SettingsService).set('confirmation.enabled', true, systemActor('cli:settings'), 'Review sweep confirmations on', { allowNotEditable: true });
+    const office = authHeader(std.SA1.actor);
+    const shop = authHeader(std.DA.actor);
+    const x1 = await send(shop, ['post', '/orders', x1OrderBody(std)]).set('Idempotency-Key', KEY(30)).expect(201);
+    await send(office, ['post', `/orders/${x1.body.id}/assign-driver`, { driverId: std.DR1.id }]).expect(200);
+    const trip = await db().trip.findFirstOrThrow({ where: { driverId: std.DR1.id }, include: { stops: true } });
+    const stop = trip.stops.find((s) => s.orderId === x1.body.id)!;
+    const cylinder = await db().cylinder.findFirstOrThrow({ where: { distributorId: std.DA.id } });
+    const imran = authHeader(std.DR2.actor);
+    const calls: Array<[Call, number, string]> = [
+      [['post', `/orders/${x1.body.id}/confirmation/send`, { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }], 404, 'NOT_FOUND'],
+      [['post', `/orders/${x1.body.id}/confirmation/no-answer`, {}], 404, 'NOT_FOUND'],
+      [['post', `/orders/${x1.body.id}/confirmation/recipients`, { kind: 'MAIN' }], 404, 'NOT_FOUND'],
+      [
+        ['post', `/trips/${trip.id}/scans`, { scanId: '9e5e2222-0000-4000-8000-000000000001', stopId: stop.id, action: 'UNDO_HANDOVER', code: cylinder.qrCode, entryMethod: 'QR' }],
+        404,
+        'NOT_FOUND',
+      ],
+    ];
+    for (const [call, status, code] of calls) {
+      const res: TestResponse = await send(imran, call).set('Idempotency-Key', '9e5e2222-0000-4000-8000-000000000002');
+      expect({ call: `${call[0].toUpperCase()} ${call[1]}`, status: res.status, code: res.body.code }).toEqual({ call: `${call[0].toUpperCase()} ${call[1]}`, status, code });
+    }
+    expect(await db().cylinderEvent.count()).toBe(0);
+    expect(await db().outboundMessage.count()).toBe(0);
+    expect(await db().clientContact.count()).toBe(0);
   });
 });

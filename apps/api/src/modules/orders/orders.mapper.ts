@@ -10,7 +10,8 @@ import type { Db } from './support/tx';
 /** What every OrderDto is built from. Driver data is limited to `{ id, name, phone }` (§7.6). */
 export const ORDER_VIEW_INCLUDE = {
   lines: { include: { cylinderType: { select: { id: true, code: true, name: true, weightKg: true } } } },
-  client: { select: { id: true, name: true, phone: true } },
+  // b1208 (change 7): the customer's optional second number (contacts §2.6).
+  client: { select: { id: true, name: true, phone: true, secondPhone: true } },
   destZone: { select: { id: true, name: true } },
   originStore: { select: { id: true, name: true, address: true } },
   distributor: { select: { id: true, businessName: true, code: true } },
@@ -64,7 +65,7 @@ export async function toOrderDtos(db: Db, rows: readonly OrderViewRow[], caller:
       shortCode: orderShortCode(row.distributor.code, row.orderNo),
       status: row.status,
       stage: deriveOrderStage({ status: row.status, loadStartedAt: row.loadStartedAt, onTheWayAt: row.onTheWayAt }),
-      client: { id: row.client.id, name: row.client.name, phone: row.client.phone },
+      client: { id: row.client.id, name: row.client.name, phone: row.client.phone, secondPhone: row.client.secondPhone ?? null },
       lines: lines.map(({ line, size }) => ({
         id: line.id,
         cylinderTypeId: line.cylinderTypeId,

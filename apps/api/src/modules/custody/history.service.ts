@@ -8,7 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { refillShortCode } from '../filling-orders/refill.mapper';
 import { orderShortCode } from '../orders/orders.mapper';
 import { sizeLabelOf } from '../pricing/size-label';
-import { cylinderShortCode, resolveQrOrFullNumber, resolveQrOrNumber } from './cylinder-codes';
+import { CYLINDER_STAMPS_SELECT, cylinderLabelOf, resolveCylinder, stampsOf, type CodeContext } from './cylinder-codes';
 import { holderLabels, labelOf, shownHolderType } from './holders';
 import { changedHolder, responsibleDriver } from './responsible';
 
@@ -20,24 +20,31 @@ function stationOf(refill: { ownStationName: string | null; fillingStation: { na
 
 /**
  * A cylinder's holder and its moves in time order (API_CONTRACT §9.4 `GET /cylinders/:code/history`,
- * the office's Find cylinder). The owning distributor may type `42`, `0042`, `C0042` or `AG-C0042`; the
- * office needs the QR value or the full `AG-C0042`. Another distributor's cylinder answers like an
- * unknown number (404 NOT_FOUND, `canSeeCylinder`).
+ * the office's Find cylinder). Another distributor's cylinder answers like an unknown number (404 NOT_FOUND,
+ * `canSeeCylinder`).
+ *
+ * b1208 (change 8, cylinders.md §5.1): `:code` goes through the one resolver as a LOOKUP: an old label's QR
+ * value, an old number, a serial ("240225") or a label ("FAS 240225"). The owning distributor's lookup is read
+ * within its own shop (it may also type `42`, `0042` or `C0042`); the office's has no shop in context (a full
+ * `AG-C0042`, a serial or a label). One serial of two or more makers answers 409 `CYLINDER_PICK_MAKER
+ * {serial, makers}` (maker names only, never a shop), until `makerId` names one. The answer's `cylinder` carries
+ * its label (`shortCode`), its `stamps` and its `distributor`.
  */
 @Injectable()
 export class CylinderHistoryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async byCode(caller: UserActor, code: string): Promise<CylinderHistoryDto> {
-    let cylinderId: string | null = null;
+  async byCode(caller: UserActor, code: string, makerId: string | null = null): Promise<CylinderHistoryDto> {
+    let context: CodeContext | null = null;
     if (caller.role === UserRole.DISTRIBUTOR) {
       if (!caller.distributorId) throw new AppError('PERMISSION_DENIED');
       const own = await this.prisma.distributor.findUnique({ where: { id: caller.distributorId }, select: { id: true, code: true } });
       if (!own) throw new AppError('PERMISSION_DENIED');
-      cylinderId = await resolveQrOrNumber(this.prisma, code, own);
-    } else {
-      cylinderId = await resolveQrOrFullNumber(this.prisma, code);
+      context = { id: own.id, code: own.code ?? '' };
     }
+    const match = await resolveCylinder(this.prisma, { code, how: 'LOOKUP', context, makerId });
+    if (match.kind === 'PICK_MAKER') throw new AppError('CYLINDER_PICK_MAKER', { serial: match.serial, makers: match.makers });
+    const cylinderId = match.kind === 'FOUND' ? match.cylinderId : null;
     const owner = cylinderId ? await this.prisma.cylinder.findUnique({ where: { id: cylinderId }, select: { id: true, distributorId: true } }) : null;
     canSeeCylinder(caller, owner);
     return this.build(cylinderId as string);
@@ -48,14 +55,14 @@ export class CylinderHistoryService {
       where: { id: cylinderId },
       select: {
         id: true,
-        qrCode: true,
-        shortNo: true,
         state: true,
         custodyType: true,
         custodyId: true,
         lastEventId: true,
         cylinderType: { select: { id: true, name: true, weightKg: true } },
-        distributor: { select: { code: true } },
+        // b1208: the label's and the stamps' columns (the maker, the serial, the old number, T.D, T.W).
+        ...CYLINDER_STAMPS_SELECT,
+        distributor: { select: { id: true, code: true, businessName: true } },
       },
     });
     const rows = await this.prisma.cylinderEvent.findMany({
@@ -108,11 +115,14 @@ export class CylinderHistoryService {
     return {
       cylinder: {
         id: cylinder.id,
-        code: cylinder.qrCode,
+        code: cylinder.qrCode ?? cylinder.serial, // b1208: the old QR value, else the stamped serial
         shortNo: cylinder.shortNo,
-        shortCode: cylinderShortCode(cylinder.distributor.code, cylinder.shortNo),
+        // b1208 (change 8): the label, "FAS 240225" or "AG-C0042".
+        shortCode: cylinderLabelOf(cylinder),
         size: { id: cylinder.cylinderType.id, label: sizeLabelOf(cylinder.cylinderType) },
         state: cylinder.state as CylinderStateValue,
+        stamps: stampsOf(cylinder),
+        distributor: { id: cylinder.distributor.id, code: cylinder.distributor.code ?? '', businessName: cylinder.distributor.businessName },
       },
       holder: {
         type: shownHolderType(current.type),

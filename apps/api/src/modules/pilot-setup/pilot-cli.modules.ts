@@ -12,6 +12,8 @@ import { ClientsService } from '../clients/clients.service';
 import { ConfirmationService } from '../confirmation/confirmation.contract';
 import { ScanService } from '../custody/scan.service';
 import { CylinderTypesService } from '../cylinder-types/cylinder-types.service';
+import { CylinderMakersService } from '../cylinders/cylinder-makers.service';
+import { CylinderRegistrationService } from '../cylinders/cylinder-registration.service';
 import { DistributorsService } from '../distributors/distributors.service';
 import { DriversService } from '../drivers/drivers.service';
 import { FillingStationsService } from '../filling-stations/filling-stations.service';
@@ -75,6 +77,9 @@ const NO_CONFIRMATIONS: Pick<ConfirmationService, 'hasPendingForClient'> = {
     { provide: ConfirmationService, useValue: NO_CONFIRMATIONS },
     ClientsService,
     ScanService,
+    // b1208 (change 8): the makers and the listed stock, through their services' rules and audit rows.
+    CylinderMakersService,
+    CylinderRegistrationService,
     PilotSetupService,
   ],
 })

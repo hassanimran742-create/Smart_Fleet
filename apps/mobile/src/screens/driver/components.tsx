@@ -84,6 +84,15 @@ export function LocationPausedBanner() {
   );
 }
 
+/** b1208: a ghost button at the end of a NoticeStrip (the take-back notice's "Edit"). */
+export interface NoticeStripAction {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  testID?: string;
+}
+
 export interface NoticeStripProps {
   tone: Tone;
   message: string;
@@ -92,34 +101,50 @@ export interface NoticeStripProps {
   /** More lines under it (the visit's "Gave 3 · Took back 3" and its states). */
   lines?: readonly string[];
   icon?: IconName;
+  /** b1208 (visit §2.6): a trailing ghost button ("Edit" on "Delivered 2 of 3"). */
+  action?: NoticeStripAction;
   testID?: string;
 }
 
 /**
  * A full-width state card (rulebook §9.3: the step's state is a strip, not a small chip): "Loading
  * done", "Visit done", "Not delivered", "This trip is closed.". The icon is 32 dp in the driver app.
- * Announced to screen readers; never a pop-up.
+ * Announced to screen readers; never a pop-up. b1208: an optional ghost action at its end, which drops under
+ * the words when they wrap.
  */
-export function NoticeStrip({ tone, message, detail, lines, icon, testID }: NoticeStripProps) {
+export function NoticeStrip({ tone, message, detail, lines, icon, action, testID }: NoticeStripProps) {
   const surface = toneSurfaces[tone];
   return (
     <View
       testID={testID}
       accessibilityLiveRegion="polite"
-      style={[styles.notice, { backgroundColor: surface.background }]}
+      style={[styles.notice, action ? styles.noticeWithAction : null, { backgroundColor: surface.background }]}
     >
-      {icon ? <Icon name={icon} size={32} tone={surface.icon} /> : null}
-      <View style={styles.noticeWords}>
-        <Text variant="bodyStrong" style={{ color: surface.text }}>
-          {message}
-        </Text>
-        {detail ? <Text style={{ color: surface.text }}>{detail}</Text> : null}
-        {lines?.map((line) => (
-          <Text key={line} tabular style={{ color: surface.text }}>
-            {line}
+      <View style={styles.noticeMain}>
+        {icon ? <Icon name={icon} size={32} tone={surface.icon} /> : null}
+        <View style={styles.noticeWords}>
+          <Text variant="bodyStrong" style={{ color: surface.text }}>
+            {message}
           </Text>
-        ))}
+          {detail ? <Text style={{ color: surface.text }}>{detail}</Text> : null}
+          {lines?.map((line) => (
+            <Text key={line} tabular style={{ color: surface.text }}>
+              {line}
+            </Text>
+          ))}
+        </View>
       </View>
+      {action ? (
+        <Button
+          label={action.label}
+          icon={action.icon}
+          variant="ghost"
+          fullWidth={false}
+          onPress={action.onPress}
+          accessibilityLabel={action.accessibilityLabel}
+          testID={action.testID}
+        />
+      ) : null}
     </View>
   );
 }
@@ -347,6 +372,9 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     borderRadius: radius.md,
   },
+  // With an action the strip wraps, so the button drops under the words on a narrow phone.
+  noticeWithAction: { flexWrap: 'wrap', rowGap: space.xs, paddingVertical: space.sm },
+  noticeMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexGrow: 1, flexShrink: 1, flexBasis: 180 },
   noticeWords: { flex: 1, gap: space.xs },
   infoRow: {
     gap: space.xs,

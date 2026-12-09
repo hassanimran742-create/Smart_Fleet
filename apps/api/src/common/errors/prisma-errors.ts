@@ -32,7 +32,8 @@ interface KnownUniqueConstraint {
 
 /**
  * Unique keys with an API meaning (DATA_MODEL §7). Codes with English parameters
- * (TOPUP_BANK_REFERENCE_USED, DISTRIBUTOR_CODE_IN_USE, EXPENSE_TYPE_NAME_TAKEN, CLIENT_PHONE_EXISTS)
+ * (TOPUP_BANK_REFERENCE_USED, DISTRIBUTOR_CODE_IN_USE, EXPENSE_TYPE_NAME_TAKEN, CLIENT_PHONE_EXISTS, and
+ * b1208's CYLINDER_ALREADY_REGISTERED and CYLINDER_MAKER_*_TAKEN)
  * are a safety net: the owning service catches the violation and throws the code with its details.
  * Idempotency keys map to CONFLICT_DUPLICATE here because the service is meant to return the first
  * record instead (`isUniqueViolation`); reaching the filter means it did not.
@@ -56,6 +57,10 @@ export const KNOWN_UNIQUE_CONSTRAINTS: readonly KnownUniqueConstraint[] = [
   { name: 'clients_distributor_id_phone_key', table: 'clients', columns: ['distributor_id', 'phone'], code: 'CLIENT_PHONE_EXISTS' },
   { name: 'users_phone_key', table: 'users', columns: ['phone'], code: 'USER_PHONE_IN_USE' },
   { name: 'day_closes_distributor_id_business_date_key', table: 'day_closes', columns: ['distributor_id', 'business_date'], code: 'CONFLICT_DUPLICATE' },
+  // b1208 (change 8, cylinders.md §3.5): safety nets; the cylinder services throw these codes with their details first.
+  { name: 'cylinders_maker_id_serial_norm_key', table: 'cylinders', columns: ['maker_id', 'serial_norm'], code: 'CYLINDER_ALREADY_REGISTERED' },
+  { name: 'cylinder_makers_name_key_key', table: 'cylinder_makers', columns: ['name_key'], code: 'CYLINDER_MAKER_NAME_TAKEN' },
+  { name: 'cylinder_makers_short_name_key', table: 'cylinder_makers', columns: ['short_name'], code: 'CYLINDER_MAKER_SHORT_TAKEN' },
 ];
 
 /** CHECK constraints with an API meaning; any other CHECK failure is a VALIDATION_FAILED. */

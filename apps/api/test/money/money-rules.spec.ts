@@ -4,7 +4,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import { AppError } from '../../src/common/errors/app-error';
-import { paymentActions, paymentStage, creditedPaisa, toPaymentDto, type PaymentRow } from '../../src/modules/payments/payment.dto';
+import { hasProof, paymentActions, paymentStage, creditedPaisa, toPaymentDto, type PaymentRow } from '../../src/modules/payments/payment.dto';
 import {
   assertTopupAmount,
   assertUnderCap,
@@ -30,6 +30,7 @@ function thrown(fn: () => void): AppError {
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
 const PAYMENT_ID = '22222222-2222-4222-8222-222222222222';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
+const FILE_ID = '66666666-6666-4666-8666-666666666666';
 
 function row(overrides: Partial<StatementRow>): StatementRow {
   return {
@@ -233,11 +234,42 @@ describe('PaymentDto words (API_CONTRACT §1.4, §1.6)', () => {
     expect(paymentStage('FAILED')).toBe('NOT_ADDED');
   });
 
-  it('allowed actions: only the office, only while being checked; a gateway request can only be rejected', () => {
-    expect(paymentActions(base, 'OFFICE')).toEqual(['APPROVE', 'REJECT']);
-    expect(paymentActions({ ...base, provider: 'JAZZCASH' }, 'OFFICE')).toEqual(['REJECT']);
-    expect(paymentActions(base, 'DISTRIBUTOR')).toEqual([]);
-    expect(paymentActions({ ...base, status: 'SUCCESS' }, 'OFFICE')).toEqual([]);
+  it('allowed actions: only while being checked; a gateway request can only be rejected (b1208: approve needs the screenshot)', () => {
+    const withProof = { ...base, proofFileId: FILE_ID };
+    // The office, with the screenshot rule on (the default) and off (the tech team's CLI switch).
+    expect(paymentActions(withProof, 'OFFICE', true)).toEqual(['APPROVE', 'REJECT']);
+    expect(paymentActions(base, 'OFFICE', true)).toEqual(['REJECT']);
+    expect(paymentActions(base, 'OFFICE', false)).toEqual(['APPROVE', 'REJECT']);
+    expect(paymentActions({ ...base, proofUrl: 'https://slips/uploads/2026-10-22/a.jpg' }, 'OFFICE', true)).toEqual(['APPROVE', 'REJECT']);
+    expect(paymentActions({ ...withProof, provider: 'JAZZCASH' }, 'OFFICE', true)).toEqual(['REJECT']);
+    expect(paymentActions({ ...base, provider: 'JAZZCASH' }, 'OFFICE', false)).toEqual(['REJECT']);
+    // The owning shop adds or changes the screenshot while it is being checked.
+    expect(paymentActions(base, 'DISTRIBUTOR', true)).toEqual(['ADD_PROOF']);
+    expect(paymentActions(withProof, 'DISTRIBUTOR', false)).toEqual(['ADD_PROOF']);
+    expect(paymentActions({ ...base, provider: 'JAZZCASH' }, 'DISTRIBUTOR', true)).toEqual(['ADD_PROOF']);
+    // Decided: nothing for anyone.
+    for (const status of ['SUCCESS', 'REJECTED', 'FAILED'] as const) {
+      for (const view of ['OFFICE', 'DISTRIBUTOR'] as const) {
+        for (const proofRequired of [true, false]) expect(paymentActions({ ...withProof, status }, view, proofRequired)).toEqual([]);
+      }
+    }
+  });
+
+  it("b1208 a screenshot is a stored file or an old row's slip URL; hasProof, needsProof and the actions follow it", () => {
+    expect(hasProof({ proofFileId: FILE_ID, proofUrl: null })).toBe(true);
+    expect(hasProof({ proofFileId: null, proofUrl: 'https://slips/uploads/2026-10-22/a.jpg' })).toBe(true);
+    expect(hasProof({ proofFileId: null, proofUrl: '' })).toBe(false);
+    expect(hasProof({ proofFileId: null, proofUrl: null })).toBe(false);
+    const extra = (proofRequired: boolean) => ({ proofUrl: null, reviewer: null, proofRequired });
+    // Being checked without a screenshot: the office can only reject it while the rule is on.
+    expect(toPaymentDto(base, 'DISTRIBUTOR', extra(true))).toMatchObject({ hasProof: false, needsProof: true, allowedActions: ['ADD_PROOF'] });
+    expect(toPaymentDto(base, 'OFFICE', extra(true))).toMatchObject({ hasProof: false, needsProof: true, allowedActions: ['REJECT'] });
+    expect(toPaymentDto(base, 'OFFICE', extra(false))).toMatchObject({ hasProof: false, needsProof: false, allowedActions: ['APPROVE', 'REJECT'] });
+    // With it.
+    const withProof = { ...base, proofFileId: FILE_ID };
+    expect(toPaymentDto(withProof, 'OFFICE', extra(true))).toMatchObject({ hasProof: true, needsProof: false, allowedActions: ['APPROVE', 'REJECT'] });
+    // Decided requests never need one (old approvals had none).
+    expect(toPaymentDto({ ...base, status: 'SUCCESS' }, 'DISTRIBUTOR', extra(true))).toMatchObject({ hasProof: false, needsProof: false, allowedActions: [] });
   });
 
   it('TOP-018 the credited amount is the bank amount once approved', () => {
@@ -247,7 +279,7 @@ describe('PaymentDto words (API_CONTRACT §1.4, §1.6)', () => {
   });
 
   it('TOP-008 the distributor view never carries the office fields', () => {
-    const extra = { proofUrl: null, reviewer: { id: USER_ID, name: 'Owner' } };
+    const extra = { proofUrl: null, reviewer: { id: USER_ID, name: 'Owner' }, proofRequired: true };
     const approved = { ...base, status: 'SUCCESS' as const, bankReference: 'FT-1', bankAmountPaisa: 500_000n, completedAt: new Date('2026-10-22T06:00:00.000Z') };
     const shop = toPaymentDto(approved, 'DISTRIBUTOR', extra);
     for (const officeOnly of ['distributor', 'bankReference', 'bankAmountPaisa', 'bankReceivedAt', 'reviewedBy']) expect(shop).not.toHaveProperty(officeOnly);

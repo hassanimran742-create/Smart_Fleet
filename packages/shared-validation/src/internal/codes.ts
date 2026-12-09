@@ -50,8 +50,19 @@ export const CONFIRMATION_RESPONSES = ['YES', 'PARTLY', 'NO', 'OTHER'] as const;
 export const CASE_STATUSES = ['OPEN', 'RESOLVED'] as const;
 /** [Inc 2] How a cylinder number reached the server (shared-types `SCAN_ENTRY_METHODS`). */
 export const SCAN_ENTRY_METHODS = ['QR', 'TYPED'] as const;
-/** [Inc 2] The actions a driver scans at a stop (shared-types `DRIVER_SCAN_ACTIONS`). */
-export const DRIVER_SCAN_ACTIONS = ['LOAD', 'HANDOVER', 'TAKE_BACK'] as const;
+/** [Inc 2] The actions a driver scans at a stop (shared-types `DRIVER_SCAN_ACTIONS`); b1208 adds UNDO_HANDOVER. */
+export const DRIVER_SCAN_ACTIONS = ['LOAD', 'HANDOVER', 'TAKE_BACK', 'UNDO_HANDOVER'] as const;
+
+/** b1208: why a visit gave fewer than ordered (shared-types `GIVE_SHORT_REASONS`). */
+export const GIVE_SHORT_REASONS = ['CUSTOMER_DID_NOT_NEED', 'OTHER'] as const;
+/** b1208: the kinds of problem (shared-types `CASE_KINDS`). */
+export const CASE_KINDS = ['CUSTOMER_PROBLEM', 'CUSTOMER_HAD_NONE', 'CUSTOMER_NO_ANSWER'] as const;
+/** b1208: `GET /alerts?type=` and `/alerts/mine?type=` (shared-types `CASE_LIST_TYPES`). */
+export const CASE_LIST_TYPES = ['CASES', ...CASE_KINDS] as const;
+/** b1208: how a send goes (shared-types `CONFIRM_SEND_CHANNELS`). */
+export const CONFIRM_SEND_CHANNELS = ['WHATSAPP', 'SMS', 'COPY'] as const;
+/** b1208: who a link was sent to (shared-types `CONFIRMATION_RECIPIENT_KINDS`). */
+export const CONFIRMATION_RECIPIENT_KINDS = ['MAIN', 'SECOND', 'OTHER'] as const;
 
 /** [Inc 3] The two driver scans of a refill run (shared-types `REFILL_SCAN_PHASES`). */
 export const REFILL_SCAN_PHASES = ['PICKUP', 'FILL'] as const;

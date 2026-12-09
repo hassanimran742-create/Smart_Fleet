@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -23,10 +23,14 @@ import {
 import { useTripFinish } from './FinishTripSheet';
 import { applyStopProgress, fetchTrip, finishStop, postTripScan, refreshTrip, refusalProgress } from './tripApi';
 import {
+  addedVisitIds,
+  customerNameOf,
+  deliveryStops,
   findStop,
   isStopOpen,
   isTripOpen,
   needLines,
+  orderOf,
   pickupOf,
   progressLines,
   stepPosition,
@@ -42,6 +46,11 @@ type Nav = NativeStackNavigationProp<DriverStackParams, 'Load'>;
  * more sizes ("11.8 kg · 0 of 2"), "Type number", and "Missing some? Call office" last. "Done loading"
  * is off until everything is loaded, with "3 more to load" above it (the server refuses an early one
  * with LOAD_INCOMPLETE). Once loaded: "Loading done", and the footer names the next step.
+ *
+ * b1208 (trips §2.6): a customer assigned while the trip loads joins it: when the 15 s poll brings a new visit,
+ * the strip "Usman added to this trip" shows above the title and the count grows by itself. "Done loading"
+ * refused LOAD_INCOMPLETE reads the trip again, so the count shows the new need. Every customer gone: "No
+ * customers left on this trip." instead of the count, and "Done loading" stays on.
  */
 export function LoadScreen() {
   const { t } = useTranslation();
@@ -68,6 +77,9 @@ export function LoadScreen() {
   const stop = data ? findStop(data, stopId) : null;
   const loads = pickupOf(stop);
   const loading = Boolean(data && stop && isTripOpen(data) && isStopOpen(stop));
+  // b1208: the visits of the first trip this screen showed; one the poll brings later joined while loading.
+  const firstSeen = useRef<Set<string> | null>(null);
+  if (data && firstSeen.current === null) firstSeen.current = new Set(deliveryStops(data).map((visit) => visit.id));
 
   // "Step 1 of 3": where this step is in the trip.
   const headerTitle = data && stop ? t('common.step', stepPosition(data, stop.id)) : '';
@@ -94,6 +106,10 @@ export function LoadScreen() {
     mutationFn: async () => {
       await finishStop(tripId, stopId);
       await refreshTrip(queryClient, tripId);
+    },
+    // b1208: a customer joined since the screen last read the trip: the count shows the new need.
+    onError: (error) => {
+      if (error.code === 'LOAD_INCOMPLETE') void refreshTrip(queryClient, tripId);
     },
   });
 
@@ -146,11 +162,31 @@ export function LoadScreen() {
 
             if (isTripOpen(view) && isStopOpen(current)) {
               const complete = progress ? progress.complete : undefined;
+              // b1208: who joined while loading ("Usman added to this trip"), and a trip every customer left.
+              const added = firstSeen.current ? addedVisitIds(firstSeen.current, view) : [];
+              const firstAdded = added.length > 0 ? findStop(view, added[0]) : null;
+              const noCustomers =
+                progress !== null && progress.neededCount === 0 && !deliveryStops(view).some((visit) => isStopOpen(visit));
               return (
                 <StepFrame
+                  notice={
+                    added.length > 0 ? (
+                      <NoticeStrip
+                        tone="brand"
+                        icon="customer"
+                        message={t('driver.load.added', {
+                          count: added.length,
+                          name: customerNameOf(firstAdded, orderOf(view, firstAdded), t),
+                        })}
+                        testID="load.added"
+                      />
+                    ) : undefined
+                  }
                   title={title}
                   count={
-                    progress ? (
+                    noCustomers ? (
+                      <NoticeStrip tone="neutral" message={t('driver.load.noCustomers')} testID="load.noCustomers" />
+                    ) : progress ? (
                       <CountBar
                         count={progress.doneCount}
                         total={progress.neededCount}

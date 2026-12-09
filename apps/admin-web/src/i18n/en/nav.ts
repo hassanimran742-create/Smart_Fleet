@@ -75,8 +75,11 @@ export const nav = {
     notFound: 'Page not found',
   },
   tabs: {
-    cylinderStock: 'Cylinder stock',
-    cylinderLabels: 'QR labels',
+    /** b1208 (cylinders §8.1): the tabs of Cylinders & labels. */
+    cylinderStock: 'In stores',
+    cylinderAdd: 'Add cylinders',
+    cylinderStickers: 'Stickers',
+    cylinderMakers: 'Makers',
     expenses: 'Expenses',
     fuelLogs: 'Driver fuel logs',
   },

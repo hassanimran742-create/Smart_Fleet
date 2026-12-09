@@ -9,11 +9,11 @@ import {
   appDayClosePlace,
   cleanDaySheetReason,
   deriveDayCloseDiff,
-  formatNo,
   isDaySheetReasonEnough,
-  parseCylinderNo,
   parseDaySheetPlace,
   parseDaySheetState,
+  readCylinderEntry,
+  type CylinderEntry,
   type DayClosePlaceLike,
   type DayCloseStateLike,
 } from '@smartfleet/shared-utils';
@@ -21,24 +21,35 @@ import type { UploadedDaySheet } from './day-end-workbook';
 
 /**
  * [Inc 3] The day-end sheet's row rules (API_CONTRACT §10.2 "Row rules", settled points G09-01, G09-04,
- * G09-05). Pure: it reads the uploaded rows against the caller's own cylinders and the sizes, and returns
- * every row error (each row gets the code of the first rule it breaks) or what each readable row says.
+ * G09-05). Pure: it reads the uploaded rows against the caller's own cylinders, and returns every row error
+ * (each row gets the code of the first rule it breaks) or what each readable row says.
  *
- * - Numbers read like a typed number (`parseCylinderNo`): "42", "0042", "C0042" or "AG-C0042", any letter
- *   case. A number with another shop's code is OTHER_SHOP_NUMBER, decided from the code alone: other
- *   shops' cylinders are never looked up.
- * - Cylinders sheet, in this order: NUMBER_INVALID, OTHER_SHOP_NUMBER, NOT_ON_LIST, DUPLICATE_NUMBER
- *   (a later row naming a cylinder already read), PLACE_UNKNOWN, STATE_UNKNOWN (also a LOST cylinder
- *   reported In my store with no state), then REASON_REQUIRED (a differing row needs "Why different" of at
- *   least 3 characters after cleaning). A blank "Your count" cell means the same as the app.
- * - Extra cylinders sheet, in this order: NUMBER_INVALID, OTHER_SHOP_NUMBER, ON_LIST, DUPLICATE_NUMBER,
- *   SIZE_UNKNOWN, STATE_UNKNOWN.
+ * b1208 (change 8, sheet format 2, cylinders.md §5.7): a row's "Cylinder" cell is the cylinder's label
+ * ("FAS 240225" or "AG-C0042"), read with `readCylinderEntry`, so an old number in any typed form ("42",
+ * "C0042", "AG-C0042") and a serial are read too. Other shops' cylinders are never looked up:
+ * - an old number with another shop's code is OTHER_SHOP_NUMBER, decided from the code alone;
+ * - no reading at all, or a bare serial that names none or several of the shop's cylinders, is NUMBER_INVALID
+ *   ("Don't change the Cylinder column.");
+ * - a reading that names no cylinder of the shop is NOT_ON_LIST ("Add new cylinders in the app"): format 2 has
+ *   no Extra cylinders sheet.
+ *
+ * Cylinders sheet, in this order: NUMBER_INVALID, OTHER_SHOP_NUMBER, NOT_ON_LIST, DUPLICATE_NUMBER (a later row
+ * naming a cylinder already read), PLACE_UNKNOWN, STATE_UNKNOWN (also a LOST cylinder reported In my store with no
+ * state), then REASON_REQUIRED (a differing row needs "Why different" of at least 3 characters after cleaning). A
+ * blank "Your count" cell means the same as the app.
  */
 
 /** One of the caller's cylinders, as the rules and the lines read it. */
 export interface DistributorCylinder {
   id: string;
-  shortNo: number;
+  /** The old label's number; b1208: null for a cylinder registered by maker + serial. */
+  shortNo: number | null;
+  /** b1208: its maker's short name ("FAS"); null for an old cylinder without stamps. */
+  makerShortName: string | null;
+  /** b1208: its serial's matching form ("240225"); null without a maker. */
+  serialNorm: string | null;
+  /** b1208: its label, the sheet's "Cylinder" cell and the line's `sheet_key` ("FAS 240225" or "AG-C0042"). */
+  label: string;
   cylinderTypeId: string;
   state: CylinderState;
   custodyType: CustodyType;
@@ -46,16 +57,6 @@ export interface DistributorCylinder {
   lastEventId: string | null;
   /** When its last move was written; null when it has none. */
   lastEventAt: Date | null;
-}
-
-/** A size the Extra cylinders sheet may name. */
-export interface SizeOption {
-  cylinderTypeId: string;
-  /** "11.8 kg". */
-  label: string;
-  code: string;
-  name: string;
-  weightKg: number;
 }
 
 /** What a readable Cylinders row says (its raw "Your count" values: null is a blank cell). */
@@ -67,23 +68,11 @@ export interface CountedRow {
   note: string | null;
 }
 
-/** A readable Extra cylinders row: a number the app doesn't know, registered on approval. */
-export interface ExtraRow {
-  row: number;
-  shortNo: number;
-  /** The number in its normal form, "AG-C0099" (the new cylinder gets the next short number instead). */
-  sheetKey: string;
-  cylinderTypeId: string;
-  sizeLabel: string;
-  state: CylinderState;
-}
-
 export interface RowRulesResult {
-  /** Every row error, in sheet order (Cylinders first) then row order. */
+  /** Every row error, in row order. */
   errors: DaySheetRowError[];
   /** The readable Cylinders rows, by cylinder id. Cylinders without a row match. */
   counts: Map<string, CountedRow>;
-  extras: ExtraRow[];
 }
 
 function rowError(sheet: DaySheetName, row: number, code: DayEndRowErrorCode): DaySheetRowError {
@@ -95,58 +84,100 @@ export function appSideOf(cylinder: Pick<DistributorCylinder, 'custodyType' | 's
   return { place: appDayClosePlace({ custodyType: cylinder.custodyType, state: cylinder.state }), state: cylinder.state };
 }
 
-/** The size an Extra cylinders "Size" cell names: its words ("11.8 kg", any case and spacing), its weight ("11.8") or its code. */
-export function matchSize(text: string, sizes: readonly SizeOption[]): SizeOption | null {
-  const compact = text.replace(/\s+/g, '').toLowerCase();
-  if (!compact) return null;
-  const byWords = sizes.find(
-    (size) =>
-      compact === size.label.replace(/\s+/g, '').toLowerCase() ||
-      compact === size.code.replace(/\s+/g, '').toLowerCase() ||
-      compact === size.name.replace(/\s+/g, '').toLowerCase(),
-  );
-  if (byWords) return byWords;
-  const weight = /^(\d{1,3}(?:[.,]\d{1,3})?)(?:kgs?)?$/.exec(compact);
-  if (!weight) return null;
-  const kg = Number(weight[1].replace(',', '.'));
-  return sizes.find((size) => Math.abs(size.weightKg - kg) < 1e-9) ?? null;
+/** A label as the sheet compares it: upper-case, single spaces, trimmed. */
+function labelKey(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+/** The shop's cylinders indexed the ways a "Cylinder" cell can name one. */
+export interface CylinderIndex {
+  byLabel: Map<string, DistributorCylinder>;
+  byShortNo: Map<number, DistributorCylinder>;
+  byMakerSerial: Map<string, DistributorCylinder>;
+  bySerial: Map<string, DistributorCylinder[]>;
+}
+
+export function indexCylinders(cylinders: readonly DistributorCylinder[]): CylinderIndex {
+  const index: CylinderIndex = { byLabel: new Map(), byShortNo: new Map(), byMakerSerial: new Map(), bySerial: new Map() };
+  for (const cylinder of cylinders) {
+    index.byLabel.set(labelKey(cylinder.label), cylinder);
+    if (cylinder.shortNo !== null) index.byShortNo.set(cylinder.shortNo, cylinder);
+    if (cylinder.makerShortName && cylinder.serialNorm) {
+      index.byMakerSerial.set(`${cylinder.makerShortName}|${cylinder.serialNorm}`, cylinder);
+      index.bySerial.set(cylinder.serialNorm, [...(index.bySerial.get(cylinder.serialNorm) ?? []), cylinder]);
+    }
+  }
+  return index;
+}
+
+/** What a "Cylinder" cell names: one of the shop's cylinders, or the row error it gets. */
+export type CylinderCell = { kind: 'CYLINDER'; cylinder: DistributorCylinder } | { kind: 'ERROR'; code: 'NUMBER_INVALID' | 'OTHER_SHOP_NUMBER' | 'NOT_ON_LIST' };
+
+/**
+ * Reads a "Cylinder" cell (b1208, cylinders.md §5.7), most specific first: the label exactly ("FAS 240225"; b1208
+ * review SRV-X1: before the old number, so a label shaped like one is still the shop's own); an old number with a
+ * written code (another shop's → OTHER_SHOP_NUMBER); a maker + serial reading; a bare serial
+ * (exactly one of the shop's cylinders; several → NUMBER_INVALID); an old short number ("42", "C0042"). A bare
+ * serial that names none, or no reading at all, is NUMBER_INVALID; any other reading that names none is
+ * NOT_ON_LIST. `makerShortNames` are every maker's short names: "FAS 240252" (a known maker) is a label not on the
+ * list, "XYZ 1" (no such maker) only a serial.
+ */
+export function readCylinderCell(text: string, p: { distributorCode: string; index: CylinderIndex; makerShortNames: ReadonlySet<string> }): CylinderCell {
+  const code = p.distributorCode.trim().toUpperCase();
+  // b1208 review (SRV-X1): the label exactly, first: the sheet's own cell of a stamped serial shaped like an old
+  // number ("ALP LPG-C12345") must not be read as another shop's number.
+  const exact = p.index.byLabel.get(labelKey(text));
+  if (exact) return { kind: 'CYLINDER', cylinder: exact };
+  const readings = readCylinderEntry(text);
+  if (readings.length === 0) return { kind: 'ERROR', code: 'NUMBER_INVALID' };
+  const full = readings.find((entry): entry is Extract<CylinderEntry, { kind: 'OLD_FULL' }> => entry.kind === 'OLD_FULL');
+  if (full) {
+    if (full.code.toUpperCase() !== code) return { kind: 'ERROR', code: 'OTHER_SHOP_NUMBER' };
+    const cylinder = p.index.byShortNo.get(full.shortNo);
+    return cylinder ? { kind: 'CYLINDER', cylinder } : { kind: 'ERROR', code: 'NOT_ON_LIST' };
+  }
+  const pairs = readings.filter((entry): entry is Extract<CylinderEntry, { kind: 'MAKER_SERIAL' }> => entry.kind === 'MAKER_SERIAL');
+  for (const pair of pairs) {
+    const cylinder = p.index.byMakerSerial.get(`${pair.makerShortName}|${pair.norm}`);
+    if (cylinder) return { kind: 'CYLINDER', cylinder };
+  }
+  const serial = readings.find((entry): entry is Extract<CylinderEntry, { kind: 'SERIAL' }> => entry.kind === 'SERIAL');
+  const knownMaker = pairs.some((pair) => p.makerShortNames.has(pair.makerShortName));
+  if (serial && !knownMaker) {
+    const named = p.index.bySerial.get(serial.norm) ?? [];
+    if (named.length === 1) return { kind: 'CYLINDER', cylinder: named[0] };
+    if (named.length > 1) return { kind: 'ERROR', code: 'NUMBER_INVALID' };
+  }
+  const short = readings.find((entry): entry is Extract<CylinderEntry, { kind: 'OLD_SHORT' }> => entry.kind === 'OLD_SHORT');
+  if (short) {
+    const cylinder = p.index.byShortNo.get(short.shortNo);
+    if (cylinder) return { kind: 'CYLINDER', cylinder };
+  }
+  // A bare serial naming none of the shop's cylinders: the cell was changed.
+  if (serial && !knownMaker) return { kind: 'ERROR', code: 'NUMBER_INVALID' };
+  return { kind: 'ERROR', code: 'NOT_ON_LIST' };
 }
 
 /** Applies the row rules to an uploaded sheet (see the file comment). */
 export function applyRowRules(p: {
   distributorCode: string;
   cylinders: readonly DistributorCylinder[];
-  sizes: readonly SizeOption[];
+  /** b1208: every maker's short name (a "FAS 240225" with a known maker is a label). */
+  makerShortNames?: ReadonlySet<string>;
   sheet: UploadedDaySheet;
 }): RowRulesResult {
-  const code = p.distributorCode.trim().toUpperCase();
-  const byShortNo = new Map(p.cylinders.map((cylinder) => [cylinder.shortNo, cylinder]));
+  const index = indexCylinders(p.cylinders);
+  const makerShortNames = p.makerShortNames ?? new Set<string>();
   const errors: DaySheetRowError[] = [];
   const counts = new Map<string, CountedRow>();
 
-  /** The number of a row: null (NUMBER_INVALID), 'OTHER' (another shop's code) or the short number. */
-  const readNumber = (text: string): number | 'OTHER' | null => {
-    const parsed = parseCylinderNo(text);
-    if (!parsed) return null;
-    if (parsed.code !== null && parsed.code !== code) return 'OTHER';
-    return parsed.shortNo;
-  };
-
   for (const row of p.sheet.cylinders) {
-    const no = readNumber(row.number);
-    if (no === null) {
-      errors.push(rowError('CYLINDERS', row.row, 'NUMBER_INVALID'));
+    const cell = readCylinderCell(row.number, { distributorCode: p.distributorCode, index, makerShortNames });
+    if (cell.kind === 'ERROR') {
+      errors.push(rowError('CYLINDERS', row.row, cell.code));
       continue;
     }
-    if (no === 'OTHER') {
-      errors.push(rowError('CYLINDERS', row.row, 'OTHER_SHOP_NUMBER'));
-      continue;
-    }
-    const cylinder = byShortNo.get(no);
-    if (!cylinder) {
-      errors.push(rowError('CYLINDERS', row.row, 'NOT_ON_LIST'));
-      continue;
-    }
+    const cylinder = cell.cylinder;
     if (counts.has(cylinder.id)) {
       errors.push(rowError('CYLINDERS', row.row, 'DUPLICATE_NUMBER'));
       continue;
@@ -165,7 +196,7 @@ export function applyRowRules(p: {
     }
     const reportedPlace = where.kind === 'WORD' ? (where.value as DayClosePlace) : null;
     const reportedState = state.kind === 'WORD' ? (state.value as CylinderState) : null;
-    // Read once: a later row with the same number is a duplicate, whatever this row says.
+    // Read once: a later row with the same cylinder is a duplicate, whatever this row says.
     counts.set(cylinder.id, { row: row.row, reportedPlace, reportedState, note: null });
     const app = appSideOf(cylinder);
     if (app.state === 'LOST' && reportedPlace === 'STORE' && reportedState === null) {
@@ -182,47 +213,6 @@ export function applyRowRules(p: {
     counts.set(cylinder.id, { row: row.row, reportedPlace, reportedState, note });
   }
 
-  const extras: ExtraRow[] = [];
-  const extraSeen = new Set<number>();
-  for (const row of p.sheet.extra) {
-    const no = readNumber(row.number);
-    if (no === null) {
-      errors.push(rowError('EXTRA', row.row, 'NUMBER_INVALID'));
-      continue;
-    }
-    if (no === 'OTHER') {
-      errors.push(rowError('EXTRA', row.row, 'OTHER_SHOP_NUMBER'));
-      continue;
-    }
-    if (byShortNo.has(no)) {
-      errors.push(rowError('EXTRA', row.row, 'ON_LIST'));
-      continue;
-    }
-    if (extraSeen.has(no)) {
-      errors.push(rowError('EXTRA', row.row, 'DUPLICATE_NUMBER'));
-      continue;
-    }
-    extraSeen.add(no);
-    const size = matchSize(row.size, p.sizes);
-    if (!size) {
-      errors.push(rowError('EXTRA', row.row, 'SIZE_UNKNOWN'));
-      continue;
-    }
-    const state = parseDaySheetState(row.state);
-    if (state.kind !== 'WORD') {
-      errors.push(rowError('EXTRA', row.row, 'STATE_UNKNOWN'));
-      continue;
-    }
-    extras.push({
-      row: row.row,
-      shortNo: no,
-      sheetKey: formatNo(code, 'CYLINDER', no),
-      cylinderTypeId: size.cylinderTypeId,
-      sizeLabel: size.label,
-      state: state.value as CylinderState,
-    });
-  }
-
-  // Cylinders rows were read before Extra rows, each sheet top to bottom: already in sheet and row order.
-  return { errors, counts, extras };
+  // The rows were read top to bottom: already in row order. Format 2 has no Extra cylinders sheet.
+  return { errors, counts };
 }

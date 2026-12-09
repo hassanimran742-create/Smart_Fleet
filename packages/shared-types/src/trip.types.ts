@@ -1,4 +1,5 @@
 import type { GeoPoint, IsoDate, IsoDateTime, ISODateString, UUID } from './common.types';
+import type { StopConfirmDto } from './confirmation.types';
 import type { VanLeftoverCylinder } from './errors';
 import type { OrderDto, OrderStatusValue } from './order.types';
 
@@ -41,6 +42,22 @@ export type TripStopStatus = (typeof TripStopStatus)[keyof typeof TripStopStatus
  */
 export const TAKE_BACK_SHORT_REASONS = ['CUSTOMER_KEPT', 'CUSTOMER_HAD_NONE', 'OTHER'] as const;
 export type TakeBackShortReason = (typeof TAKE_BACK_SHORT_REASONS)[number];
+
+/** b1208 (change 2): why a visit gave fewer than ordered. OTHER needs a note (3–300). */
+export const GIVE_SHORT_REASONS = ['CUSTOMER_DID_NOT_NEED', 'OTHER'] as const;
+export type GiveShortReason = (typeof GIVE_SHORT_REASONS)[number];
+
+/** b1208: one cylinder on a visit list. */
+export interface StopProgressCylinder {
+  /** What a scan sends to name it: the old QR value, else the stamped serial. */
+  code: string;
+  shortNo: number | null;
+  /** b1208 (change 8): the label, "FAS 240225" or "AG-C0042". */
+  shortCode?: string;
+  /** b1208 (change 8): its maker, so a scan names it without "Which maker?"; null for a cylinder without a maker (an old label). */
+  makerId?: UUID | null;
+  sizeLabel: string;
+}
 
 export interface TripStop {
   id: UUID;
@@ -111,6 +128,7 @@ export interface TripOrderDto {
   id: UUID;
   status: OrderStatusValue;
   deliveryAddressLabel: string | null;
+  /** b1208 (trips R4): the first load scan on its trip while the order is on it, the refund cut-off. */
   loadStartedAt: IsoDateTime | null;
   client: { id: UUID; name: string; phone: string; address: string | null; area: string | null } | null;
   distributor: { id: UUID; businessName: string; code: string | null } | null;
@@ -151,6 +169,8 @@ export interface TripStopViewDto extends TripStopDto {
   address: string | null;
   /** How far the stop has got; null for a RETURN_DROPOFF stop. */
   progress: StopProgress | null;
+  /** b1208: a DELIVERY stop's customer OK; null before the finish, while confirmation is off, or with no row. */
+  confirm?: StopConfirmDto | null;
 }
 
 /**
@@ -181,6 +201,7 @@ export interface VanCounts {
  * view (the list `TRIP_VAN_NOT_EMPTY` names: `came` TAKEN_BACK, NOT_DELIVERED or SPARE). Cylinders on an
  * open refill line aren't the trip's, so they are left out of `cylinders` (they still count in the
  * counts). The driver's Unload rows tick off as the store scans them in (UX_MOBILE §7.2 R7).
+ * [b1208] A full an open visit still needs is `outForDelivery` (it isn't unloaded mid-trip).
  */
 export type TripVanDto = VanCounts & { cylinders: VanLeftoverCylinder[] };
 
@@ -228,12 +249,13 @@ export interface StopDetailDto {
 
 /**
  * [Inc 2] `POST /trips/:tripId/stops/:stopId/finish`. `order` is null for the STORE_PICKUP stop ("Done
- * loading"); `nextStopId` is the next open stop, null when none is left. The driver never receives the
- * confirmation link.
+ * loading"); `nextStopId` is the next open stop, null when none is left.
  */
 export interface StopFinishResult {
   order: OrderDto | null;
   nextStopId: UUID | null;
+  /** b1208: the finished DELIVERY visit's customer OK; null while confirmation is off or with no row. */
+  confirm?: StopConfirmDto | null;
 }
 
 /** [Inc 2] `PUT /trips/:tripId/stops/:stopId/unlabelled-returns`. */
@@ -266,15 +288,30 @@ export type StopProgress =
     }
   | {
       type: 'DELIVERY';
-      give: { lines: StopProgressLine[]; doneCount: number; neededCount: number; complete: boolean };
+      give: {
+        lines: StopProgressLine[];
+        doneCount: number;
+        neededCount: number;
+        /** All given (unchanged meaning). Fewer can still finish with a reason (b1208). */
+        complete: boolean;
+        /** b1208: handed over on this visit, oldest first (the Delivered list); each undoable while open. */
+        items?: (StopProgressCylinder & { cylinderTypeId: UUID })[];
+      };
       takeBack: {
+        /**
+         * b1208: the effective expected of U-12.6 (lowered by the fulls not given): per size
+         * max(0, expectedReturnCount − max(0, fullCount − given)), summed. Was Σ expectedReturnCount.
+         */
         expected: number;
         /** `items.length` + Σ `unlabelled.count`. */
         count: number;
         byState: Record<ReturnState, number>;
-        items: { code: string; shortNo: number | null; sizeLabel: string; state: ReturnState }[];
+        /** Was `{ code, shortNo, sizeLabel, state }`; b1208 adds the label and the maker. */
+        items: (StopProgressCylinder & { state: ReturnState })[];
         unlabelled: { cylinderTypeId: UUID; sizeLabel: string; state: ReturnState; count: number }[];
       };
+      /** b1208: open and at least one given (fewer than ordered asks why). Was: open and every size given. */
       canFinish: boolean;
+      /** b1208: [{ code: 'DELIVERY_NONE_GIVEN', details: { ordered } }] while nothing is given; else []. */
       blockers: { code: string; details: Record<string, unknown> }[];
     };

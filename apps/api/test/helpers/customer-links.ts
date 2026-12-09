@@ -17,11 +17,13 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfirmationResponse, ConfirmationStatus, Prisma, PrismaClient } from '@prisma/client';
-import type { ConfirmationShareVia, ConfirmationSnapshot } from '@smartfleet/shared-types';
+import type { ConfirmationRecipientInput, ConfirmationShareVia, ConfirmationSnapshot, ConfirmSendChannel } from '@smartfleet/shared-types';
 import {
   confirmationTokenHash,
   deriveConfirmationToken,
+  deriveRecipientToken,
   normalizeConfirmationToken,
+  type RecipientLinkClass,
 } from '../../src/modules/confirmation/confirmation.interface';
 import { authHeader, type TestActor } from './auth';
 import { getTestPrisma } from './db';
@@ -43,6 +45,15 @@ export function linkSecret(): string {
 /** The token of a confirmation's link version (CUSTOMER_PAGE §2). */
 export function confirmationToken(confirmationId: string, tokenVersion = 1): string {
   return deriveConfirmationToken(linkSecret(), confirmationId, tokenVersion);
+}
+
+/**
+ * b1208 (change 7): a recipient's token of one class (`SMS` inside a server text, `SHARE` for WhatsApp) for the
+ * link version it was made at, derived like the service's. With no version, the recipient row's own.
+ */
+export async function recipientToken(recipientId: string, cls: RecipientLinkClass, tokenVersion?: number, db: Db = getTestPrisma()): Promise<string> {
+  const row = await db.confirmationRecipient.findUniqueOrThrow({ where: { id: recipientId }, select: { confirmationId: true, tokenVersion: true } });
+  return deriveRecipientToken(linkSecret(), row.confirmationId, tokenVersion ?? row.tokenVersion, recipientId, cls);
 }
 
 /** The public path of a token: `/c/<token>` (outside `/api/v1`). */
@@ -172,6 +183,35 @@ export function customerLinks(app: INestApplication) {
     /** `POST /alerts/:id/resolve` (office) `{ note }`. */
     resolveCase(office: Caller, alertId: string, note: string): TestRequest {
       return api.post(`/api/v1/alerts/${alertId}/resolve`).set(headers(office)).send({ note });
+    },
+    /**
+     * b1208: `POST /orders/:id/confirmation/send` `{ channel, recipient? }` (the trip's driver, the office), with an
+     * Idempotency-Key (a new one unless given; `null` sends none).
+     */
+    send(
+      caller: Caller,
+      orderId: string,
+      body: { channel: ConfirmSendChannel; recipient?: ConfirmationRecipientInput } | Record<string, unknown>,
+      idempotencyKey: string | null = randomUUID(),
+    ): TestRequest {
+      const req = api.post(`/api/v1/orders/${orderId}/confirmation/send`).set(headers(caller));
+      return (idempotencyKey ? req.set('Idempotency-Key', idempotencyKey) : req).send(body);
+    },
+    /** b1208: `POST /orders/:id/confirmation/no-answer` `{}` ("Finish without answer", the trip's driver). */
+    noAnswer(caller: Caller, orderId: string): TestRequest {
+      return api.post(`/api/v1/orders/${orderId}/confirmation/no-answer`).set(headers(caller)).send({});
+    },
+    /** b1208: `POST /orders/:id/confirmation/recipients` (`ConfirmationRecipientOption`). */
+    pickRecipient(caller: Caller, orderId: string, body: ConfirmationRecipientInput | Record<string, unknown>): TestRequest {
+      return api.post(`/api/v1/orders/${orderId}/confirmation/recipients`).set(headers(caller)).send(body);
+    },
+    /** b1208: `POST /admin/messaging/sms-replies/simulate` (office, test servers) `{ from, text, providerMessageId? }`. */
+    simulateReply(office: Caller, body: { from: string; text: string; providerMessageId?: string }): TestRequest {
+      return api.post('/api/v1/admin/messaging/sms-replies/simulate').set(headers(office)).send(body);
+    },
+    /** b1208: `POST /webhooks/messaging/:provider/inbound` as an SMS company calls it (JSON by default). */
+    inbound(provider: string, body: unknown, requestHeaders: Record<string, string> = {}): TestRequest {
+      return api.post(`/api/v1/webhooks/messaging/${provider}/inbound`).set(requestHeaders).send(body as object);
     },
   };
 }

@@ -32,6 +32,7 @@ import { CancelOrderDialog } from './CancelOrderDialog';
 import { CustomerAnswerSection, useAnswerOf } from './CustomerAnswer';
 import { FailOrderDialog } from './FailOrderDialog';
 import { drawerSubtitle, driverText, FINISHED_STAGES, outcomeReason } from './format';
+import { sameTripNames } from './joins';
 import { ManualDeliveryDialog } from './ManualDeliveryDialog';
 import { OrderScans } from './OrderScans';
 import { OrderStageChip } from './OrderStageChip';
@@ -185,6 +186,9 @@ function OrderBody({ order, history }: { order: OrderDto; history: readonly Audi
   // Inc 2: the trip's scans (loaded, delivered, taken back) and the customer's answer while it is on.
   const trip = useOrderTrip(order.id, order.trip?.id ?? null, !FINISHED_STAGES.includes(order.stage));
   const answer = useAnswerOf(order);
+  // b1208 (trips §2.8): the other customers on this order's trip while it is open.
+  const sameTrip = sameTripNames(order.id, trip.data);
+  const secondPhone = order.client.secondPhone ?? null;
 
   return (
     <>
@@ -203,6 +207,19 @@ function OrderBody({ order, history }: { order: OrderDto; history: readonly Audi
             {formatPhone(order.client.phone)}
           </a>
         </p>
+        {secondPhone ? (
+          // b1208 (contacts §2.16): the customer's second number, as a call link too.
+          <p className="sf-order__line">
+            <Phone aria-hidden size={14} />
+            <span className="sf-orders__muted">{t('drawer.secondNumber')}</span>
+            <a
+              href={`tel:${secondPhone}`}
+              aria-label={t('drawer.callSecond', { name: order.client.name, phone: formatPhone(secondPhone) })}
+            >
+              {formatPhone(secondPhone)}
+            </a>
+          </p>
+        ) : null}
         <p>{order.deliveryAddressLabel}</p>
         <p className="sf-orders__muted">{t('drawer.customerZone', { zone: order.destZone.name })}</p>
       </Section>
@@ -256,6 +273,7 @@ function OrderBody({ order, history }: { order: OrderDto; history: readonly Audi
             <span>{t('drawer.startsAt', { store: order.originStore.name })}</span>
           </p>
         ) : null}
+        {sameTrip.length > 0 ? <p className="sf-orders__muted">{t('drawer.sameTrip', { names: sameTrip.join(', ') })}</p> : null}
       </Section>
 
       <Section title={t('drawer.sections.timeline')}>

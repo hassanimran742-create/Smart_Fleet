@@ -1,6 +1,6 @@
 import { APP_ENVIRONMENTS } from '@smartfleet/shared-types';
 import { confirmationLinkProblems } from '../../modules/confirmation/confirmation-token';
-import { messagingProviderProblem } from '../../modules/messaging/messaging.contract';
+import { messagingEnvProblems } from '../../modules/messaging/messaging.contract';
 
 type Env = Record<string, string | undefined>;
 
@@ -100,12 +100,14 @@ function checkRequired(env: Env, name: string, problems: string[]): void {
 /**
  * From Inc 2 (API_CONTRACT §3.7, CUSTOMER_PAGE §2, §8; CNF-030): the customer's link needs its https
  * base and a link secret of at least 32 characters, and `MESSAGING_PROVIDER` must name a known provider
- * (unset means `mock`). The rules live with their modules, which use the same ones at run time.
+ * (unset means `mock`). b1208 (contacts §2.9.3): with the `http` SMS provider, its URL (https), sender, headers
+ * (a JSON object) and body template (with `{{to}}` and `{{text}}`); `MESSAGING_INBOUND_SECRET`, when set, at least
+ * 32 characters, and required for a two-way `http` provider. The rules live with their modules, which use the
+ * same ones at run time. Each line names the variable, never its value.
  */
 function checkInc2Settings(env: Env, problems: string[]): void {
   problems.push(...confirmationLinkProblems(env));
-  const provider = messagingProviderProblem(env);
-  if (provider) problems.push(provider);
+  problems.push(...messagingEnvProblems(env));
 }
 
 function isOn(value: string | undefined): boolean {

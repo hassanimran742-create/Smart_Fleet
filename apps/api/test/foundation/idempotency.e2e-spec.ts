@@ -62,7 +62,9 @@ describeDb('foundation: idempotency keys on the create routes', () => {
   }
 
   it("FND-019 a request that failed doesn't use up its Idempotency-Key (example X4)", async () => {
-    await correct(key(1), { direction: 'TAKE', amountPaisa: 452100, reasonCode: 'OTHER', note: 'Set up example X4' }).expect(201);
+    // Example X4 starts Rs 1 short of X1, which costs North's one flat Rs 250 per order (ADR-08):
+    // take Rs 4,751, so Rs 5,000 − Rs 4,751 = Rs 249 (24,900 paisa) = Rs 250 − Rs 1.
+    await correct(key(1), { direction: 'TAKE', amountPaisa: 475100, reasonCode: 'OTHER', note: 'Set up example X4' }).expect(201);
     expect(await balanceOf(std.DA.id)).toBe(24_900n);
     const ledgerBefore = await db().ledgerEntry.count();
 
@@ -159,7 +161,9 @@ describeDb('foundation: idempotency keys on the create routes', () => {
       expect(await db().ledgerEntry.count({ where: { orderId: a.body.id, entryType: 'DEBIT_ORDER' } })).toBe(1);
       expect(await walletMismatches()).toEqual([]);
     }
-    expect(await balanceOf(std.DA.id)).toBe(20_000n);
+    // One deduction of X1's flat Rs 250 per run (ADR-08): Rs 5,000 − 10 × Rs 250 = Rs 2,500.
+    // A second deduction in every run would leave Rs 5,000 − 20 × Rs 250 = Rs 0.
+    expect(await balanceOf(std.DA.id)).toBe(250_000n);
   });
 
   it('FND-022 idempotency keys belong to one distributor, so another distributor never gets a replay', async () => {

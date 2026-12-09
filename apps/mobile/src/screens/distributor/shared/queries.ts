@@ -1,8 +1,16 @@
 import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
-import type { ClientDto, OrderDto, OrderListTab, Page } from '@smartfleet/shared-types';
+import type { ClientContactDto, ClientDto, CylinderMakerDto, OrderDto, OrderListTab, Page, StoreStockDto } from '@smartfleet/shared-types';
 import type { ApiError } from '../../../api/errors';
 import { qk } from '../../../api/keys';
-import { fetchClients, fetchCylinderTypes, fetchOrdersPage, type CylinderTypeRow } from './api';
+import {
+  fetchClientContacts,
+  fetchClients,
+  fetchCylinderMakers,
+  fetchCylinderTypes,
+  fetchOrdersPage,
+  fetchStoreStock,
+  type CylinderTypeRow,
+} from './api';
 import { CYLINDER_TYPES_STALE_MS, shopKeys } from './keys';
 
 /**
@@ -44,5 +52,31 @@ export function useCylinderTypes() {
     queryKey: shopKeys.cylinderTypes,
     queryFn: fetchCylinderTypes,
     staleTime: CYLINDER_TYPES_STALE_MS,
+  });
+}
+
+/**
+ * b1208 (change 8) `GET /cylinder-makers`: the makers a batch picks from. The app's usual freshness, not the
+ * sizes' 10 minutes: after "Maker not here? Call office" the office adds the maker while the shop waits, and the
+ * list must show it as soon as the app comes back from the call (a stale query refetches on return).
+ */
+export function useCylinderMakers() {
+  return useQuery<CylinderMakerDto[], ApiError>({
+    queryKey: shopKeys.cylinderMakers,
+    queryFn: fetchCylinderMakers,
+  });
+}
+
+/** b1208 (change 8) `GET /store/stock` (S21). */
+export function useStoreStock() {
+  return useQuery<StoreStockDto, ApiError>({ queryKey: shopKeys.storeStock, queryFn: fetchStoreStock });
+}
+
+/** b1208 (change 7) `GET /clients/:id/contacts` (S15b's "Other people"). */
+export function useClientContacts(clientId: string, options: { enabled?: boolean } = {}) {
+  return useQuery<ClientContactDto[], ApiError>({
+    queryKey: shopKeys.clientContacts(clientId),
+    queryFn: () => fetchClientContacts(clientId),
+    enabled: options.enabled ?? true,
   });
 }

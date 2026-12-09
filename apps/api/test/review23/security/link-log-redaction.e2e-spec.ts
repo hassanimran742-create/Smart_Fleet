@@ -13,7 +13,7 @@ import * as path from 'path';
 import type { INestApplication } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
 import { createTestApp } from '../../helpers/app';
-import { createConfirmation } from '../../helpers/customer-links';
+import { createConfirmation, customerLinks, recipientToken } from '../../helpers/customer-links';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
 import { http } from '../../helpers/http';
@@ -22,6 +22,7 @@ import { createStandardData } from '../../helpers/standard-data';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { systemActor } from '../../../src/common/auth/actor';
 import { redactPath } from '../../../src/common/http/redact';
+import { getTestPrisma } from '../../helpers/db';
 
 jest.setTimeout(120_000);
 
@@ -87,5 +88,46 @@ describeDb('review23 security: link tokens in the Caddy access log', () => {
       caddyLeaks: seen.filter((row) => row.leaks).map((row) => row.uri),
       apiRedactionKeepsToken: apiRedacted.includes(link.token.toUpperCase()),
     }).toEqual({ caddyLeaks: [], apiRedactionKeepsToken: false });
+  });
+
+  it("b1208 a recipient's own links (the office's text and WhatsApp sends) are filtered the same way, never stored, and the webhook secret header is dropped from the access log", async () => {
+    await resetDb();
+    app.get(SettingsService).invalidate();
+    const std = await createStandardData();
+    await app.get(SettingsService).set('confirmation.enabled', true, systemActor('cli:settings'), 'b1208 link log check');
+    const order = await createOrder({ distributor: std.DA, client: std.C1, lines: [{ cylinderTypeId: std.sizes.kg11_8, fullCount: 1 }], status: OrderStatus.DELIVERED });
+    await createConfirmation({ order });
+    const links = customerLinks(app);
+    const whatsapp = await links.send(std.SA1, order.id, { channel: 'WHATSAPP', recipient: { kind: 'NEW', name: 'Ali', phone: '0301 2345678' } }).expect(200);
+    await links.send(std.SA1, order.id, { channel: 'SMS', recipient: { kind: 'MAIN' } }).expect(200);
+    const recipients = await getTestPrisma().confirmationRecipient.findMany({ where: { phoneE164: { in: ['+923012345678', '+923001234567'] } } });
+    expect(recipients).toHaveLength(2);
+    const tokens: string[] = [];
+    for (const recipient of recipients) tokens.push(await recipientToken(recipient.id, 'SMS'), await recipientToken(recipient.id, 'SHARE'));
+    expect(whatsapp.body.message).toMatch(/\/c\/[0-9a-z]{26}/);
+
+    const leaks: string[] = [];
+    let ip = 0;
+    for (const token of tokens) {
+      for (const uri of [`/c/${token}`, `/c/${token.toUpperCase()}`, `/C/${token.match(/.{1,4}/g)?.join('-')}`, `/c/${token}?done=1`]) {
+        ip += 1;
+        const res = await http(app).get(uri).set('X-Forwarded-For', `198.51.100.${ip}`);
+        expect(res.status).toBe(200);
+        const logged = caddyLoggedUri(uri);
+        if (logged.toLowerCase().replace(/[^0-9a-z]/g, '').includes(token.slice(4))) leaks.push(uri.replace(token, '<token>'));
+        expect(redactPath(uri).toLowerCase()).not.toContain(token.slice(4));
+      }
+    }
+    expect(leaks).toEqual([]);
+    // The message log keeps only [link]: never a recipient's token.
+    const rows = await getTestPrisma().outboundMessage.findMany({ where: { orderId: order.id } });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.bodyRedacted).toContain('[link]');
+      for (const token of tokens) expect(row.bodyRedacted.includes(token)).toBe(false);
+    }
+    // Both API hosts drop the inbound webhook's secret header from the access log.
+    const caddy = fs.readFileSync(CADDYFILE, 'utf8').replace(/\r\n/g, '\n');
+    expect(caddy.match(/^\t+request>headers>X-Webhook-Secret delete$/gm)).toHaveLength(2);
   });
 });

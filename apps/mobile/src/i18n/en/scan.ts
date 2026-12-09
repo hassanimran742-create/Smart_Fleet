@@ -67,12 +67,21 @@ export const scan = {
   retry: 'Retry',
   checking: 'Checking…',
 
-  /** A cylinder number typed when the label can't be read (`features.typedCylinderNumber`). */
+  /**
+   * A cylinder typed when the label can't be read (`features.typedCylinderNumber`). b1208 (cylinders §7.3): the
+   * stamped serial (S.NO), on the number pad with an ABC / 123 toggle for serials with letters and for
+   * "FAS 240225"; old numbers (42, AG-C0042) still work.
+   */
   typed: {
-    open: 'Type number',
-    instead: 'Type number instead',
-    label: 'Cylinder number',
-    placeholder: 'e.g. 42',
+    open: 'Type serial',
+    instead: 'Type serial instead',
+    label: 'Serial · S.NO',
+    placeholder: 'e.g. 240225',
+    /** The keyboard toggle inside the field: letters, then back to digits. */
+    letters: 'ABC',
+    digits: '123',
+    lettersA11y: 'Type letters',
+    digitsA11y: 'Type numbers',
     /** The send button, named by the step's verb. */
     send: {
       LOAD: 'Load',
@@ -82,6 +91,18 @@ export const scan = {
       REFILL_PICKUP: 'Pick up',
       REFILL_FILL: 'Fill',
     },
+  },
+
+  /**
+   * b1208 (cylinders §7.1): "Which maker?", when one serial is stamped by two makers (CYLINDER_PICK_MAKER). A tap
+   * on a maker reads the same cylinder again with that maker.
+   */
+  pickMaker: {
+    title: 'Which maker?',
+    body: 'Serial {{serial}} · check the name on it.',
+    /** One button per maker: "Fast Gas · FAS". */
+    maker: '{{name}} · {{shortName}}',
+    notNow: 'Not now',
   },
 
   /** The take-back state tap (one word each, the same on every surface). */
@@ -117,8 +138,8 @@ export const scan = {
 
   camera: {
     /** What screen readers hear for the running camera. */
-    label: "Camera. Point it at the cylinder's QR label.",
-    why: 'To read the QR labels.',
+    label: "Camera. Point it at the cylinder's QR.",
+    why: 'To read the QR codes.',
     allow: 'Allow camera',
     blocked: 'Camera blocked. Allow it in settings.',
     openSettings: 'Open settings',

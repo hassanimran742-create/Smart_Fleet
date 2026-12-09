@@ -5,9 +5,11 @@ For the IT person who deploys Smart Fleet. There are two releases, deployed in t
 | Release | What it does | Commit on branch `release/pilot` |
 |---|---|---|
 | **1, the baseline** | Records the live database's migration history. On a server that runs af889bf, it changes no table, no data and no app. | The first commit, "Release 1, the baseline: …" |
-| **2, the switch-over** | Increments 1, 2 and 3: the new server, office website and phone apps, and six database migrations (the last, flat_delivery_cost, makes the delivery cost one amount per order). | The second commit, "Release 2: …" |
+| **2, the switch-over** | Increments 1, 2 and 3 and the owner's batch of 2026-12-08: the new server, office website and phone apps (JS 0.1.2), and seven database migrations (flat_delivery_cost makes the delivery cost one amount per order; the last, owner_batch_1208, carries the batch). | The second commit, "Release 2: …" |
 
 If release 2 is deployed to a database that hasn't had release 1, it stops with `DB_NOT_BASELINED: deploy the baseline release first` and changes nothing.
+
+**The owner's batch of 2026-12-08** (changes 1–9: one trip for many orders, fewer at the door and Undo, "Customer had none", the driver sends the customer's link, text replies, customer contacts, cylinders by maker and serial, top-up screenshots; CHANGELOG "Owner batch, 2026-12-08") is part of release 2: its seventh migration and the phones' JS 0.1.2. If release 2 (six migrations, JS 0.1.1) is already live, follow [If release 2 is already live](#if-release-2-is-already-live) instead.
 
 The steps are for the AWS server: the EC2 host, with everything under `/srv/smartfleet`. For Railway, see [If live runs on Railway](#if-live-runs-on-railway). Run each command on the host as `ec2-user`. On staging, use `.env.staging`, `smartfleet-api-staging`, port 3002 and `staging.smartfleetpk.com`. On production, use `.env.prod`, `smartfleet-api-prod`, port 3001 and `api.smartfleetpk.com`.
 
@@ -106,7 +108,7 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    - Deliver or cancel every open order and finish every run.
    - Finish every refill past "Pending", or have the shop cancel it.
    - Finish or cancel every transfer that is on the road.
-   - Check the top-ups that are waiting.
+   - Check the top-ups that are waiting. Approve or reject every one now, above all those without a screenshot: after the deploy the office can approve a top-up only once its screenshot is there, and the shop adds it with the new app (step 9).
 
    Then run the check. It must print `(0 rows)`:
    ```bash
@@ -134,13 +136,18 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    - Fill in or delete every value that still starts with `REPLACE_` (`SENTRY_DSN`, `POSTHOG_API_KEY`…).
    - On production, delete `AUTH_EXPOSE_OTP`, `TEST_PHONES`, `ALLOW_DEMO_SEED`, any `SEED_…` and `PAYMENTS_WEBHOOK_ENABLED=true`.
    - Before it touches the database, `deploy.sh` checks the file. If something is wrong, it stops with one line that names it, for example `BOOT_REFUSED: BULLMQ_PREFIX is not set; CORS_ORIGINS is not set; CONFIRM_LINK_SECRET is not set; PUBLIC_LINK_BASE_URL is not set`.
+   - **Keep `MESSAGING_PROVIDER=mock` until the owner picks an SMS company.** To connect one (now or later), set in the env file, as the templates show (they carry these lines commented out):
+     - `MESSAGING_PROVIDER=http`, `MESSAGING_HTTP_URL` (the company's https send address), `MESSAGING_HTTP_HEADERS` (a JSON object, for example its API key header), `MESSAGING_HTTP_BODY` (the body template; it must hold `{{to}}` and `{{text}}`), `MESSAGING_HTTP_TO_FORMAT` (`intl`, `e164` or `local`), `MESSAGING_HTTP_ID_PATH` and `MESSAGING_SMS_SENDER`;
+     - for text replies (customers answer 1 to 4), also `MESSAGING_SMS_TWO_WAY=true` and `MESSAGING_INBOUND_SECRET` (`openssl rand -hex 32`). Give the company the reply address `https://api.smartfleetpk.com/api/v1/webhooks/messaging/http/inbound` and that secret, sent as the `X-Webhook-Secret` header (or `Authorization: Bearer`). Without the secret, the address answers 404;
+     - deploy the same commit again. A wrong or missing value stops it with a `BOOT_REFUSED` line naming the variable, never its value;
+     - while **Test mode** is on (`messaging.testMode`, the default), real texts go only to the Team phones (Settings, Customer messages). Send one link to a team phone from an order (Resend link…, Text message) and check it arrives. [b1208 review] Any open order will do: pick "Someone else", type the team phone, then Text message (the website asks the server about that number first, WEB-2). This saves the team phone as another person on that customer, and a staff login's own phone is refused. Only then turn Test mode off, so texts reach the customers.
 3. **Take a database snapshot,** as in release 1 but named `sf-before-release2-…`. On production, `deploy.sh` takes another one.
 4. **Deploy to staging, check it, then deploy to production.**
    ```bash
    sudo bash /srv/smartfleet/src/infrastructure/aws/deploy.sh staging $R2
    sudo bash /srv/smartfleet/src/infrastructure/aws/deploy.sh prod $R2
    ```
-   The log shows `BOOT_PREFLIGHT_OK`, then `Applying migration …` six times (inc1a, inc1b, inc2, inc3, users_app_seen, flat_delivery_cost). It ends with `healthy at commit <R2>`.
+   The log shows `BOOT_PREFLIGHT_OK`, then `Applying migration …` seven times (inc1a, inc1b, inc2, inc3, users_app_seen, flat_delivery_cost, owner_batch_1208). It ends with `healthy at commit <R2>`.
 
    **Check it worked:**
    ```bash
@@ -151,7 +158,7 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    . /srv/smartfleet/images.env
    sudo docker run --rm --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" npx prisma migrate status
    ```
-   It should show `6 migrations found` and `Database schema is up to date!`.
+   It should show `7 migrations found` and `Database schema is up to date!`.
    ```bash
    curl -si -X OPTIONS https://api.smartfleetpk.com/api/v1/auth/login -H 'Origin: https://admin.smartfleetpk.com' -H 'Access-Control-Request-Method: POST' | grep -i access-control-allow-origin
    ```
@@ -172,6 +179,7 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    cd /srv/smartfleet && sudo cp Caddyfile Caddyfile.before-release2 && sudo cp src/infrastructure/aws/Caddyfile .
    docker exec smartfleet-caddy caddy reload --config /etc/caddy/Caddyfile
    ```
+   The file also keeps the SMS company's reply secret (the `X-Webhook-Secret` header) out of the access log.
 7. **Switch the day-end sheet off at once.** It is on by default. Customer confirmation stays off.
    ```bash
    . /srv/smartfleet/images.env
@@ -195,33 +203,41 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    - The dry run checks the whole file and writes nothing. If it refuses, it names the entry and the reason.
    - The real run writes everything or nothing. It prints each new login's password once: put them in the password manager and give each person theirs.
    - It writes the QR labels to `/srv/smartfleet/pilot/labels-prod.csv`. Running it again is safe.
+   - **Cylinder makers first.** A cylinder is known by its maker and the serial stamped on it, and its label reads "ALP 240225". The file's `makers` list (as in the sample: `[{ "name": "Alpha Cylinders", "shortName": "ALP" }]`) is written before any cylinder, and must hold every maker its cylinders name. A short name can't be a shop's code. Makers can also be added later on the office website (Cylinders & labels, Makers): **before shops add cylinders, the office adds the makers.**
+   - **Starting stock on live is a list or nothing.** Each cylinder is listed with its stamps: `"stock": [{ "distributor": "AG", "state": "FULL", "cylinders": [{ "maker": "ALP", "serial": "240225", "cylinderType": "STD_11_8KG", "testDate": "2025-12", "tareKg": 13.5 }] }]`. Stock by count makes old-style labels, and the run refuses it without `--test` ("Stock by count makes old-style labels. List each cylinder, or add them in the shop app."). Leaving stock out is fine: the shops add their cylinders by scanning in the app, and the office on Cylinders & labels, Add cylinders.
+   - The labels file has the columns Cylinder number (the label), QR value, Size, State, Shop code, Shop, Maker, Serial, Test date and Tare kg. Stickers for cylinders added later are printed from the office website (Cylinders & labels, Stickers).
 9. **Update the phones over the air, in this order.**
-   1. **Publish the update** (JS 0.1.1) of both apps. Use a computer with the repo at `$R2` (run `npm ci`), signed in to the Expo account that owns the apps (`eas login`).
+   1. **Publish the update** (JS 0.1.2, with the owner's batch) of both apps. Use a computer with the repo at `$R2` (run `npm ci`), signed in to the Expo account that owns the apps (`eas login`).
       ```bash
       cd apps/mobile
       APP_VARIANT=distributor EXPO_PUBLIC_ENV=production EXPO_PUBLIC_API_BASE_URL=https://api.smartfleetpk.com/api/v1 \
-        eas update --platform android --channel distributor-production --message "Smart Fleet 0.1.1"
+        eas update --platform android --channel distributor-production --message "Smart Fleet 0.1.2"
       APP_VARIANT=driver EXPO_PUBLIC_ENV=production EXPO_PUBLIC_API_BASE_URL=https://api.smartfleetpk.com/api/v1 \
-        eas update --platform android --channel driver-production --message "Smart Fleet 0.1.1"
+        eas update --platform android --channel driver-production --message "Smart Fleet 0.1.2"
       ```
       - Set all three variables exactly as shown: the update carries the server's address.
       - For staging, use the `-staging` channels, `EXPO_PUBLIC_ENV=staging` and `https://staging.smartfleetpk.com/api/v1`.
-   2. **Set the lowest app versions to 0.1.1.** On the office website: Settings, Tech team, Lowest distributor app version and Lowest driver app version. Or run, once for each:
+   2. **Set the lowest app versions to 0.1.2.** On the office website: Settings, Tech team, Lowest distributor app version and Lowest driver app version. Or run, once for each:
       ```bash
       . /srv/smartfleet/images.env
       sudo docker run --rm --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" node dist/modules/settings/cli/set-setting.js \
-        --key app.minVersion.distributor --value '"0.1.1"' --reason "Switch-over: every phone on 0.1.1"
+        --key app.minVersion.distributor --value '"0.1.2"' --reason "Switch-over: every phone on 0.1.2"
       ```
       The second time, use `--key app.minVersion.driver`. A phone still on the old app is now told to close the app and open it again.
    3. **Restart every pilot phone, shops first.** Close the app fully, open it again (it installs the update as it starts), and use it once.
-   4. **Check every phone on the office website.** On the Distributors and Drivers pages, every pilot shop and driver must show **App: up to date** (hover: 0.1.1).
+   4. **Check every phone on the office website.** On the Distributors and Drivers pages, every pilot shop and driver must show **App: up to date** (hover: 0.1.2).
       - "App: needs update": that phone still runs the old app. Close it and open it again.
       - "App: not opened yet": the phone hasn't been used since the deploy.
 
       Each label compares the phone's last version with the lowest version of sub-step 2. That is why the setting comes first: at 0.0.0 a phone on the old app also reads "App: up to date".
+
+      Why every driver must be on 0.1.2 before customer confirmation goes on: the 0.1.1 driver app has no "Customer's OK" step, so nobody would send its customers' links, and with "Not confirmed at trip end" on, its trip finishes would open a "Not confirmed" problem for every delivery.
    5. **Only then switch things on.**
       - Day-end sheet: On. Run step 7's command with `--value true`.
       - Customer confirmation: On, if the owner says so. Set Settings, Support, Office phone first.
+      - Leave **"Not confirmed at trip end"** (Settings, Customer messages) **off. Turn it on only when the owner says so** (owner question Q1). Off, only the driver's "Finish without answer" opens a "Not confirmed" problem; on, "Finish trip" also opens one for every customer who hasn't answered.
+      - Know the WhatsApp limit (owner question Q2): a WhatsApp link goes out from the driver's own phone, so a driver could tap "All received" himself, and that answer closes a "Not confirmed" problem by itself. Every answer on the website names how it came ("WhatsApp link", "text link", "text reply"), so the office can check the WhatsApp ones. Texts and text replies go straight to the customer's own SIM. [b1208 review] Three facts (OWN-2): with the mock SMS company on live there are no texts, so every driver send is WhatsApp and nearly every answer says "WhatsApp link"; the office's WhatsApp sends carry the same link, so making WhatsApp answers wait would hold back those too; and the order's own link (the office's "Copy link", links shared before this release) also closes the problem by itself.
+      - Shops add cylinders: On by default (Settings, Features). The makers must exist first (step 8).
       - The office can start assigning drivers. The scan runs come with release 2 and have no switch.
 10. **Retire the seeded logins on production,** once the named office users exist:
     - "Test Distributor" (+923001111111): the Distributors page, Suspend….
@@ -258,6 +274,28 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
     3. Deploy release 1 again with `deploy.sh prod $R1`. Its image is still on the host.
     4. Put the previous website build back.
     5. If the phone update was already published, put the phones back on the update before it. `eas update:list --branch distributor-production` shows it (and the same for `driver-production`). Then run `eas update:republish --group <its group id>`.
+
+## After the switch-over
+
+- **Shops can't upload a top-up screenshot** (the file storage is down): the office can't approve a top-up without one. Until uploads work again, let the office approve without it, then switch the rule back on:
+  ```bash
+  . /srv/smartfleet/images.env
+  sudo docker run --rm --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" node dist/modules/settings/cli/set-setting.js \n    --key topup.proofRequired --value false --reason "File storage down: approve without a screenshot"
+  ```
+  Once uploads work, run it again with `--value true` and a reason. This rule has no row on the website; each change shows in the Activity log as "Screenshot needed to approve".
+- **Connecting an SMS company later:** release 2, step 2 (the messaging variables, then Test mode off).
+- **"Not confirmed at trip end"** stays off until the owner says so (owner question Q1).
+
+## If release 2 is already live
+
+Use this when release 2 (six migrations, JS 0.1.1) already runs and only the owner's batch of 2026-12-08 is new. `R3` is the batch's commit (set it as in "Before you start", step 2).
+1. **Approve or reject every top-up that is waiting,** above all those without a screenshot: afterwards the office approves one only once its screenshot is there.
+2. **Take a database snapshot,** named `sf-before-b1208-…`.
+3. **Deploy to staging, check it, then to production:** `deploy.sh staging $R3`, then `deploy.sh prod $R3`. The env files need no change (the messaging variables of release 2, step 2, are only for a real SMS company). The log shows `Applying migration …` once (owner_batch_1208), and `migrate status` shows `7 migrations found`. The migration only adds, so it needs no readiness check, and the running API keeps working during the deploy.
+4. **Publish the office website** built from `$R3` (release 2, step 5) and **update Caddy** (release 2, step 6).
+5. **Add the cylinder makers** on the office website (Cylinders & labels, Makers) before any shop adds cylinders.
+6. **Update the phones as in release 2, step 9:** publish JS 0.1.2, set both lowest app versions to 0.1.2, restart every phone, and check that every row reads "App: up to date" (hover: 0.1.2). Only then switch customer confirmation on. If it is already on, the drivers' links wait for their update (the office can send them from the order meanwhile). Leave "Not confirmed at trip end" off.
+7. **To roll back,** restore the snapshot of step 2, as in release 2, step 12, with `$R2` in place of `$R1`. Putting the old image back is not enough: the previous code can't read the batch's new rows (an undone delivery, the two new problem kinds, a cylinder added by its serial).
 
 ## Snapshots and restores
 

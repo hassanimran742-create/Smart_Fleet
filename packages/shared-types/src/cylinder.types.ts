@@ -31,6 +31,8 @@ export type CustodyTypeValue = `${CustodyType}`;
  * [Inc 3] A refill pickup is SCAN_OUT with the refill and no trip; FILLED is the fill scan at the station
  * (the van keeps the cylinder; it becomes FULL only on the store's receive); ADJUSTED is an approved
  * day-end fix (source DAY_END_FIX, with the sheet's reason).
+ * [b1208] HANDOVER_UNDONE is the driver's Undo of a hand-over on an open visit (CLIENT → the trip's van, the
+ * state kept, the visit's GIVEN row deleted; the DELIVERED event stays in the log).
  */
 export enum CylinderEventType {
   SCAN_IN = 'SCAN_IN',
@@ -44,6 +46,7 @@ export enum CylinderEventType {
   REGISTERED = 'REGISTERED',
   FILLED = 'FILLED',
   ADJUSTED = 'ADJUSTED',
+  HANDOVER_UNDONE = 'HANDOVER_UNDONE',
 }
 
 /** The wire value of a {@link CylinderEventType}. */
@@ -53,6 +56,8 @@ export type CylinderEventTypeValue = `${CylinderEventType}`;
  * [Inc 2] Mirrors Prisma `CylinderEventSource`: how a move was recorded. TYPED is a cylinder number
  * typed in (logged, audit `custody.typed_entry`); MANUAL is the office, with a reason. [Inc 3]
  * DAY_END_FIX is an approved day-end fix, with the sheet's "Why different" as its reason.
+ * [b1208] REGISTRATION is a registration without a scan (bulk register, pilot setup, day-end); a registration
+ * by maker + serial records SCAN (the QR was read) or TYPED.
  */
 export const CylinderEventSource = {
   SCAN: 'SCAN',
@@ -130,6 +135,8 @@ export interface CylinderEvent {
  * STORE_RECEIVE SCAN_IN, OFFICE_MANUAL_DELIVERY DELIVERED (source MANUAL), REGISTER REGISTERED,
  * REFILL_PICKUP SCAN_OUT (with `filling_order_id`, no trip), REFILL_FILL FILLED. A day-end fix is not a
  * scan: it is an ADJUSTED event (source DAY_END_FIX), or REGISTERED for an extra number.
+ * [b1208] UNDO_HANDOVER is HANDOVER_UNDONE: the driver's Undo of a hand-over on the open visit, a real read
+ * (a QR scan, source SCAN, or a typed number, source TYPED) of a cylinder on the visit's given list.
  */
 export const SCAN_ACTIONS = [
   'LOAD',
@@ -140,11 +147,12 @@ export const SCAN_ACTIONS = [
   'REGISTER',
   'REFILL_PICKUP',
   'REFILL_FILL',
+  'UNDO_HANDOVER',
 ] as const;
 export type ScanAction = (typeof SCAN_ACTIONS)[number];
 
-/** [Inc 2] The actions a driver scans at a stop (`POST /trips/:tripId/scans`). */
-export const DRIVER_SCAN_ACTIONS = ['LOAD', 'HANDOVER', 'TAKE_BACK'] as const;
+/** [Inc 2] The actions a driver scans at a stop (`POST /trips/:tripId/scans`); [b1208] plus UNDO_HANDOVER. */
+export const DRIVER_SCAN_ACTIONS = ['LOAD', 'HANDOVER', 'TAKE_BACK', 'UNDO_HANDOVER'] as const;
 export type DriverScanAction = (typeof DRIVER_SCAN_ACTIONS)[number];
 
 /** [Inc 2] How a cylinder number reached the server: a QR read, or typed (refused while `custody.typedEntry.enabled` is off). */
@@ -163,14 +171,70 @@ export interface CylinderHolderDto {
 /** [Inc 2] The cylinder on a scan answer. */
 export interface ScannedCylinderDto {
   id: UUID;
-  /** The QR value. */
+  /** The old label's QR value; b1208: else the stamped serial (a cylinder registered by maker + serial). */
   code: string;
   shortNo: number | null;
-  /** `formatNo(code, 'CYLINDER', shortNo)`, for example "AG-C0042"; null without a short number. */
+  /**
+   * b1208: the label (`formatCylinderLabel`): "FAS 240225" (maker short name + serial), or the old label
+   * "AG-C0042"; null only for an old cylinder with neither a number nor a QR value.
+   */
   shortCode: string | null;
   size: { id: UUID; label: string };
   state: CylinderStateValue;
   holder: CylinderHolderDto;
+}
+
+// ---------- b1208 (change 8): cylinder identity = maker + stamped serial (cylinders.md §4.3) ----------
+
+/** b1208: a maker, as a cylinder or a "Which maker?" question names it. */
+export interface CylinderMakerRef {
+  id: UUID;
+  name: string;
+  shortName: string;
+}
+
+/** b1208: `GET /cylinder-makers`. `cylinders` and `shortNameLocked` only for the office. */
+export interface CylinderMakerDto extends CylinderMakerRef {
+  isActive: boolean;
+  cylinders?: number;
+  shortNameLocked?: boolean;
+}
+
+/** b1208: a cylinder's stamps (change 8). `needsStamps`: an old cylinder without maker + serial. */
+export interface CylinderStampsDto {
+  maker: CylinderMakerRef | null;
+  /** The stamped S.NO, as shown. */
+  serial: string | null;
+  /** "YYYY-MM". */
+  testDate: string | null;
+  tareKg: number | null;
+  needsStamps: boolean;
+  /** "AG-C0042" while it has an old number. */
+  oldLabel: string | null;
+}
+
+/** b1208: a cylinder with its label and stamps (register, stamps and the office list). */
+export interface StampedCylinderDto {
+  id: UUID;
+  label: string;
+  cylinderTypeId: UUID;
+  sizeLabel: string;
+  state: CylinderStateValue;
+  stamps: CylinderStampsDto;
+}
+
+/** b1208: `POST /cylinders/register`. Items answer in body order; `alreadyRegistered` marks those not written. */
+export interface RegisterCylindersResult {
+  items: Array<StampedCylinderDto & { alreadyRegistered: boolean }>;
+}
+
+/** b1208: a row of `GET /admin/cylinders`. */
+export interface AdminCylinderRowDto extends StampedCylinderDto {
+  holder: CylinderHolderDto;
+  addedAt: IsoDateTime;
+  addedBy: { name: string; role: string } | null;
+  typedIn: boolean;
+  distributor: { id: UUID; code: string; businessName: string };
 }
 
 /**
@@ -211,6 +275,7 @@ export interface StoreIncomingDto {
     driver: { id: UUID; name: string; phone: string } | null;
     trip: { id: UUID; status: TripStatusValue } | null;
     cylinders: {
+      /** b1208: the cylinder's label. */
       shortCode: string | null;
       sizeLabel: string;
       state: CylinderStateValue;
@@ -232,6 +297,8 @@ export interface StoreStockDto {
     total: number;
     byState: Record<CylinderStateValue, number>;
   }[];
+  /** b1208: cylinders without stamps (no maker + serial) in the caller's store. Absent from an older server. */
+  needsStamps?: number;
 }
 
 /**
@@ -240,7 +307,19 @@ export interface StoreStockDto {
  * in a store, and when no such move exists.
  */
 export interface CylinderHistoryDto {
-  cylinder: { id: UUID; code: string; shortNo: number | null; shortCode: string | null; size: { id: UUID; label: string }; state: CylinderStateValue };
+  cylinder: {
+    id: UUID;
+    code: string;
+    shortNo: number | null;
+    /** b1208: the label ("FAS 240225" or "AG-C0042"). */
+    shortCode: string | null;
+    size: { id: UUID; label: string };
+    state: CylinderStateValue;
+    /** b1208: its stamps (`needsStamps` for an old cylinder). Absent from an older server. */
+    stamps?: CylinderStampsDto;
+    /** b1208: the owning distributor. Absent from an older server. */
+    distributor?: { id: UUID; code: string; businessName: string };
+  };
   holder: {
     type: Exclude<CustodyTypeValue, 'DISTRIBUTOR'>;
     label: string;

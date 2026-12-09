@@ -32,6 +32,8 @@ export const initSentry = () => {
           if (event.request.headers) {
             delete event.request.headers.authorization;
             delete event.request.headers.cookie;
+            // b1208 (contacts §2.13.3): the SMS company's webhook secret never leaves the server.
+            delete event.request.headers['x-webhook-secret'];
           }
           // Confirmation-link tokens (`/c/<token>`, Inc 2) never leave the server.
           event.request.url = redactUrl(event.request.url);

@@ -221,6 +221,48 @@ describe('DRV-035 Scan reducer ignores repeat reads, keeps unsent scans and neve
     expect(sent[1].scan.returnState).toBe('PART_FILLED');
   });
 
+  it('DRV-035 (b1208) a read keeps the maker picked on "Which maker?" and what it was meant for on every resend', async () => {
+    const { loop, sent, clock } = harness();
+    loop.read('240225', { entryMethod: 'TYPED', makerId: 'maker-alp', intent: 'UNDO_HANDOVER' });
+    expect(sent[0].scan).toMatchObject({ code: '240225', entryMethod: 'TYPED', makerId: 'maker-alp', intent: 'UNDO_HANDOVER' });
+    sent[0].answer.reject(offline);
+    await settle();
+    expect(loop.getState().unsaved[0]).toMatchObject({ makerId: 'maker-alp', intent: 'UNDO_HANDOVER' });
+
+    clock.now += 5_000;
+    loop.retry();
+    expect(sent[1].scan.scanId).toBe(sent[0].scan.scanId);
+    expect(sent[1].scan.makerId).toBe('maker-alp');
+    expect(sent[1].scan.intent).toBe('UNDO_HANDOVER');
+    sent[1].answer.resolve({ done: 1 });
+    await settle();
+
+    // A plain read carries neither.
+    clock.now += 5_000;
+    loop.read('AG-C0001-QR');
+    expect(sent[2].scan).not.toHaveProperty('makerId');
+    expect(sent[2].scan).not.toHaveProperty('intent');
+  });
+
+  it('DRV-035 (b1208) the re-read after "Which maker?" is deliberate: the same camera label at once, past the re-arm and the 2.5-second rule', async () => {
+    const { loop, sent } = harness();
+    loop.read('240225');
+    sent[0].answer.reject({ code: 'CYLINDER_PICK_MAKER', retryable: false });
+    await settle();
+    expect(loop.getState().last?.kind).toBe('refused');
+
+    // The camera still sees the label: an unattended read of it is held back, as before.
+    expect(loop.read('240225')).toBeNull();
+    // The tap on a maker re-reads it at once, with a new scan id, the same entry method and the maker.
+    expect(loop.read('240225', { entryMethod: 'QR', makerId: 'maker-bet', deliberate: true })).toBe('scan-2');
+    expect(sent).toHaveLength(2);
+    expect(sent[1].scan).toMatchObject({ scanId: 'scan-2', code: '240225', entryMethod: 'QR', makerId: 'maker-bet' });
+    // Answered, the label is held back again for the camera (the driver still holds it in view).
+    sent[1].answer.resolve({ done: 1 });
+    await settle();
+    expect(loop.read('240225')).toBeNull();
+  });
+
   it('DRV-035 the reducer leaves the state untouched for an answer to a read that is not in flight', () => {
     const state = initialScanLoopState<Reply>();
     expect(scanReducer(state, { type: 'answered', scanId: 'nope', outcome: 'recorded', reply: { done: 1 }, at: 0 })).toBe(state);

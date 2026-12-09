@@ -94,6 +94,8 @@ describeDb('inc2 scan: take back at the customer', () => {
     const swap = await scans.tripScan(std.DR1, t1.id, { stopId: sana, action: 'TAKE_BACK', code: w.ag(1).qrCode, returnState: 'EMPTY' });
     expect(swap.status).toBe(409);
     expect(swap.body).toMatchObject({ code: 'SCAN_GIVEN_THIS_VISIT', message: messageOf('SCAN_GIVEN_THIS_VISIT') });
+    // b1208 (change 2b): the words point at Undo (the rule itself is unchanged, per visit).
+    expect(swap.body.message).toBe('You just delivered this one. Given by mistake? Tap Undo.');
     expect(await w.holder(1)).toMatchObject({ custodyType: 'CLIENT', custodyId: std.C1.id, state: 'FULL' });
     const rows = await w.db.stopCylinder.findMany({ where: { tripStopId: sana, cylinderId: w.ag(1).id } });
     expect(rows.map((r) => r.direction)).toEqual(['GIVEN']);

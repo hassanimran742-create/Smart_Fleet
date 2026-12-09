@@ -1,45 +1,62 @@
 # Customer confirmation page and messages (Inc 2)
 
-**Status:** designed for Inc 2. It is built **last** in Inc 2 as a separate slice behind `confirmation.enabled`, which defaults to **false** until the owner confirms it stays in the pilot.
+**Status:** designed for Inc 2. It is built **last** in Inc 2 as a separate slice behind `confirmation.enabled`, which defaults to **false** until the owner confirms it stays in the pilot. **[b1208] The owner's batch of 2026-12-08** (changes 4–7; DECISIONS ADR-15, ADR-24, ADR-25) changes who sends the link: the **driver** sends it at the door (at most 5 times), the **office** resends without a count, and the **shop only watches**. A visit can end with "Finish without answer", customers can answer a text with 1 to 4, and every answer records who answered and how.
 
 Nothing else depends on it. With the setting off:
 - stops finish normally;
 - no link is made;
-- every screen hides its confirmation parts;
-- the shop and office confirmation routes answer 403 `FEATURE_DISABLED` ("This isn't available yet."), and a link already sent shows "This link is closed" (410) and records nothing;
+- every screen hides its confirmation parts (the driver's "Customer's OK" step included);
+- the confirmation routes answer 403 `FEATURE_DISABLED` ("This isn't available yet."), a link already sent shows "This link is closed" (410) and records nothing, and a text reply is kept with the outcome `CONFIRMATIONS_OFF`;
 - nothing is deleted and the expiry job keeps running. Switching back on makes links only for orders delivered from then on.
 
 **Record only.** The customer's answer **never moves money** (DECISIONS ADR-07, ADR-15).
 - "Not received" and "Other problem" open one case for the super admin, who closes it with a note.
 - "Partly received" opens a case only if `confirmation.caseOnAnswers` includes `PARTLY`.
+- [b1208] "Finish without answer" opens one "Not confirmed" case; the customer's own "All received" closes it by itself.
 
-Tables are in DATA_MODEL §4.3 (`delivery_confirmations`, `outbound_messages`). The routes are in API_CONTRACT §9.7.
+Tables are in DATA_MODEL §4.3 (`delivery_confirmations`, `outbound_messages`) and, from b1208, §5.8 (`confirmation_recipients`, `inbound_messages`, `client_contacts`). The routes are in API_CONTRACT §9.7 and §11.4–§11.7.
 
 ---
 
 ## 1. Flow
+[b1208] As built for the owner's batch of 2026-12-08:
 ```
-Driver finishes the stop (given scans match the order; the take-back list is done)
+Driver taps "Finish visit" (at least one given; fewer than ordered with a reason; the take-back list is done)
  └ one DB transaction (custody / orders):
      order → DELIVERED (delivery_method SCANNED or MANUAL)           — no money, ever
      if confirmation.enabled:
        delivery_confirmations (PENDING, snapshot, expiresAt = deliveredAt + linkTtlHours, tokenVersion 1)
-       outbound_messages (SMS, QUEUED, key confirm:<orderId>:v1:sms) if the customer phone is valid
- └ after commit: MessagingService.sendQueued(messageId)
+       only if confirmation.autoSms is on (off by default) and the main number is a non-staff mobile:
+         outbound_messages (SMS, QUEUED, key confirm:<orderId>:v1:sms, to the main number's recipient, sent_by_role NULL)
+ └ after commit: any queued text → MessagingService.sendQueued(messageId)
        test mode on and not on the allowlist → SKIPPED (NOT_A_TEST_PHONE), provider not called; otherwise mock provider → SKIPPED (MOCK_PROVIDER)
-Shop app (or the office) taps "Send on WhatsApp" → POST /orders/:id/confirmation/share {via:'WHATSAPP'}
-       → wa.me opens with the message → the shop presses Send. The driver never sees the link.
-Customer opens https://<link host>/c/<token> → page only (opening records nothing)
+ └ the finish answers confirm (StopConfirmDto) → the driver app opens "Customer's OK" (UX_MOBILE R5b)
+Driver, at the door: "Send to" (main number, second number, a saved person, or someone else)
+       → [Send on WhatsApp] POST /orders/:id/confirmation/send {channel:'WHATSAPP', recipient}
+           → the answer's wa.me link opens WhatsApp with the message and the recipient's WhatsApp link → the driver presses Send
+       → or [Text message] {channel:'SMS'} → the server texts the recipient's text link (v2 with "Reply 1 …" while replies are offered)
+       at most confirmation.driverSendLimit (5) per order, while his trip is open; the step polls the answer every 5 s
+       → no answer possible: [Finish without answer] POST …/no-answer → the mark + one CUSTOMER_NO_ANSWER case ("Not confirmed")
+Office (website), any time: Resend link… (text, WhatsApp or copy; no count, a flood guard), Make a new link…
+       (an unanswered expired link is reopened for another linkTtlHours), Test text reply… (test servers only)
+Shop app: watches the answer card; never sends
+Customer opens https://<link host>/c/<token> (the order's own link, or a recipient's) → page only (opening records nothing)
        → taps "All received" → POST /c/<token> → 303 /c/<token>?done=1 → "Thank you"
- └ one DB transaction: confirmation ANSWERED (first answer wins) + audit (actor CUSTOMER)
- └ same transaction: if the answer is in confirmation.caseOnAnswers → one CUSTOMER_PROBLEM alert (case)
+   or answers the text: "1" (All received), "2", "3", "4" → POST /api/v1/webhooks/messaging/<provider>/inbound
+ └ one DB transaction (recordAnswerTx, the single writer): confirmation ANSWERED (first answer wins), answer_source and the recipient
+       + audit (actor CUSTOMER); an other person's last answer saved on them
+ └ same transaction: if the answer is in confirmation.caseOnAnswers → one CUSTOMER_PROBLEM alert (case), with who answered
+ └ same transaction: "All received" from the customer's own numbers or the order's own link closes an open "Not confirmed" case by itself
 Every 15 minutes: PENDING past expiresAt → EXPIRED (no money)
+       only while confirmation.noAnswerAtTripEnd is on (off by default): unanswered links of trips still open also get the mark + a case
+"Finish trip": only while confirmation.noAnswerAtTripEnd is on: every unanswered delivery of the trip gets the mark + a case
 ```
 `ConfirmationsService.issueForDeliveredOrder(tx, {orderId, deliveredAt})`:
 - runs in the transaction of every write that sets an order DELIVERED from Inc 2 (the DELIVERY stop finish, the office manual delivery v2 and the legacy `PATCH /orders/:id/status DELIVERED`), except that a 0.1.0 tap which leaves the visit open (returns still to scan) issues at the visit's close, the legacy depart, so `takenBack` is the finished list; `expiresAt` stays the tap's deliveredAt + linkTtlHours (review23 contract-compat-04);
 - does nothing when the setting is off;
 - is idempotent: an existing row is returned unchanged;
-- with an invalid customer phone, stores `phoneE164 = NULL` and writes no SMS row, so the shop card asks for a fix.
+- with an invalid customer phone, stores `phoneE164 = NULL` and writes no SMS row ([b1208] the shop card then shows "Customer's number looks wrong." with Fix it, and the driver's picker shows the main number blocked);
+- [b1208] writes the automatic text only while `confirmation.autoSms` is on; it never counts toward the driver's sends.
 
 ## 2. Token rules
 - **Derived, never stored raw.**
@@ -48,12 +65,20 @@ Every 15 minutes: PENDING past expiresAt → EXPIRED (no money)
             .toLowerCase().slice(0, 26)        // 130 bits; alphabet 0123456789abcdefghjkmnpqrstvwxyz
   tokenHash = sha256hex(token)                  // the only thing stored (delivery_confirmations.token_hash, unique)
   ```
-  The server can rebuild the current link at any time for sharing, so there is no encrypted copy and no link table.
+  The server can rebuild the current link at any time for sharing, so there is no raw or encrypted token anywhere: no column, no table, no log holds one.
+- [b1208] **Recipient tokens** (contacts §2.4.1; API_CONTRACT §11.7). The token above is the order's own, **primary** link: unaddressed, it keeps working and is what the office's Copy link and the deprecated share give. Each person a link goes to (a `confirmation_recipients` row: the main number, the second number or another person) gets two more tokens of the same form, one per **class**:
+  ```
+  recipientToken = crockfordBase32(HMAC_SHA256(CONFIRM_LINK_SECRET,
+                     "confirm:" + confirmationId + ":" + tokenVersion + ":r:" + recipientId + ":" + ("s" | "w")))   // 26 characters
+  ```
+  - **SMS class** (`s`): only inside a text the server sends to that number. It is never returned by any route, so it never sits on a phone other than the customer's.
+  - **SHARE class** (`w`): the link a WhatsApp send carries (`wa.me` from the driver's or the office's phone).
+  - Only each token's sha256 is stored (`sms_token_hash`, `share_token_hash`, unique), for the link's current version. The class tells the answer's source (`LINK_SMS` or `LINK_SHARED`; the primary link is `LINK`).
 - **`CONFIRM_LINK_SECRET`**: an env value of at least 32 characters. It is a boot guard in staging and production from Inc 2.
-- **Accepting a token:** lower-case it, map `i` and `l` to `1` and `o` to `0`, and strip other characters. Anything other than exactly 26 characters (or input over 64 characters) gets the not-found page **without a database lookup**.
-- **New link:** `tokenVersion += 1` and `tokenHash` updated, so the old link stops working and shows "We can't find this link".
-  - The office or the shop does this, for example after fixing the customer's number.
-  - It never extends `expiresAt`.
+- **Accepting a token:** lower-case it, map `i` and `l` to `1` and `o` to `0`, and strip other characters. Anything other than exactly 26 characters (or input over 64 characters) gets the not-found page **without a database lookup**. [b1208] A token is looked up as the primary hash first, then as a recipient's text or WhatsApp hash, which counts only for the link's current version.
+- **New link:** `tokenVersion += 1` and `tokenHash` updated, so the old link stops working and shows "We can't find this link" (404). [b1208] Every recipient's two tokens are derived again for the new version in the same transaction, so every older link, primary or per person, stops.
+  - [b1208] Only the office does this (the shop no longer makes links): after a wrong number was fixed, or to reopen a link.
+  - It doesn't extend `expiresAt`, [b1208] except on an unanswered link that has already expired: the office's new link reopens it (PENDING again, `expiresAt = now + confirmation.linkTtlHours`; API_CONTRACT §9.7).
 - **Expiry:** `expiresAt = deliveredAt + confirmation.linkTtlHours` (72; allowed 24–168), read when the link is issued and stored; a setting change affects only links issued after it.
 - **Opening is not answering.** GET and HEAD only render the page. Link previews, URL scanners and bots can never record an answer: only a POST from a page button does.
 
@@ -63,14 +88,14 @@ Every 15 minutes: PENDING past expiresAt → EXPIRED (no money)
   "shop": { "name": "Ali Gas", "phoneE164": "+923211234567" },
   "orderNo": "AG-0142",
   "deliveredAt": "2026-10-21T11:12:00.000Z",
-  "delivered": [ { "cylinderTypeId": "…", "size": "11.8 kg", "count": 2 } ],
+  "delivered": [ { "cylinderTypeId": "…", "size": "11.8 kg", "count": 2, "ordered": 3 } ],
   "takenBack": [ { "cylinderTypeId": "…", "size": "11.8 kg", "state": "EMPTY", "count": 1, "unlabelled": false } ] }
 ```
-- **`delivered`** is the stop's GIVEN list, grouped by size.
+- **`delivered`** is the stop's GIVEN list, grouped by size. [b1208] Each line adds `ordered`, the order's count of that size, and a size ordered but given 0 is listed with `count: 0`, so a short delivery reads "2 of 3 × 11.8 kg" (§6). `v` stays 1; a snapshot written before the batch has no `ordered`, and its page reads as before.
 - **`takenBack`** is the TAKEN_BACK list grouped by size and state (Empty, Part-filled, Full), plus the unlabelled counts.
 - **Sizes** are printed from `CylinderType.weightKg` without trailing zeros, plus " kg", in ascending order. Empty groups are hidden.
 - **`shop.phoneE164`** is the distributor's login phone for the pilot. Whether a separate shop number is needed is an open question.
-- **What the page never shows:** the customer's name, address, any price or money, or cylinder numbers. The link can be forwarded.
+- **What the page never shows:** the customer's name, address, any price or money, or cylinder numbers, labels or serials. [b1208] Nor the driver's give-short reason, a name or a recipient. The link can be forwarded.
 
 ## 4. Public routes, states and HTTP (outside `/api/v1`)
 | Method | Path | Behaviour |
@@ -87,6 +112,8 @@ Every 15 minutes: PENDING past expiresAt → EXPIRED (no money)
 5. PENDING: **200**, the main page.
 
 The second-step pages (`/partly`, `/not-received`, `/other`) follow the same state order: PENDING shows the form, other states their page. Any other path or method under `/c/` gets the 404 page with no database lookup.
+
+[b1208] A recipient's token (§2) opens the same pages, in the same state order, with the same statuses: it is the same link to the same order. A recipient token of an older link version is "We can't find this link" (404), like a replaced primary token.
 
 **POST validation** (zod by hand; the body typed `unknown`, as payments.controller.ts:39-41 does):
 - After the state order: `answer` must be exactly `YES`, `PARTLY`, `NO` or `OTHER`; a missing or other value gets the main page with **400** and "Please tap one answer below." (`role="alert"`), nothing recorded. `v` is ignored.
@@ -111,7 +138,9 @@ The second-step pages (`/partly`, `/not-received`, `/other`) follow the same sta
 | POST | 20 per minute per IP, and 6 per 10 minutes per token |
 | Unknown tokens (well-formed, not found) | 30 per 10 minutes per IP |
 
-Order: the per-IP GET/POST limit (every request); an IP with 30 misses in its 10-minute window gets 429 on every `/c/` request, valid links included, without a lookup; the format check (bad format = 404, no lookup, not a miss); for POST the per-token limit (refused 400s count); the lookup, where a well-formed unknown token adds a miss. The 429 page names the wait from `Retry-After`, rounded up to minutes.
+Order: the per-IP GET/POST limit (every request); an IP with 30 misses in its 10-minute window gets 429 on every `/c/` request, valid links included, without a lookup; the format check (bad format = 404, no lookup, not a miss); for POST the per-token limit (refused 400s count); the lookup, where a well-formed unknown token adds a miss. The 429 page names the wait from `Retry-After`, rounded up to minutes. [b1208] Recipient tokens follow the same limits; the per-token limit counts each token on its own.
+
+[b1208] The text replies' webhook and the office's test reply have their own limits (API_CONTRACT §3.6): 600 requests per minute per IP and a lockout after 20 wrong secrets in 10 minutes; 30 test replies per minute per office user.
 
 **Wiring**
 - **main.ts**
@@ -192,7 +221,7 @@ Pure TypeScript template functions return escaped HTML, in `modules/confirmation
   - H1 "Did you get your delivery?"
   - Meta "Order {orderNo} · {Wed 21 Oct, 4:12 pm}".
   - **The summary table** (`<table class="sum">`, 2 rows, each a `<th scope="row">` and a `<td>`):
-    - "Delivered": one line per size, "2 × 11.8 kg", in the snapshot's order (ascending sizes);
+    - "Delivered": one line per size, "2 × 11.8 kg", in the snapshot's order (ascending sizes); [b1208] after a short delivery a size given fewer than ordered reads "2 of 3 × 11.8 kg" (`lineShort`, "{count} of {ordered} × {size}"), and one given none "0 of 1 × 45.4 kg". The page never shows why (no reason, no name);
     - "Taken back": one line per size and state, "1 × 11.8 kg" plus the state tag (Empty, Part-filled or Full) and " · no label" for unlabelled rows; "None" when nothing was taken back.
   - The hint "Not right? Tap Other problem." (the three answers describe only what was delivered: a wrong take-back can be reported only through Other problem).
 - **Only on 400:** a red line "Please tap one answer below." (`role="alert"`) above the buttons.
@@ -299,13 +328,16 @@ label{display:block;font-weight:700;margin:12px 0 6px}textarea{display:block;wid
 - **Dates** use `formatPkDateTime` (shared-utils): "Wed 21 Oct, 4:12 pm" for 2026-10-21T11:12Z, at a fixed UTC+5 offset with no ICU dependency. Snapshot tests use its output, never these examples.
 
 ## 7. Recording an answer (`ConfirmationsService.record`)
-One transaction:
+[b1208] The page's `record` finds the link (the primary hash, then a recipient's; §2), locks the row, checks the token is still the link's current one (a new link may have just replaced it: then "We can't find this link"), and calls **`recordAnswerTx`, the single writer of an answer**, which the text replies call too (§8). One transaction:
 1. Look up the token by `sha256(token)`.
-2. Lock it: `SELECT … FROM delivery_confirmations WHERE token_hash = $h FOR UPDATE`.
-3. Re-check that it is PENDING and that `now < expires_at`. Otherwise answer as the §4 state order says (for an ANSWERED link, 303 for the stored answer and 409 for another) and write nothing.
-4. `UPDATE … SET response, comment, responded_at = now(), status = 'ANSWERED' WHERE id = $id AND status = 'PENDING'`.
-5. Audit `confirmation.answer`: actor kind `CUSTOMER`, label `link:<orderShortCode>` (e.g. `link:AG-0142`), resourceType `Order`, resourceId the order id, distributorId the order's distributor, diff `{ response }`. No IP or user agent.
-6. In the same transaction: if the response is in `confirmation.caseOnAnswers`, `alerts.raise({ alertType: 'CUSTOMER_PROBLEM', severity: PARTLY ? 'INFO' : 'WARNING', distributorId, resourceType: 'Order', resourceId: orderId, context: { orderId, orderShortCode, distributorId, answer, comment }, dedupeKey }, tx)`. `raise(…, tx)` uses the caller's transaction (alerts.service.ts:36 gains an optional `tx`). If it fails the answer rolls back and the customer gets the 500 page, so an answer that needs a case never ends without one.
+2. Lock it: `SELECT … FROM delivery_confirmations WHERE id = $id FOR UPDATE` (the confirmation row first, before any contact or alert row).
+3. Re-check, under the lock, in the §4 state order: confirmations off, ANSWERED (the same answer is SAME_ANSWER: 303 to "Thank you", nothing written; another is 409), CANCELLED, EXPIRED or `now ≥ expires_at`. Otherwise answer as §4 says and write nothing. The page's note rule for OTHER applies here (a text reply needs no note), and a recipient must belong to this link.
+   - [b1208 review] SRV-5: then the answering recipient is credited by the customer's numbers **now**, not by who the number was when the link went out: her current main number counts as her (MAIN), her second as SECOND, any other number as another person (OTHER). So a corrected number is relabelled: after the shop fixes her main number, an answer from the old one is "Confirmed by other person" and leaves a no-answer case for the office; a number first sent to as "Someone else" that is now hers counts as hers. The row keeps its id and tokens; the change is audited `confirmation.recipient_kind`. An old number nobody saved shows with its number only ("Confirmed by other person: 0300 1234567"). Steps 5 to 8 use this kind.
+4. `UPDATE … SET response, comment, responded_at = now(), status = 'ANSWERED', answer_source, answered_recipient_id WHERE id = $id AND status = 'PENDING'`. [b1208] `answer_source` is `LINK` (the order's own link), `LINK_SMS` (a recipient's link from our text), `LINK_SHARED` (a recipient's link sent from a phone) or `SMS_REPLY` (§8); `answered_recipient_id` the recipient (NULL for `LINK`). A YES ("All received") keeps no comment.
+5. Audit `confirmation.answer`: actor kind `CUSTOMER`, label `link:<orderShortCode>` (e.g. `link:AG-0142`; a text reply `sms:<orderShortCode>`, a test reply the office user), resourceType `Order`, resourceId the order id, distributorId the order's distributor, diff `{ response, no, source, by, simulated? }` (`by` the recipient's kind: MAIN, SECOND, OTHER or null). Never the note, a name or a number. No IP or user agent.
+6. [b1208] An other person's answer is saved on them (`client_contacts.last_answer`, `last_answered_at`, `last_answer_order_id`), so the next picker shows it.
+7. In the same transaction: if the response is in `confirmation.caseOnAnswers`, `alerts.raise({ alertType: 'CUSTOMER_PROBLEM', severity: PARTLY ? 'INFO' : 'WARNING', distributorId, resourceType: 'Order', resourceId: orderId, context: { orderId, orderShortCode, distributorId, answer, comment, answeredBy }, dedupeKey }, tx)`. `raise(…, tx)` uses the caller's transaction (alerts.service.ts:36 gains an optional `tx`). If it fails the answer rolls back and the customer gets the 500 page, so an answer that needs a case never ends without one. [b1208] `answeredBy { kind, name, phoneE164, source }` names who answered: the customer's name for MAIN, the person's for OTHER, none for SECOND or the order's own link.
+8. [b1208] **The no-answer case closes by itself** when the answer is YES, from the customer's own numbers or the order's own link (`answeredBy.kind` MAIN, SECOND or null), by a source in `NO_ANSWER_AUTO_CLOSE_SOURCES` (`LINK`, `LINK_SMS`, `LINK_SHARED`, `SMS_REPLY`): RESOLVED with no user, the note "Closed by itself: the customer answered "All received".", `context.autoResolved { answer, source, at }`, and the audit `case.auto_resolve` (SYSTEM `confirm:customer-answered`). Another person's "All received" and every other answer leave it for the office (API_CONTRACT §9.7).
 
 **No wallet call exists anywhere in this module.** A test asserts it.
 
@@ -318,8 +350,8 @@ export type MessageChannel = 'SMS' | 'WHATSAPP';
 export interface OutboundRequest {
   messageId: string;                       // outbound_messages.id = provider idempotency key
   channel: MessageChannel; toE164: string; // +923001234567
-  templateKey: 'sms.deliveryConfirm.v1'; locale: 'en';
-  params: Record<string, string>;          // shop, orderNo, link, phone
+  templateKey: 'sms.deliveryConfirm.v1' | 'sms.deliveryConfirm.v2' /* [b1208] */; locale: 'en';
+  params: Record<string, string>;          // shop, orderNo, link, phone; [b1208] given, ordered for a short delivery's v2 text
   text: string;                            // rendered and GSM-7 checked; WhatsApp adapters use templateKey + params instead
 }
 export type SendResult =
@@ -327,22 +359,38 @@ export type SendResult =
   | { kind: 'SKIPPED'; reason: 'MOCK_PROVIDER' | 'NOT_A_TEST_PHONE' }
   | { kind: 'FAILED'; code: 'INVALID_NUMBER' | 'REJECTED' | 'TIMEOUT' | 'AUTH' | 'UNAVAILABLE' | 'UNKNOWN'; detail?: string };
 export interface MessagingProvider {
-  readonly name: string;                   // mock | eocean | (later) whatsapp-cloud
+  readonly name: string;                   // mock | [b1208] http | (later) whatsapp-cloud
+  readonly delivers: boolean;              // [b1208] a text it accepts really reaches the phone (mock false, http true)
+  readonly supportsReplies: boolean;       // [b1208] its texts can be answered through the inbound webhook (mock true; http with MESSAGING_SMS_TWO_WAY and a secret)
   supports(channel: MessageChannel): boolean;
   send(req: OutboundRequest): Promise<SendResult>;
+  parseInbound?(req: { headers; body }): InboundSms | null;   // [b1208] a provider's own webhook body; the generic reader otherwise
 }
 ```
-- **`MockMessagingProvider`** is the Inc 2 default. It logs only `{to: maskPhone(toE164), templateKey, chars}`, **never the text or the link**. The current mock SMS logs the whole body (providers/mock-sms.provider.ts:27-34), so links must never go through it.
-- **Choosing the provider:** a factory, like sms.module.ts:13-30, picks it from env `MESSAGING_PROVIDER`. An unknown name refuses to boot.
+- **`MockMessagingProvider`** is the Inc 2 default. It logs only `{to: maskPhone(toE164), templateKey, chars}`, **never the text or the link**. The current mock SMS logs the whole body (providers/mock-sms.provider.ts:27-34), so links must never go through it. [b1208] It takes replies (`supportsReplies`), played by the office's "Test text reply…" on test servers.
+- **Choosing the provider:** a factory, like sms.module.ts:13-30, picks it from env `MESSAGING_PROVIDER` (`mock`, or [b1208] `http`). An unknown name refuses to boot.
+- [b1208] **The `http` provider** is a generic SMS company configured entirely by env (§11; API_CONTRACT §11.5): one POST per text to `MESSAGING_HTTP_URL` with the headers of `MESSAGING_HTTP_HEADERS` and the body template `MESSAGING_HTTP_BODY` (`{{to}}`, `{{text}}`, `{{from}}`, `{{ref}}`; JSON by default, form-encoded after `form:`), `{{to}}` written per `MESSAGING_HTTP_TO_FORMAT`; 15 s to answer. 2xx is SENT (the id at `MESSAGING_HTTP_ID_PATH`); 401 and 403 FAILED `AUTH`, another 4xx `REJECTED`, 429 and 5xx `UNAVAILABLE`, no answer `TIMEOUT`. A failure's detail never holds the URL, the headers or the body. It is built and tested; the pilot runs the mock until the owner picks a company.
+- [b1208] **Who sends what:**
+
+  | Sender | How | Link | Text | Counted |
+  |---|---|---|---|---|
+  | The driver, at the door (`POST …/send`) | WhatsApp from his phone (`wa.me`), or a text the server sends | the recipient's WhatsApp link, or its text link | v1 on WhatsApp; v2 for a text while replies are offered, else v1 | yes: at most `confirmation.driverSendLimit` (5) accepted sends per order; a skipped text doesn't count, a failed one does |
+  | The office (`POST …/send`, `…/new-link {send: 'SMS'}`, the deprecated `…/share`) | a text, WhatsApp Web, or a copied link | the recipient's text or WhatsApp link; Copy and share the order's own link; a new link's text the main number's text link | as the driver's | no count; a flood guard of 30 per office user per order per hour |
+  | The system (`confirmation.autoSms`, off) | a text at the visit's finish | the main number's text link | v2 or v1 | never |
+  | The shop | never (403) | — | — | — |
+
+- [b1208] **`smsOk`** (whether "Text message" is offered for a recipient, `MessagingService.smsAvailable`): the provider sends SMS, and either it delivers (`delivers`) with test mode off or the number on the allowlist, or a simulation is allowed (the mock on a server that isn't production). On test servers the driver therefore sees "Text message"; the text is recorded and ends SKIPPED ("Text not sent · texts are off"), not counted. On production with the mock the button is hidden. A staff number is never `smsOk`.
 - **Test mode** (`messaging.testMode`, default true) wraps the provider. Only numbers in `messaging.allowlist` are sent for real; everyone else is `SKIPPED` with `NOT_A_TEST_PHONE`. The test-mode check runs first, so with the pilot defaults (mock, test mode on, empty allowlist) every SMS row is `SKIPPED` with `NOT_A_TEST_PHONE`; `MOCK_PROVIDER` appears only for allowlisted numbers or with test mode off.
-- **Sending:** the `QUEUED` row is written inside the transaction that sets the order DELIVERED (the stop finish, or the office manual delivery v2) or makes a new link with `send: 'SMS'`. After commit, `MessagingService.sendQueued(id)` calls the provider once with 15 seconds to answer and updates the row to `SENT`, `SKIPPED` or `FAILED`: no answer is `TIMEOUT`, a thrown error `UNKNOWN` (detail only in the log).
-  - There is **no queue, no sweeper and no automatic retry** for the pilot. A row still `QUEUED` 2 minutes after it was written (the process died) counts as not sent (reach `NOT_SENT`) and the shop shares the link.
+- **Sending:** the `QUEUED` row is written inside the transaction that sets the order DELIVERED (the stop finish, or the office manual delivery v2; [b1208] only while `confirmation.autoSms` is on), makes a new link with `send: 'SMS'`, or [b1208] makes a send (`POST …/send` with `channel: 'SMS'`). After commit, `MessagingService.sendQueued(id)` calls the provider once with 15 seconds to answer and updates the row to `SENT`, `SKIPPED` or `FAILED`: no answer is `TIMEOUT`, a thrown error `UNKNOWN` (detail only in the log).
+  - There is **no queue, no sweeper and no automatic retry** for the pilot. A row still `QUEUED` 2 minutes after it was written (the process died) counts as not sent (reach `NOT_SENT`); [b1208] the driver or the office sends again.
 - **The message log** (`outbound_messages`) has one row per SMS attempt and per app share:
-  - a share is channel `SHARE_LINK`, provider `share-whatsapp`, `share-sms`, `share-sheet` or `share-copy`, status `SENT`, with `createdByUserId`;
+  - a share is channel `SHARE_LINK`, provider `share-whatsapp`, `share-sms`, `share-sheet` or `share-copy`, status `SENT`, with `createdByUserId`; [b1208] a WhatsApp or Copy send is the same kind of row (`share-whatsapp`, `share-copy`), key `send:<orderId>:<Idempotency-Key>`;
   - `bodyRedacted` has the token replaced by `[link]`. As built it keeps the link's host and replaces only the token: `…Tap https://smartfleetpk.com/c/[link] Help: 03211234567`;
-  - an SMS row's `provider` is the live provider's name even when test mode skips it, and `sent_at` is set only on `SENT`.
-- **Later**, not in Inc 2: an `EoceanMessagingProvider` that sends the text in the POST body, not the query string (eocean-sms.provider.ts:28-41), plus delivery reports by webhook (no messaging webhook is registered in the pilot: `POST /webhooks/messaging/:provider` answers 404 until a provider that sends reports arrives, behind its own signature check) and a WhatsApp provider after Meta's written OK.
-- **Status words** (the office website, from `reach` and `lastMessage`; the shop card uses the §10 bodies):
+  - an SMS row's `provider` is the live provider's name even when test mode skips it, and `sent_at` is set only on `SENT`;
+  - [b1208] every row carries `sent_by_role` (DRIVER, SUPER_ADMIN; DISTRIBUTOR on an old shop's shares; NULL for the system) and, for an addressed send, `recipient_id`. The apps read it as `ConfirmSendDto` (API_CONTRACT §11.6): channel, state (SENDING, SENT, NOT_SENT with its reason, FAILED with its code), who sent it (Driver, Office, Shop, System, with the name), to whom (the recipient's kind, name and number; none for Copy) and `oldLink` (sent with an earlier link version). Sends write no audit row: this log is their record.
+- [b1208] **Replies:** `POST /api/v1/webhooks/messaging/<provider>/inbound` (a shared secret; API_CONTRACT §9.7, §11.5) receives the customers' texts; every one is kept in `inbound_messages` with its outcome: `RECORDED`, `SAME_ANSWER`, `ALREADY_ANSWERED`, `CLOSED` (expired or cancelled), `NO_MATCH`, `NOT_UNDERSTOOD`, `STAFF_NUMBER`, `REPLIES_OFF`, `CONFIRMATIONS_OFF`. A reply answers the newest text we sent to that number in the last 8 days (an order number in it picks that order), and only 1–4 or the four answer words count. Nothing is ever sent back. The office sees the texts of an order in its "Text replies (n)" list (UX_ADMIN §3.2).
+- **Later**: a WhatsApp provider after Meta's written OK, and delivery reports (no route reads them; the inbound route above is for replies only).
+- **Status words** (the Inc 2 office website, from `reach` and `lastMessage`; the shop card uses the §10 bodies). [b1208] No new screen reads these any more: the website's Customer answer section, the shop card (§10) and the driver's step word `lastSend` and `sends` themselves ("WhatsApp to Sana (+92 300 1234567) · by Kashif (driver) · 4:12 pm", "… · not sent: texts are off" on the website; UX_ADMIN §3.2, UX_MOBILE R5b). The API still sends `reach` and `lastMessage` for an older website tab and the 0.1.1 shop app, and the table stays their record:
 
   | Status | Words |
   |---|---|
@@ -367,7 +415,9 @@ export interface MessagingProvider {
   | UNAVAILABLE | the SMS company is down |
   | UNKNOWN | something went wrong |
 
-## 9. SMS text (English, GSM-7, one segment)
+## 9. SMS text (English, GSM-7)
+[b1208] Two templates. **v1** (one segment, below) is every WhatsApp send, copied link and share, and every text while replies aren't offered. **v2** (at most two segments, after the v1 rules) is every text the server sends while replies are offered (`confirmation.smsReplies.enabled` on, and a provider that takes replies, §8).
+
 Template `sms.deliveryConfirm.v1`: `{shop}: Order {orderNo} delivered. Did you get it? Tap {link} Help: {phone}`
 
 Example (125 characters): `Ali Gas: Order AG-0142 delivered. Did you get it? Tap https://smartfleetpk.com/c/3h7k9m2q4r6t8v0w1x5y7z9a2b Help: 03211234567`
@@ -388,92 +438,72 @@ Example (125 characters): `Ali Gas: Order AG-0142 delivered. Did you get it? Tap
 
 **GSM-safe shop name** (`smsShopName`): decompose accents and drop the marks; ’ ‘ → ', – — → -, … → ..., other spaces → space; remove “ ”; keep only A–Z, a–z, 0–9, space and `. , - & ' ( ) ! ? /`; collapse spaces, trim, cut to 20, trim. Nothing left (an Urdu-only name) → "Smart Fleet". The page itself shows the full business name.
 
-The same text is used for app shares (WhatsApp, the SMS app, the share sheet, copy).
+The same text is used for app shares (WhatsApp, the SMS app, the share sheet, copy). [b1208] A WhatsApp send carries the recipient's WhatsApp link in it; a copied link and the share carry the order's own link.
 
-## 10. Shop app and office API (owning distributor or SUPER_ADMIN; a DRIVER gets 404)
+**[b1208] Template `sms.deliveryConfirm.v2`** (the owner's numbered replies, change 5): at most **306 characters** (two concatenated GSM-7 segments of 153), the same GSM-7 basic set, the same shop-name rule and the same fallbacks (drop " Help: {phone}" first, then shorten the shop name; nothing straight after the link).
+- **A complete delivery:** `{shop}: Order {orderNo} delivered. Did you get it? Reply 1 All received, 2 Partly received, 3 Not received, 4 Other problem. Or tap {link} Help: {phone}`
+- **A short delivery** (fewer given than ordered, from the snapshot): `{shop}: Order {orderNo}: {given} of {ordered} cylinders delivered. Did you get them? Reply 1 All received, …`, with `params.given` and `params.ordered` (only then). The reply line is built from the page's own answer labels, so the text, the page and the reply reader can't drift.
+- **"All received" means everything that was delivered**: the page and the short text both say what was delivered, so a customer who agreed to take 2 of 3 answers 1, not 2.
+
+| Part | Maximum |
+|---|---|
+| Fixed text (complete / short, with one-digit counts) | 124 / 144 |
+| `shop` | 20 |
+| `orderNo` | 11 (12 past 9999) |
+| `{given} of {ordered}` beyond one digit each (short form only) | +4 (three digits each; an order holds at most 100 cylinders) |
+| link (host of 24 or fewer) | 61 |
+| `phone` | 11 |
+| **Worst case** | **228 of 306 (complete); 252 of 306 (short)** |
+
+Examples: `Ali Gas: Order AG-0142 delivered. Did you get it? Reply 1 All received, 2 Partly received, 3 Not received, 4 Other problem. Or tap https://smartfleetpk.com/c/3h7k9m2q4r6t8v0w1x5y7z9a2b Help: 03211234567` (202 characters); after a short delivery `Ali Gas: Order AG-0142: 2 of 3 cylinders delivered. Did you get them? Reply 1 All received, 2 Partly received, 3 Not received, 4 Other problem. Or tap https://smartfleetpk.com/c/3h7k9m2q4r6t8v0w1x5y7z9a2b Help: 03211234567` (222). A send whose text can't fit (a link host far longer than the pilot's) answers 503 and writes nothing; the automatic and new-link texts then queue nothing.
+
+## 10. The confirmation API and the apps (the shop watches, the driver sends, the office resends)
+[b1208] Rewritten for the owner's batch of 2026-12-08 (API_CONTRACT §9.7 is the source for routes, checks and codes). Who may call what: the owning shop reads only; the trip's driver reads at any time and sends, picks a recipient and finishes without an answer while his trip is open; the office does everything but "Finish without answer"; any other driver, like another shop, gets 404.
 ```ts
 ConfirmationView = { orderId; orderShortCode; status: 'PENDING' | 'ANSWERED' | 'EXPIRED' | 'CANCELLED';
-  response: 'YES' | 'PARTLY' | 'NO' | 'OTHER' | null; comment: string | null; respondedAt: string | null; expiresAt: string;
+  response: 'YES' | 'PARTLY' | 'NO' | 'OTHER' | null; comment: string | null /* null for the driver */; respondedAt: string | null; expiresAt: string;
   reach: 'NOT_SENT' | 'SMS_SENDING' | 'SMS_SENT' | 'SMS_FAILED' | 'SHARED';  // newest row of the current link version: none, SKIPPED or QUEUED ≥ 2 min → NOT_SENT; QUEUED < 2 min → SMS_SENDING; SENT/DELIVERED → SMS_SENT; FAILED → SMS_FAILED; share → SHARED
   lastMessage: { channel; status; errorCode; at; byName: string | null; via: string | null } | null;  // newest row of the current link version; null right after a new link
   customer: { name; phoneDisplay; phoneValid: boolean };
-  delivered: { size; count }[]; takenBack: { size; state; count; unlabelled }[];
-  caseOpen: boolean; allowedActions: ('SHARE' | 'NEW_LINK')[] }
+  delivered: { size; count; ordered? }[]; takenBack: { size; state; count; unlabelled }[];
+  caseOpen: boolean /* an open customer problem or "Not confirmed" case */;
+  allowedActions: ('SEND' | 'NO_ANSWER' | 'NEW_LINK' | 'SHARE' | 'TEST_REPLY')[];
+  // [b1208]
+  driverSends: { used; limit };                                    // every caller
+  noAnswer: { at; source: 'DRIVER' | 'TRIP_FINISHED' | 'LINK_EXPIRED'; byName: string | null } | null;
+  lastSend: ConfirmSendDto | null;                                 // the newest send of any link version
+  sends: ConfirmSendDto[] | null;                                  // the office's newest 20; null for the others
+  recipientOptions: ConfirmationRecipientOption[];                 // the "Send to" picker; [] for the shop
+  defaultRecipientKey: string | null;                              // null for the shop
+  answeredBy: { kind: 'MAIN' | 'SECOND' | 'OTHER' | null; name; phoneE164; source: 'LINK' | 'LINK_SMS' | 'LINK_SHARED' | 'SMS_REPLY' } | null;
+  replies: ConfirmationReplyDto[] | null }                         // the texts received, the office's newest 20; null for the others
 ```
-As built (API_CONTRACT §9.12): `customer` describes the link's target. `phoneValid` means the link has a mobile number (`phone_e164`); `phoneDisplay` is that number in local style, or, when it is NULL, the customer's stored number as stored; a fixed number takes effect with a new link (`PATCH /clients/:id` answers `confirmationNeedsNewLink: true` while a link is pending). A PENDING link past its `expiresAt` reads EXPIRED, with `allowedActions: []`, before the job stores it. `lastMessage.byName` is also set for an SMS a user asked for with new-link `{ send: 'SMS' }`. The order answers carry the short form `confirmation: { status, response, caseOpen } | null` for the shop and the office, never for a driver.
-- **`GET /orders/:id/confirmation`**: `ConfirmationView`. Checks in order: setting off 403 `FEATURE_DISABLED` (`X-Feature-Disabled: confirmations`) for every caller; driver or other distributor 404; not DELIVERED 409 `CONFIRM_NOT_READY`; no confirmation row (delivered while off, no back-fill) 404 `NOT_FOUND`. Share and new link run these first.
-- **`POST /orders/:id/confirmation/share`** `{ via: 'WHATSAPP' | 'SMS' | 'SHARE_SHEET' | 'COPY' }` returns `{ url, message, whatsappUrl, smsUrl, expiresAt }`.
-  - The current token is re-derived (no rotation).
-  - It writes a share row. `whatsappUrl` (`https://wa.me/923001234567?text=…`) and `smsUrl` (`sms:+923001234567?body=…`) are null when the phone is invalid.
-  - `Cache-Control: no-store`. Key `share:<orderId>:<Idempotency-Key>` (a new UUID when none is sent): a repeat returns 200 with the same body and `Idempotent-Replay: true`, writing nothing (409 `IDEMPOTENCY_CONFLICT` when `via` differs). After the common checks: the replay; `CONFIRM_CLOSED` once answered, expired or cancelled; at most 20 share rows per order in any 60 minutes, else 429 `RATE_LIMITED` `{minutes}` (replays write no row and are never limited).
-- **`POST /orders/:id/confirmation/new-link`** `{ send?: 'SMS' }`
-  - After the common checks, in order: the Idempotency-Key of the last rotation → 200 current view with `Idempotent-Replay: true`, nothing done; not PENDING or `now ≥ expiresAt` → 409 `CONFIRM_CLOSED`; `send: 'SMS'` with an invalid current customer phone → 400 `CLIENT_PHONE_INVALID`, before any change.
-  - One transaction: lock the row `FOR UPDATE` and re-check PENDING; `tokenVersion += 1`, new `tokenHash`, `phoneE164` refreshed from the customer's current phone (NULL if it isn't a mobile), `lastNewLinkKey` = the key (NULL without one, so every keyless call rotates); with `send: 'SMS'` a QUEUED row `confirm:<orderId>:v<n>:sms`, sent after commit. `expiresAt` never changes.
-  - Returns `ConfirmationView`. Audit `confirmation.new_link` (resourceType `Order`).
-- **Order lists** (`GET /orders?tab`, `GET /orders/board`) add `confirmation: { status, response, caseOpen } | null` in one join.
+As built (API_CONTRACT §9.12): `customer` describes the link's target. `phoneValid` means the link has a mobile number (`phone_e164`); `phoneDisplay` is that number in local style, or, when it is NULL, the customer's stored number as stored. A PENDING link past its `expiresAt` reads EXPIRED before the job stores it. `lastMessage.byName` is also set for an SMS a user asked for with new-link `{ send: 'SMS' }`. The order answers carry the short form `confirmation: { status, response, caseOpen, noAnswer [b1208], byOther [b1208] } | null` for the shop and the office, never for a driver. [b1208] `confirmationNeedsNewLink` is never sent any more: every send resolves the main number from the customer's current phone, so a number the shop fixes is used by the next send.
+- **`GET /orders/:id/confirmation`**: `ConfirmationView`. Checks in order: setting off 403 `FEATURE_DISABLED` (`X-Feature-Disabled: confirmations`) for every caller; another shop's order or another driver's 404; not DELIVERED 409 `CONFIRM_NOT_READY`; no confirmation row (delivered while off, no back-fill) 404 `NOT_FOUND`. The writes run these first.
+- **[b1208] `allowedActions`:** the shop `[]`; the office `SEND` and `SHARE` while PENDING, `NEW_LINK` while PENDING or EXPIRED without an answer, `TEST_REPLY` on a test server with the mock; the trip's driver `SEND` while PENDING with his trip open and sends left, `NO_ANSWER` while PENDING or EXPIRED, his trip open and no no-answer mark.
+- **[b1208] `POST /orders/:id/confirmation/send`** `{ channel: 'WHATSAPP' | 'SMS' | 'COPY', recipient? }` (the driver: WhatsApp or SMS, at most `confirmation.driverSendLimit`; the office: any, no count; the shop 403), **`POST …/no-answer`** (the driver's "Finish without answer"), **`POST …/recipients`** (the "Someone else" sheet's check and save): API_CONTRACT §9.7.
+- **`POST /orders/:id/confirmation/share`** `{ via: 'WHATSAPP' | 'SMS' | 'SHARE_SHEET' | 'COPY' }` returns `{ url, message, whatsappUrl, smsUrl, expiresAt }`. [b1208] **Office only and deprecated** (kept for an open older website; the new website copies the link through `send` with COPY): the order's own link, no rotation; a share row with `sent_by_role`; the office's flood guard instead of Inc 2's 20 shares an hour. `whatsappUrl` (`https://wa.me/923001234567?text=…`) and `smsUrl` (`sms:+923001234567?body=…`) are null when the phone is invalid. `Cache-Control: no-store`. Key `share:<orderId>:<Idempotency-Key>` (a new UUID when none is sent): a repeat returns 200 with the same body and `Idempotent-Replay: true`, writing nothing (409 `IDEMPOTENCY_CONFLICT` when `via` differs). After the common checks: the replay; `CONFIRM_CLOSED` once answered, expired or cancelled.
+- **`POST /orders/:id/confirmation/new-link`** `{ send?: 'SMS' }` ([b1208] office only)
+  - After the common checks, in order: the Idempotency-Key of the last rotation → 200 current view with `Idempotent-Replay: true`, nothing done; answered or cancelled → 409 `CONFIRM_CLOSED`; `send: 'SMS'` with an invalid current customer phone → 400 `CLIENT_PHONE_INVALID`, before any change.
+  - One transaction: lock the row `FOR UPDATE` and re-check; `tokenVersion += 1`, new `tokenHash`, every recipient's tokens derived again, `phoneE164` refreshed from the customer's current phone (NULL if it isn't a mobile), `lastNewLinkKey` = the key (NULL without one, so every keyless call rotates); [b1208] an unanswered link that has expired is reopened (PENDING, `expiresAt = now + linkTtlHours`); with `send: 'SMS'` a QUEUED text `confirm:<orderId>:v<n>:sms` to the main number's text link, counted by the office's flood guard, sent after commit. An open link's `expiresAt` doesn't change.
+  - Returns `ConfirmationView`. Audit `confirmation.new_link` (resourceType `Order`; `{tokenVersion, send, no, reopened, expiresAt}`).
+- **Order lists** (`GET /orders?tab`, `GET /orders/board`) add `confirmation: { status, response, caseOpen, noAnswer, byOther } | null` in one query.
 
-**The shop app card** (`apps/mobile/src/screens/distributor/confirm/CustomerAnswer.tsx`, the `useCustomerAnswer` hook that returns the card, the footer button and the sheets, with its rules in `confirmModel.ts`; built 2026-10-25 to the rulebook design of 2026-10-23, the Inc 2/3 spec §2.5–§2.6. The design named `components/CustomerConfirmCard.tsx`.)
-- Shown in the order detail (UX_MOBILE S14) when `features.confirmations` is on and the order's `confirmation` field is not null. It sits under the status block, above the facts card.
-- It refetches every 20 seconds while PENDING and the screen is focused.
-- It uses only core React Native APIs, so it ships over the air:
-  - `Linking.openURL(whatsappUrl or smsUrl)` (the wa.me precedent is AboutScreen.tsx:33);
-  - `Share.share({message})`;
-  - `Clipboard.setString(message)`.
+**[b1208] The shop app card is view-only** (U-30; as built by the shop-app lane and its check, 2026-12-09: `apps/mobile/src/screens/distributor/confirm/CustomerAnswer.tsx` renders the pure `cardModel(view, client)` of `confirm/cardModel.ts`, with `answeredBy.ts` and `AnsweredByLine.tsx`; UX_MOBILE S14). It is shown in the order detail when `features.confirmations` is on and the order's `confirmation` is not null, under the status block, and refetches every 20 seconds while PENDING and the screen is focused. It has **no send button, no footer button and no sheet**: the driver and the office send. Its lines, in this order:
+1. the answer chip (`deriveAnswerChip`: the answer, "Not confirmed", "Waiting for customer", "No answer"; a cancelled link shows only the grey "Not needed") and, once answered, the answer's time;
+2. who answered, from `answeredBy`: "Customer's number · 0300 1234567", "Second number · 0321 7654321" (both grey) or, in amber, "Confirmed by other person: Ali, 0301 2345678" ([b1208 review] "Confirmed by other person: 0300 1234567" for another person nobody saved, such as the customer's old number); under it the muted caption of how the answer came: "WhatsApp link", "Text link" or "By text reply", and nothing for the order's own link. The WhatsApp caption is how the shop can tell an answer that passed through the driver's phone (§12);
+3. the customer's comment in quotes;
+4. while not answered, the last send of any link version, also on an expired link: "WhatsApp to Sana · 4:12 pm", "Text to Sana · 4:12 pm", "Text to Sana's second number · 4:12 pm", "Text to Ali · other person not sent · texts are off" (a skipped text), "Text to Sana not sent" (a text queued and lost), "Text to Sana didn't send · the number looks wrong" (a failed one, with the §8 reason), "Sending text to Sana…", "Office copied the link · 4:20 pm" or "Shared · 4:20 pm" (an old shop build's share); a send logged before the batch names its number. With nothing sent, "Not sent yet" while the link is open;
+5. the no-answer line, also after the customer answered later (it records how the step closed, and the problem row still says it): "Kashif finished without an answer" ("Finished without an answer" when the name is unknown), "No answer when the trip ended" or "No answer, link expired";
+6. "The office will look into it." while `caseOpen`;
+7. the caption "Link open until {{time}}" while PENDING;
+8. while the link is open and the customer's main number isn't a mobile (`normalizePkPhone` of the order's customer phone is null): "Customer's number looks wrong." with a tap row **Fix it** (pencil, brand words, chevron), which opens Edit customer (S15b) for that customer: navigation only, never a send. The next send then uses the fixed number.
 
-  Each action calls `share` first, with the matching `via`.
-- **Card contents:** the caption "Customer answer"; the answer chip (UX_MOBILE §3.4; "Waiting for customer" is the amber clock, never "Waiting for {{name}}"), with the answer time on the right once answered; one line by state (below); a caption while PENDING, "Link open until {{time}}"; and a ghost button: "Other ways" before the link is given, "Send again" after. Both open the Send link sheet.
-- **The screen footer holds the one main button**, by state: "Send on WhatsApp" while the link isn't given and the phone is valid; "Fix number" when the phone is wrong; "Make new link" after a number fix; nothing otherwise. If the order detail gives a delivered order another footer button, this button moves into the card as its primary. Either way the screen keeps one main button.
+The card never shows money; the order's delivery cost line stays as it was when the order was placed. A load error reads "Couldn't load the customer answer." with Try again. The old card's Send link sheet, "Fix number", "Make a new link" and their copy are gone (DECISIONS "Superseded"); `shareConfirmation` and `makeNewConfirmationLink` are deleted from the shop's API calls, and the shop's `confirm/*` holds no share, send or new-link call (TEST_CASES MSG-017, CNF-044).
 
-| State (`status`, `reach`) | Chip | Line | Footer | In the card |
-|---|---|---|---|---|
-| Loading | skeleton | skeleton | none | none |
-| Error | none | "Couldn't load the customer answer." + Try again | none | none |
-| PENDING, NOT_SENT (any reason: no SMS, a lost send, text messages off) | Waiting for customer | Link not sent yet · {{name}}, {{phone}} | Send on WhatsApp | Other ways |
-| PENDING, SMS_FAILED | Waiting for customer | Text didn't send: {{reason}}. | Send on WhatsApp | Other ways |
-| PENDING, SMS_SENDING | Waiting for customer | Sending text… | none | Send again |
-| PENDING, SMS_SENT | Waiting for customer | Text sent {{time}} · {{phone}} | none | Send again |
-| PENDING, SHARED | Waiting for customer | Shared {{time}} · {{via}}. Check it was sent. | none | Send again |
-| PENDING, phone not valid | Waiting for customer | a warning line "Number looks wrong: {{phone}}" | Fix number (→ Edit customer, UX_MOBILE S15b) | Other ways (Other app and Copy message only) |
-| PENDING, number just fixed | Waiting for customer | Number changed. Make a new link. | Make new link (→ the confirm below) | none |
-| ANSWERED | the answer chip + time: YES success, PARTLY warning, NO danger, OTHER warning (settled point G07-23, kept by the lead) | the comment in quotes; then "The office will look into it." while `caseOpen` | none | none |
-| EXPIRED | No answer | none | none | none |
-| CANCELLED (reserved) | grey "Not needed" | none | none | none |
+**The office:** the order drawer's "Customer answer" section shows the chip, who answered and how, the comment, the no-answer line, the last send with "Driver sent n of 5", and its buttons: **Resend link…** while the link is open (text, WhatsApp or copy, to the main number, the second number, a saved person or someone else), **Make a new link…** while it is open or expired without an answer (the main button on an expired link: it reopens it), **Test text reply…** on test servers; then the folding lists "Sends (n)" and "Text replies (n)", each hidden while empty. Customer problems lists every kind (UX_ADMIN §3.2–§3.3).
 
-- **The Send link sheet** (a PickerSheet with no search, as an action list): the title "Send link"; 56 dp rows, each an icon and a label: WhatsApp · Text message · Other app · Copy message; a divider, then "Make a new link" (only when `allowedActions` has `NEW_LINK`). As built the icons are the kit's `whatsApp`, `sms` (message-text-outline), `share`, `copy` and `link` (link-variant), and WhatsApp is listed first. A tap calls `share` with the matching `via`; the row shows a spinner until it answers, then the sheet closes and the app opens. WhatsApp and Text message are hidden when their URL is null (the phone isn't valid).
-- **Make a new link** (rule 7): the sheet closes first (never a sheet on a sheet), then a ConfirmSheet "Make a new link?" / "The old link stops working." / [Make new link] (primary) / [Keep old link] (secondary). Afterwards the toast "New link made", and the card reads "Link not sent yet" until the new link is sent or shared.
-- **Errors:** network: the footer line "Couldn't get the link. Try again." under the one "No connection · Try again" banner; `CONFIRM_CLOSED`: refetch the card and toast `errors.CONFIRM_CLOSED`; `RATE_LIMITED`: `errors.RATE_LIMITED` on the footer line.
-- **The card has no money line.** The order's delivery cost line stays as it was when the order was placed.
-- **Copy keys** (mobile namespace `confirm`):
-
-  | Key | Text |
-  |---|---|
-  | `confirm.title` | Customer answer |
-  | `confirm.notSent` | Link not sent yet · {{name}}, {{phone}} |
-  | `confirm.smsFailed` | Text didn't send: {{reason}}. |
-  | `confirm.smsFailReason.INVALID_NUMBER` / `.REJECTED` / `.TIMEOUT` / `.AUTH` / `.UNAVAILABLE` / `.UNKNOWN` | the §8 FAILED reasons: the number looks wrong / the SMS company refused it / the SMS company did not answer / SMS account problem / the SMS company is down / something went wrong |
-  | `confirm.smsSending` | Sending text… |
-  | `confirm.smsSent` | Text sent {{time}} · {{phone}} |
-  | `confirm.shared` | Shared {{time}} · {{via}}. Check it was sent. |
-  | `confirm.via.WHATSAPP` / `.SMS` / `.SHARE_SHEET` / `.COPY` | WhatsApp / text message / other app / copied |
-  | `confirm.until` | Link open until {{time}} |
-  | `stages.answer.*` | the chip words (UX_MOBILE §3.4): Customer: all received · Customer: partly received · Customer: not received · Customer sent a note · Waiting for customer · No answer |
-  | `confirm.cancelled` | Not needed |
-  | `confirm.officeWillCheck` | The office will look into it. |
-  | `confirm.badPhone` | Number looks wrong: {{phone}} |
-  | `confirm.numberChanged` | Number changed. Make a new link. |
-  | `confirm.btn.whatsapp` / `.otherWays` / `.sendAgain` / `.fixNumber` / `.makeNewLink` | Send on WhatsApp / Other ways / Send again / Fix number / Make new link |
-  | `confirm.sheet.title` / `.whatsapp` | Send link / WhatsApp |
-  | `confirm.btn.sms` / `.share` / `.copy` / `.newLink` | Text message / Other app / Copy message / Make a new link |
-  | `confirm.newLink.title` / `.body` / `.confirm` / `.keep` | Make a new link? / The old link stops working. / Make new link / Keep old link |
-  | `confirm.toast.copied` / `.newLink` | Message copied / New link made |
-  | `confirm.loadError` | Couldn't load the customer answer. |
-  | `confirm.linkError` | Couldn't get the link. Try again. |
-
-  Removed: `confirm.ask.title`, `confirm.ask.smsOff`, `confirm.ask.notSent`, `confirm.waiting` and `confirm.noReply` (the chip says them).
-
-**The office:** the order drawer shows the answer and "Copy customer link", and Customer problems lists the cases (UX_ADMIN §3.2–3.3).
-
-**The driver:** sees nothing of this. The Visit "Done" screen says "Visit done", with no link and no promise of a message.
+**The driver:** after "Finish visit" the app opens **Customer's OK** ("Ask {{name}} to confirm"): pick who gets the link (Send to), send it on WhatsApp or by text, see "n of 5 sent", wait for the answer (it polls every 5 seconds and buzzes when it comes), or tap "Finish without answer". Once he can't send any more on an open link (every send used, or his trip closed), the step says "No sends left. The office can send it.". The Visit's Done phase and the Trip rows show the answer chip from the stop's `confirm` (UX_MOBILE R5b).
 
 ## 11. Settings and env
 | Key | Default |
@@ -481,28 +511,37 @@ As built (API_CONTRACT §9.12): `customer` describes the link's target. `phoneVa
 | `confirmation.enabled` | false (owner to confirm) |
 | `confirmation.linkTtlHours` | 72 |
 | `confirmation.caseOnAnswers` | [NO, OTHER] |
+| `confirmation.driverSendLimit` [b1208] | 5 (1–20): the driver's sends per order |
+| `confirmation.autoSms` [b1208] | false: no automatic text at delivery |
+| `confirmation.smsReplies.enabled` [b1208] | true: texts offer "Reply 1 … 4" when the provider takes replies |
+| `confirmation.noAnswerAtTripEnd` [b1208] | false (owner question Q1): only "Finish without answer" opens a no-answer problem |
 | `messaging.testMode` | true |
 | `messaging.allowlist` | [] |
 | `support.phone` | set by the CLI or setup, before `confirmation.enabled` is switched on (the not-found page shows it) |
 
-Env: `PUBLIC_LINK_BASE_URL` (https in production), `CONFIRM_LINK_SECRET` (at least 32 characters), `MESSAGING_PROVIDER` (`mock`), the existing Eocean variables, and `APP_ENV`.
+Env: `PUBLIC_LINK_BASE_URL` (https in production), `CONFIRM_LINK_SECRET` (at least 32 characters), `MESSAGING_PROVIDER` (`mock`, or [b1208] `http`), and `APP_ENV`. [b1208] For a real SMS company (`MESSAGING_PROVIDER=http`): `MESSAGING_HTTP_URL` (https), `MESSAGING_HTTP_HEADERS` (a JSON object, for example the company's API key header), `MESSAGING_HTTP_BODY` (the body template; it must hold `{{to}}` and `{{text}}`), `MESSAGING_HTTP_TO_FORMAT` (`intl` by default, `e164` or `local`), `MESSAGING_HTTP_ID_PATH` (default `id`) and `MESSAGING_SMS_SENDER`; for text replies `MESSAGING_SMS_TWO_WAY=true` and `MESSAGING_INBOUND_SECRET` (at least 32 characters; required with two-way; unset, the reply webhook answers 404). The boot guards check them (API_CONTRACT §3.7), and the env templates carry them commented out. Turn `messaging.testMode` off only when a real company is connected.
 
 Error codes are in API_CONTRACT §2.3, under "Customer confirmation and cases".
 
 ## 12. Security and privacy
-- **The token** has 130 bits and is derived with a server secret. Only its hash is stored. It is redacted in Caddy, the global filter, Sentry, the mock provider and the message log.
-- **The page** shows no customer name, address, price or cylinder numbers. Link previews show only the title and description.
+- **The token** has 130 bits and is derived with a server secret. Only its hash is stored. It is redacted in Caddy, the global filter, Sentry, the mock provider and the message log. [b1208] The same holds for every recipient's two tokens; their hashes are also stripped from every response (`smsTokenHash`, `shareTokenHash`).
+- **The page** shows no customer name, address, price or cylinder numbers, labels or serials. Link previews show only the title and description.
 - **Forms** are same-origin POSTs with no cookies. The CSP sets `form-action 'self'` and `frame-ancestors 'none'`.
-- **Abuse is low value**, because an answer moves no money: at worst it opens a case.
-  - The link is shared by the shop or the office, never by the driver.
-  - Only a super admin closes cases, and every close is audited.
+- **Abuse is low value**, because an answer moves no money: at worst it opens or closes a case.
+  - [b1208] The driver sends the link at the door (capped at `confirmation.driverSendLimit`, and only while his trip is open); the office resends; the shop never sends. Every send is logged with who sent it and to whom.
+  - Only a super admin closes cases by hand, and every close is audited; the only automatic close is the customer's own "All received" on a no-answer case, also audited (`case.auto_resolve`).
+- [b1208] **The staff block:** a number that belongs to any login that isn't a customer (any status) never gets a link and is never saved as a person: a send, a pick or a second number with it is refused (409 `CLIENT_PHONE_IS_STAFF`), the main number included, and a text reply from it is kept as `STAFF_NUMBER` and not applied.
+- [b1208] **Text links never sit on a phone but the customer's:** a recipient's text (SMS-class) link goes only inside a text the server sends to that number; no route returns it. The office's Copy and the deprecated share give the order's own link.
+- [b1208] **The WhatsApp limit, in plain words** (owner question 2026-12-09 Q2): a WhatsApp link goes out from the driver's own phone, so a driver could open it and tap "All received" himself, and the staff block can't stop that. Text links and text replies go straight to the customer's own SIM, so the driver can't do this with them. Every answered-by line names the channel, on the shop's card ("WhatsApp link", "Text link", "By text reply") and in the office's Customer answer section ("· WhatsApp link", "· text link", "· text reply"); the office's Customer problems name it too for an answer that came after a "Not confirmed" problem opened ("… · Answered later: Not received · WhatsApp link"), so anyone can tell. As built, a WhatsApp "All received" closes a "Not confirmed" problem by itself, following the owner's words; if the owner wants it to wait for the office, that is a one-line change (`NO_ANSWER_AUTO_CLOSE_SOURCES`), with no migration and no app change. [b1208 review] OWN-2: on live the mock SMS company hides "Text message", so every driver send is WhatsApp; the office's WhatsApp sends carry the same WhatsApp link (making WhatsApp answers wait holds those back too); and the order's own link (the office's "Copy link", links shared before this release) also closes the problem by itself.
+- [b1208] **The reply webhook** answers 404 until a secret is set, checks the shared secret in constant time (Bearer, Basic or `X-Webhook-Secret`), locks out an IP after 20 wrong secrets in 10 minutes, and logs only the message id and the outcome: never a number, a text, a token or the secret. Caddy deletes `X-Webhook-Secret` from its access log and Sentry drops the header. On production with the mock it stays 404, and the office's test reply is refused there.
 - **Retention:** `outbound_messages` are kept for 12 months. No IP address or user agent is stored for answers. (As built, no retention job deletes older rows yet; it belongs to the housekeeping job, before the pilot's first year ends.)
 
 ## 13. Tests (added to the Inc 2 suite)
 **Unit**
 - Token: derivation is stable for the same `(id, version)`; normalising `I`, `L`, `O` and upper case; 26-character format checks; no collisions in 100,000.
 - `renderSms`: at most 160 characters across the worst-case matrix, GSM-7 only, the fallbacks work, nothing straight after the link.
-- HTML: escaping; a snapshot per state; the token appears only in `href` and `action`; no `<script>`, no image file and no `xmlns` (the icons are inline SVG); every page under 12 KB; no page contains a cylinder number (pattern `[A-Z][A-Z0-9]{1,5}-C[0-9]{4,}`).
+- HTML: escaping; a snapshot per state; the token appears only in `href` and `action`; no `<script>`, no image file and no `xmlns` (the icons are inline SVG); every page under 12 KB; no page contains a cylinder number (pattern `[A-Z][A-Z0-9]{1,5}-C[0-9]{4,}`), [b1208] a label or a serial.
+- [b1208] `renderSms` v2: the owner's exact words, GSM-7, at most 306 characters, the short form's count (MSG-024); reading a reply: digits, words, notes, order numbers, Urdu and Arabic digits (MSG-028); the `http` provider sends, times out and fails safely (MSG-033); the answer chip for every status × `noAnswer` × `caseOpen` (CAS-017).
 
 **Integration** (real Postgres)
 - Issuing twice for one order gives one row.
@@ -511,18 +550,22 @@ Error codes are in API_CONTRACT §2.3, under "Customer confirmation and cases".
 - Each state page returns its HTTP code.
 - A `NO` answer opens exactly one case; a `YES` opens none.
 - **No answer, share or expiry job writes `ledger_entries` or changes `distributors.advance_balance_paisa`.**
-- A driver gets 404 on the confirmation routes.
+- [b1208] Only the trip's driver (while his trip is open) and the office send; the shop gets 403 and another driver 404; the driver's view has no comment, send log or replies (MSG-035 to MSG-039).
+- [b1208] The driver's limit: at most 5 accepted sends across channels, a retry never counting twice; a skipped text doesn't count, a failed one does (MSG-036, MSG-037).
+- [b1208] "Finish without answer" opens one "Not confirmed" case; only the customer's own "All received" closes it by itself; with `confirmation.noAnswerAtTripEnd` off, "Finish trip" opens none, and on, one per unanswered delivery (CAS-017 to CAS-019).
+- [b1208] Recipients: the options, the 10-person cap, the staff block on every kind, each recipient's links recording who answered, no answer ever carrying a text link, an old link still answering, a new link re-making every recipient's links (CNF-051 to CNF-058); the page's "2 of 3 × 11.8 kg" (CNF-059).
+- [b1208] Text replies: the webhook's guards, replies recorded once, the newest-text match, unusable replies kept, a reply racing a link answer, the office-only test reply, no number, text or token in the logs (MSG-025 to MSG-032, MSG-034).
 - Test mode calls the provider only for allowlisted phones.
 - Redaction: no `/c/[0-9a-z]{26}` in logs, filter bodies, Sentry events or `bodyRedacted`.
 - `/c/:token` works and `/api/v1/c/:token` returns 404.
 
-**End to end on staging**
-1. Finish a stop.
-2. The shop card shows "Waiting for customer" and "Link not sent yet".
-3. Share the link.
+**End to end on staging** ([b1208] the driver sends)
+1. Finish a stop; the driver app opens "Customer's OK".
+2. The shop card shows "Waiting for customer" and "Not sent yet".
+3. The driver sends the link on WhatsApp ("1 of 5 sent").
 4. Open the page: at most 12 KB, no extra requests.
 5. Tap All received.
-6. The card shows "Customer: all received" and the wallet is unchanged.
+6. The card and the driver's step show "Customer: all received", with "WhatsApp link" under who answered, and the wallet is unchanged.
 
 ## 14. Build order and effort
 1. Migration (DATA_MODEL §4).

@@ -13,7 +13,8 @@ const SHEET_CLOSE_MS = 200;
  * S8b Customers (shop spec §K, new): the shop's customers with search, "Recent" first, a call button
  * on each row and "+ Add customer". A tap starts New order on "Cylinders to deliver" for that customer
  * (DECIDED). A customer whose address can't take an order opens in place with its fix: "Change
- * address" (the address sheet, hosted here) or "Add address" (New address).
+ * address" (the address sheet, hosted here) or "Add address" (New address). b1208 (change 7): each row's edit
+ * button opens Edit customer (second number, other people); the row tap still starts New order.
  */
 export function CustomersScreen() {
   const { t } = useTranslation();
@@ -33,6 +34,7 @@ export function CustomersScreen() {
         }
         onChangeAddress={setSheetFor}
         onAddAddress={(client) => navigation.navigate('NewAddress', { clientId: client.id })}
+        onEdit={(client) => navigation.navigate('EditCustomer', { clientId: client.id })}
       />
       <AddressPickerSheet
         visible={sheetFor !== null}

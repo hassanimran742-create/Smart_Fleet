@@ -1,25 +1,6 @@
 import i18n, { type PostProcessorModule } from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { activity } from './en/activity';
-import { auth } from './en/auth';
-import { common } from './en/common';
-import { cylinders } from './en/cylinders';
-import { dayend } from './en/dayend';
-import { distributors } from './en/distributors';
-import { errors } from './en/errors';
-import { expenses } from './en/expenses';
-import { legacy } from './en/legacy';
-import { nav } from './en/nav';
-import { orders } from './en/orders';
-import { prices } from './en/prices';
-import { problems } from './en/problems';
-import { refills } from './en/refills';
-import { settings } from './en/settings';
-import { status } from './en/status';
-import { today } from './en/today';
-import { topups } from './en/topups';
-import { validation } from './en/validation';
-import { wallets } from './en/wallets';
+import { defaultNS, NAMESPACES, resources, type AppNamespace } from './resources';
 
 /**
  * i18n for the office website (UX_ADMIN §1.6): i18next 23 + react-i18next 14, English now, Urdu-ready.
@@ -28,39 +9,12 @@ import { wallets } from './en/wallets';
  * - Lane namespaces (each lane owns its file in `en/`): `today`, `orders`, `distributors`, `auth`,
  *   `topups`, `wallets`, `prices`, `settings`, `activity`, `expenses`, and `legacy` (the legacy screens' light
  *   pass, read through legacy/i18n.ts). Inc 2 adds `problems` and `cylinders`;
- *   Inc 3 adds `refills` and `dayend`: register a new namespace here and nowhere else.
+ *   Inc 3 adds `refills` and `dayend`: register a new namespace in `resources.ts` and nowhere else.
  * - `types.d.ts` types `t()` from these resources, so a missing key fails `tsc`.
  * - Keys are `namespace:path.to.key`. Never pass a default value to `t()`: that overload skips the key check.
  */
-export const defaultNS = 'common';
-
-export const resources = {
-  en: {
-    common,
-    nav,
-    status,
-    errors,
-    validation,
-    today,
-    orders,
-    distributors,
-    auth,
-    topups,
-    wallets,
-    prices,
-    settings,
-    activity,
-    expenses,
-    legacy,
-    problems,
-    cylinders,
-    refills,
-    dayend,
-  },
-} as const;
-
-export type AppNamespace = keyof (typeof resources)['en'];
-export const NAMESPACES = Object.keys(resources.en) as AppNamespace[];
+export { defaultNS, NAMESPACES, resources };
+export type { AppNamespace };
 
 /**
  * The dev-only pseudo-locale (`?lng=en-XA`): every string is wrapped in ⟦…⟧ and made 30% longer, so

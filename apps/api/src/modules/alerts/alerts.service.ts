@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Alert, AlertSeverity, AlertStatus, AlertType, Prisma } from '@prisma/client';
+import { CASE_KINDS } from '@smartfleet/shared-types';
 import { AppError } from '../../common/errors/app-error';
 import { alreadyApplied, type IdempotentResponse } from '../../common/idempotency/idempotency';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -9,11 +10,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Customer problems (cases) arrive as their own alert type in Inc 2 (API_CONTRACT §9.6). The legacy
  * alert routes never list, acknowledge or resolve them: a case closes only with a note.
+ * @deprecated b1208: one of {@link CASE_ALERT_TYPES}, the case kinds (U-20).
  */
 export const CASE_ALERT_TYPE = 'CUSTOMER_PROBLEM';
 
-/** The alert types the legacy list and counts show: every type except cases. */
-const LEGACY_ALERT_TYPES = (Object.values(AlertType) as string[]).filter((type) => type !== CASE_ALERT_TYPE) as AlertType[];
+/**
+ * b1208 (U-20): every alert type that is a case: CUSTOMER_PROBLEM, CUSTOMER_HAD_NONE and CUSTOMER_NO_ANSWER
+ * (`CASE_KINDS`). The legacy alert routes never list, acknowledge or resolve any of them.
+ */
+export const CASE_ALERT_TYPES: ReadonlySet<string> = new Set<string>(CASE_KINDS);
+
+/** The alert types the legacy list and counts show: every type except the case kinds. */
+const LEGACY_ALERT_TYPES = (Object.values(AlertType) as string[]).filter((type) => !CASE_ALERT_TYPES.has(type)) as AlertType[];
 
 export interface RaiseAlertInput {
   alertType: AlertType;
@@ -129,10 +137,10 @@ export class AlertsService {
     });
   }
 
-  /** An alert the legacy routes may touch: an unknown id or a case is 404 NOT_FOUND. */
+  /** An alert the legacy routes may touch: an unknown id or a case of any kind is 404 NOT_FOUND. */
   private async legacyAlert(id: string): Promise<Alert> {
     const alert = UUID.test(id) ? await this.prisma.alert.findUnique({ where: { id } }) : null;
-    if (!alert || (alert.alertType as string) === CASE_ALERT_TYPE) throw new AppError('NOT_FOUND');
+    if (!alert || CASE_ALERT_TYPES.has(alert.alertType)) throw new AppError('NOT_FOUND');
     return alert;
   }
 

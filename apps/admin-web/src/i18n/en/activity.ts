@@ -75,6 +75,8 @@ export const activity = {
     approve_log: 'Approved top-up {{shortCode}}: {{credited}} for {{distributor}} (bank ref {{bankReference}})',
     /** diff { shortCode, amountPaisa, reasonCode, note? } */
     reject: 'Rejected top-up {{shortCode}} ($t(activity:reasons.topup.reject.{{reasonCode}}))',
+    /** b1208 (uploads §2.7): diff { shortCode, distributor, amountPaisa, replaced } */
+    proof_add: 'Added a screenshot to top-up {{shortCode}}',
   },
 
   wallet: {
@@ -120,6 +122,11 @@ export const activity = {
     fail: 'Marked {{no}} not delivered',
     /** diff { no } */
     manual_delivery: 'Recorded delivery of {{no}} by office',
+    /** b1208 (visit §2.8): diff { no, cylinder, size, …, entryMethod } (TYPED: a typed number, not a scan) */
+    handover_undo: 'Undid {{cylinder}} on {{no}}',
+    handover_undo_typed: 'Undid {{cylinder}} on {{no}} · typed in',
+    /** b1208: diff { no, ordered, given, reasonCode, note?, lines, method } */
+    delivered_short: 'Delivered {{given}} of {{ordered}} on {{no}}',
   },
 
   trip: {
@@ -199,6 +206,11 @@ export const activity = {
   client: {
     phone_needs_fix: "Flagged a customer's phone number to fix",
     update: "Edited a customer's details",
+    /** b1208 (contacts §2.16): diff { client, contact, revived, orderId, no } */
+    contact_add: 'Saved {{contact}} as another person for {{client}}',
+    contact_add_revived: 'Saved {{contact}} again for {{client}}',
+    /** diff { client, contact } */
+    contact_remove: "Removed {{contact}} from {{client}}'s other people",
   },
 
   cylinders: {
@@ -206,6 +218,16 @@ export const activity = {
     bulk_register: "Added new cylinders to {{distributor}}'s store",
     bulk_register_one: "Added {{count}} new cylinder to {{distributor}}'s store",
     bulk_register_other: "Added {{count}} new cylinders to {{distributor}}'s store",
+    /** b1208 (cylinders §8.4): diff { label, before, after }; the page picks `_fix` when it had stamps before. */
+    stamps: 'Added the stamps of {{label}}',
+    stamps_fix: 'Fixed the stamps of {{label}}',
+  },
+  /** b1208 (cylinders §8.4): diff { name, shortName } / { name, before, after } (archive and restore: after.isActive). */
+  cylinder_maker: {
+    create: 'Added cylinder maker {{name}}',
+    update: 'Changed cylinder maker {{name}}',
+    update_archive: 'Archived cylinder maker {{name}}',
+    update_restore: 'Restored cylinder maker {{name}}',
   },
 
   // Inc 2 (G07-22): the diff keys are those the Inc 2 lane writes; `answer` is a ConfirmationResponse.
@@ -216,17 +238,37 @@ export const activity = {
   // The order's number: the row's `no` when the API writes one, else the customer's link label ("link:AG-0001");
   // the page then asks for the `_order` variant (features/activity/sentences.ts).
   confirmation: {
-    /** diff { response } */
+    /** diff { response, no, source, by, simulated? } (b1208: how it came and who) */
     answer: 'Customer answered “$t(activity:parts.answer.{{response}})”',
     answer_order: 'Customer answered “$t(activity:parts.answer.{{response}})” for {{no}}',
-    /** diff { tokenVersion, send } */
+    /** b1208 (contacts §2.16): a text reply, another person's answer, a test reply. */
+    answer_text: 'Customer answered “$t(activity:parts.answer.{{response}})” by text for {{no}}',
+    answer_other: 'Another person answered “$t(activity:parts.answer.{{response}})” for {{no}}',
+    answer_test: 'Test reply “$t(activity:parts.answer.{{response}})” for {{no}}',
+    /** diff { tokenVersion, send, no, reopened, expiresAt } (b1208 U-25: an expired link opened again) */
     new_link: 'Made a new customer link',
     new_link_order: 'Made a new customer link for {{no}}',
+    new_link_reopened: 'Opened the customer link for {{no}} again',
+    /** b1208 (confirm §2.9): diff { no, source, tripId } */
+    no_answer: "Finished a delivery without the customer's answer",
+    no_answer_order: "Finished {{no}} without the customer's answer",
+    no_answer_tripEnd: 'No answer from the customer of {{no}} by trip end',
+    no_answer_expired: 'No answer from the customer of {{no}}, link expired',
+    /**
+     * b1208 review (SRV-5): diff { no, recipientId, from, to, at } (at SEND or ANSWER). A number on the link now
+     * counts by the customer's current numbers, e.g. her old number's answer counts as another person's.
+     */
+    recipient_kind: "The customer's numbers changed: a number now counts as $t(activity:parts.recipientKind.{{to}})",
+    recipient_kind_order:
+      "The customer's numbers changed: on {{no}}, a number now counts as $t(activity:parts.recipientKind.{{to}}), not $t(activity:parts.recipientKind.{{from}})",
   },
   case: {
-    /** diff { orderId }, the note as the reason */
+    /** diff { orderId, kind }, the note as the reason */
     resolve: 'Marked a customer problem as sorted',
     resolve_order: 'Marked the problem on {{no}} as sorted',
+    /** b1208 (U-17): diff { orderId, no, kind, answer, source } */
+    auto_resolve: 'A no-answer problem closed itself',
+    auto_resolve_order: 'The no-answer problem on {{no}} closed itself: the customer answered “$t(activity:parts.answer.{{answer}})”',
   },
 
   // Inc 3
@@ -267,6 +309,8 @@ export const activity = {
       DRIVER: 'driver',
     },
     answer: { YES: 'All received', PARTLY: 'Partly received', NO: 'Not received', OTHER: 'Other problem' },
+    /** b1208 review (SRV-5): who a number on a customer link counts as (`confirmation.recipient_kind`). */
+    recipientKind: { MAIN: "the customer's number", SECOND: "the customer's second number", OTHER: 'another person' },
   },
 
   /**

@@ -6,17 +6,13 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import { DayCloseStatus } from '@prisma/client';
-import {
-  DAY_SHEET_ABOUT_KEYS,
-  DAY_SHEET_CYLINDER_HEADERS,
-  DAY_SHEET_EXTRA_HEADERS,
-  DAY_SHEET_FORMAT,
-} from '@smartfleet/shared-types';
+import { DAY_SHEET_ABOUT_KEYS, DAY_SHEET_CYLINDER_HEADERS, DAY_SHEET_FORMAT, DAY_SHEET_FORMAT_1 } from '@smartfleet/shared-types';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describeDb } from '../../helpers/describe-db';
 import { authHeader } from '../../helpers/auth';
-import { dayCloseLines, dayCloseOf, karachiTime, readDaySheet } from '../../helpers/day-end';
+import { buildDaySheet, dayCloseLines, dayCloseOf, daySheetAbout, karachiTime, readDaySheet } from '../../helpers/day-end';
+import { createStampedCylinder } from '../../helpers/factories';
 import { http } from '../../helpers/http';
 import {
   API,
@@ -86,11 +82,12 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
     expect(res.headers['content-disposition']).toContain('.xlsx');
     const sheet = res.body as Buffer;
 
-    // Step 2: both sheets, their columns, the "App says" words and the hidden "About".
+    // Step 2: the sheet, its columns, the "App says" words and the hidden "About". b1208 (format 2): the first column
+    // is "Cylinder" (the label), and there is no Extra cylinders sheet.
     const read = await readDaySheet(sheet);
     expect(read.cylinderHeaders).toEqual([...DAY_SHEET_CYLINDER_HEADERS]);
     expect(read.cylinderHeaders).toEqual([
-      'Cylinder number',
+      'Cylinder',
       'Size',
       'App says: where',
       'App says: state',
@@ -98,7 +95,7 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
       'Your count: state',
       'Why different',
     ]);
-    expect(read.extraHeaders).toEqual([...DAY_SHEET_EXTRA_HEADERS]);
+    expect(read.extraHeaders).toEqual([]);
     const numbers = read.cylinders.map((row) => row.number);
     expect(numbers).toHaveLength(35);
     expect(numbers).toEqual(Array.from({ length: 35 }, (_, i) => `AG-C${String(i + 1).padStart(4, '0')}`));
@@ -113,19 +110,16 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
     expect(row(31).size).toBe('45.4 kg');
     for (const r of read.cylinders) expect([r.countWhere, r.countState, r.why]).toEqual(['', '', '']);
     const cells = await visibleCells(sheet);
-    expect(Object.keys(cells)).toEqual(['Cylinders', 'Extra cylinders']);
+    expect(Object.keys(cells)).toEqual(['Cylinders']);
     for (const text of Object.values(cells).flat()) {
       expect(text).not.toMatch(UUID_TEXT);
       expect(text).not.toMatch(/\b(VEHICLE|CLIENT|FAULTY|STORE|LOST|PART_FILLED|NOT_FOUND)\b/);
     }
     const day = await dayCloseOf(w.std.DA.id, D21);
-    expect(read.sheets).toEqual(
-      expect.arrayContaining([
-        { name: 'Cylinders', state: 'visible' },
-        { name: 'Extra cylinders', state: 'visible' },
-        { name: 'About', state: 'veryHidden' },
-      ]),
-    );
+    expect(read.sheets).toEqual([
+      { name: 'Cylinders', state: 'visible' },
+      { name: 'About', state: 'veryHidden' },
+    ]);
     expect(Object.keys(read.about)).toEqual([...DAY_SHEET_ABOUT_KEYS]);
     expect(read.about).toEqual({
       format: DAY_SHEET_FORMAT,
@@ -134,7 +128,7 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
       businessDate: D21,
       sheetFileId: day?.sheetFileId,
     });
-    expect(read.about.format).toBe('smart-fleet-day-end/1');
+    expect(read.about.format).toBe('smart-fleet-day-end/2');
 
     // The sheet is kept as a DAY_END_SHEET file of the shop, and put in storage.
     const file = await w.db.storedFile.findUniqueOrThrow({ where: { id: day?.sheetFileId as string } });
@@ -330,6 +324,105 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
     throw new Error(`padTo: could not make ${size} bytes`);
   }
 
+  it('DAY-028 Day-end sheet format 2: one "Cylinder" column, every cylinder listed, no Extra sheet; a format-1 file is refused', async () => {
+    const { db, std } = w;
+    // b1208 (change 8): two cylinders added by maker + serial, and AG-C0005 got its stamps (its label is ALP 770001).
+    const stamp = (makerId: string, serial: string, tareKg: number) =>
+      createStampedCylinder(db, {
+        distributorId: std.DA.id,
+        makerId,
+        serial,
+        cylinderTypeId: std.sizes.kg11_8,
+        testDate: '2025-12',
+        tareKg,
+        registered: { actorUserId: std.DA.userId, source: 'SCAN' },
+      });
+    const alp = await stamp(std.makers.ALP.id, '240225', 13.5);
+    const bet = await stamp(std.makers.BET.id, '240225', 13.8);
+    await db.cylinder.update({ where: { id: w.ag(5).id }, data: { makerId: std.makers.ALP.id, serial: '770001', serialNorm: '770001', testDate: new Date('2025-11-01T00:00:00Z'), tareKg: 14 } });
+
+    // Every cylinder is listed by its label: the old labels by number, then by maker and serial.
+    const sheet = await download(w);
+    const read = await readDaySheet(sheet);
+    expect(read.cylinderHeaders[0]).toBe('Cylinder');
+    expect(read.sheets.map((s) => s.name)).toEqual(['Cylinders', 'About']);
+    expect(read.about.format).toBe(DAY_SHEET_FORMAT);
+    const old = Array.from({ length: 35 }, (_, i) => `AG-C${String(i + 1).padStart(4, '0')}`).filter((code) => code !== 'AG-C0005');
+    expect(read.cylinders.map((row) => row.number)).toEqual([...old, 'ALP 240225', 'ALP 770001', 'BET 240225']);
+    expect(read.cylinders.find((row) => row.number === 'BET 240225')).toMatchObject({ size: '11.8 kg', appWhere: 'In my store', appState: 'Full' });
+
+    // The shop counts by label; the lines key on the label; the differences show it.
+    const ok = await upload(
+      w,
+      await fill(sheet, {
+        'BET 240225': { where: 'Missing', why: 'Not on the shelf' },
+        'ALP 770001': { where: 'In my store', state: 'Damaged', why: 'Valve leaks' },
+      }),
+    ).expect(200);
+    expect(ok.body.checked).toBe(37);
+    expect(ok.body.differences.map((d: { shortCode: string; diff: string; fix: string }) => [d.shortCode, d.diff, d.fix])).toEqual([
+      ['ALP 770001', 'STATE_DIFFERS', 'SET_STATE'],
+      ['BET 240225', 'PLACE_AND_STATE_DIFFER', 'MARK_LOST'],
+    ]);
+    const day = await dayCloseOf(std.DA.id, D21);
+    const lines = await linesByKey(day?.id as string);
+    expect(lines.size).toBe(37);
+    expect(lines.get('ALP 240225')).toMatchObject({ cylinderId: alp.id, diff: 'MATCH' });
+    expect(lines.get('BET 240225')).toMatchObject({ cylinderId: bet.id, reportedPlace: 'NOT_FOUND' });
+    expect(lines.get('ALP 770001')).toMatchObject({ cylinderId: w.ag(5).id, reportedState: 'FAULTY' });
+    expect([...lines.values()].filter((line) => line.diff === 'UNKNOWN_CYLINDER')).toEqual([]);
+
+    // A cell changed to another serial, a maker's label not on the list, and a bare serial of two makers.
+    const fresh = await download(w);
+    const changed = await fill(fresh, {}, {
+      edit: (book) => {
+        const main = book.getWorksheet('Cylinders') as ExcelJS.Worksheet;
+        main.getCell('A2').value = 'XYZ 123456';
+        main.getCell('A3').value = 'ALP 999999';
+        main.getCell('A4').value = '240225';
+      },
+    });
+    const refused = await upload(w, changed);
+    expect(errorOf(refused)).toEqual({ status: 422, code: 'DAY_SHEET_ROW_ERRORS' });
+    expect(refused.body.details.rows.map((row: { row: number; code: string }) => [row.row, row.code])).toEqual([
+      [2, 'NUMBER_INVALID'],
+      [3, 'NOT_ON_LIST'],
+      [4, 'NUMBER_INVALID'],
+    ]);
+    expect(refused.body.details.rows[1].message).toBe('Not on your list. Add new cylinders in the app.');
+
+    // An Extra cylinders sheet left in a file is ignored: no extra line is stored.
+    const withExtra = await fill(fresh, {}, {
+      edit: (book) => {
+        const extra = book.addWorksheet('Extra cylinders');
+        extra.addRow(['Cylinder number', 'Size', 'State']);
+        extra.addRow(['AG-C0099', '11.8 kg', 'Empty']);
+      },
+    });
+    const ignored = await upload(w, withExtra).expect(200);
+    expect(ignored.body.checked).toBe(37);
+    expect(await w.db.dayCloseLine.count({ where: { dayCloseId: day?.id, cylinderId: null } })).toBe(0);
+
+    // A format-1 sheet (downloaded before the release) is refused: download today's sheet. Nothing is stored.
+    const version = (await dayCloseOf(std.DA.id, D21))?.uploadVersion;
+    const about = daySheetAbout({ distributorId: std.DA.id, distributorCode: 'AG', businessDate: D21, sheetFileId: (await dayCloseOf(std.DA.id, D21))?.sheetFileId as string });
+    const formatOne = await buildDaySheet({
+      about: { ...about, format: DAY_SHEET_FORMAT_1 },
+      cylinderHeaders: ['Cylinder number', ...DAY_SHEET_CYLINDER_HEADERS.slice(1)],
+      cylinders: [{ number: 'AG-C0001', size: '11.8 kg', appWhere: 'In my store', appState: 'Full' }],
+      extra: [{ number: 'AG-C0099', size: '11.8 kg', state: 'Empty' }],
+    });
+    const oldFile = await upload(w, formatOne);
+    expect(errorOf(oldFile)).toEqual({ status: 422, code: 'DAY_SHEET_UNREADABLE' });
+    expect(oldFile.body.message).toBe("This file isn't the day-end sheet. Download today's sheet and try again.");
+    // Even with format 2 written in it, the old header is a changed sheet.
+    expect(errorOf(await upload(w, await buildDaySheet({ about, cylinderHeaders: ['Cylinder number', ...DAY_SHEET_CYLINDER_HEADERS.slice(1)], cylinders: [] })))).toEqual({
+      status: 422,
+      code: 'DAY_SHEET_UNREADABLE',
+    });
+    expect((await dayCloseOf(std.DA.id, D21))?.uploadVersion).toBe(version);
+  });
+
   it("DAY-004 a file that isn't the day-end sheet is refused clearly", async () => {
     // The day is OPEN at version 2.
     await sendSheet(w, {});
@@ -380,7 +473,7 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
 
     // Step 6: the hidden "About" sheet deleted.
     const noAbout = await fill(fresh, {}, { edit: (book) => book.removeWorksheet((book.getWorksheet('About') as ExcelJS.Worksheet).id) });
-    expect((await readDaySheet(noAbout)).sheets.map((sheet) => sheet.name)).toEqual(['Cylinders', 'Extra cylinders']);
+    expect((await readDaySheet(noAbout)).sheets.map((sheet) => sheet.name)).toEqual(['Cylinders']);
     expect(errorOf(await upload(w, noAbout))).toEqual({ status: 422, code: 'DAY_SHEET_UNREADABLE' });
 
     // Step 7: exactly 2,097,152 bytes is not refused for its size (this copy is then refused as an old one); one byte more is.
@@ -453,7 +546,7 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
     const files = await w.db.storedFile.count();
     const puts = storageCalls(app).filter((call) => call.command === 'PutObjectCommand').length;
 
-    // Steps 1-2.
+    // Steps 1-2. b1208 (format 2): no Extra cylinders sheet; a changed Cylinder cell is refused instead.
     const bad = await fill(
       sheet,
       {
@@ -461,7 +554,11 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
         'AG-C0008': { state: 'Half' },
         'AG-C0009': { where: 'In my store', state: 'Empty' },
       },
-      { extra: [{ number: 'AG-C0098', state: 'Empty' }] },
+      {
+        edit: (book) => {
+          (book.getWorksheet('Cylinders') as ExcelJS.Worksheet).getCell('A11').value = 'AG-0010';
+        },
+      },
     );
     const res = await upload(w, bad);
     expect(errorOf(res)).toEqual({ status: 422, code: 'DAY_SHEET_ROW_ERRORS' });
@@ -471,7 +568,7 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
         { sheet: 'CYLINDERS', row: 8, code: 'PLACE_UNKNOWN', message: "Where: use In my store, On driver's van, With customer or Missing." },
         { sheet: 'CYLINDERS', row: 9, code: 'STATE_UNKNOWN', message: 'State: use Full, Empty, Part-filled or Damaged.' },
         { sheet: 'CYLINDERS', row: 10, code: 'REASON_REQUIRED', message: 'Write why this row is different.' },
-        { sheet: 'EXTRA', row: 2, code: 'SIZE_UNKNOWN', message: 'Pick a size from the list, like 11.8 kg.' },
+        { sheet: 'CYLINDERS', row: 11, code: 'NUMBER_INVALID', message: "Don't change the Cylinder column." },
       ],
       total: 4,
     });
@@ -490,21 +587,16 @@ describeDb('day-end: the sheet, the upload and the submit (shop)', () => {
     expect((await dayCloseOf(w.std.DA.id, D21))?.status).toBe('OPEN');
 
     // Step 4: the rows fixed, uploaded, and the newest version sent.
-    const fixed = await fill(
-      sheet,
-      {
-        'AG-C0007': { where: 'In my store' },
-        'AG-C0008': { state: 'Empty', why: 'Used at the shop' },
-        'AG-C0009': { where: 'In my store', state: 'Empty', why: 'Used at the shop' },
-      },
-      { extra: [{ number: 'AG-C0098', size: '11.8 kg', state: 'Empty' }] },
-    );
+    const fixed = await fill(sheet, {
+      'AG-C0007': { where: 'In my store' },
+      'AG-C0008': { state: 'Empty', why: 'Used at the shop' },
+      'AG-C0009': { where: 'In my store', state: 'Empty', why: 'Used at the shop' },
+    });
     const ok = await upload(w, fixed).expect(200);
     expect(ok.body).not.toHaveProperty('errors');
     expect(ok.body.differences.map((d: { shortCode: string; diff: string }) => [d.shortCode, d.diff])).toEqual([
       ['AG-C0008', 'STATE_DIFFERS'],
       ['AG-C0009', 'STATE_DIFFERS'],
-      ['AG-C0098', 'UNKNOWN_CYLINDER'],
     ]);
     const sent = await w.calls.submit(w.std.DA, D21, { version: ok.body.version }).expect(200);
     expect(sent.body).toMatchObject({ status: 'SUBMITTED', stage: 'WAITING_FOR_APPROVAL' });

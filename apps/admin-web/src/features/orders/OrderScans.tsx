@@ -1,24 +1,11 @@
-import type { ConfirmationView, OrderDto, ReturnState, StopProgress, TripDetailDto } from '@smartfleet/shared-types';
+import { Link } from '@tanstack/react-router';
+import type { ConfirmationView, OrderDto, ReturnState, TripDetailDto } from '@smartfleet/shared-types';
 import { formatNo } from '@smartfleet/shared-utils';
 import { useTranslation } from 'react-i18next';
 import { KeyValueList } from '../../ui';
 import { whenText } from './format';
 import { MANUAL_RETURN_STATES, orderDistributorCode } from './manual';
-
-type DeliveryProgress = Extract<StopProgress, { type: 'DELIVERY' }>;
-type PickupProgress = Extract<StopProgress, { type: 'STORE_PICKUP' }>;
-
-/** The trip's load progress (its store stop) and this order's visit progress (its delivery stop). */
-function progressOf(trip: TripDetailDto | undefined, orderId: string): { pickup: PickupProgress | null; visit: DeliveryProgress | null } {
-  let pickup: PickupProgress | null = null;
-  let visit: DeliveryProgress | null = null;
-  for (const stop of trip?.stops ?? []) {
-    const progress = stop.progress;
-    if (progress?.type === 'STORE_PICKUP') pickup = progress;
-    else if (progress?.type === 'DELIVERY' && stop.orderId === orderId) visit = progress;
-  }
-  return { pickup, visit };
-}
+import { expectedLine, expectedOf, givenLine, hadNoneOpen, loadCounts, visitProgressOf } from './visitLines';
 
 /** One state's taken-back lines: each labelled cylinder by number, then the unlabelled counts. */
 interface TakenBackGroup {
@@ -35,27 +22,29 @@ export interface OrderScansProps {
 
 /**
  * The Cylinders section's Inc 2 lines (UX_ADMIN §3.2, Inc 2/3 spec §3.2), from the scans: "Loaded 3 of 5
- * · 10:40 am · Kashif" while the van loads or is on the way (the trip's progress); "Delivered" with one
- * row per cylinder ("AG-C0001 · 11.8 kg", the order's own visit list); and "Taken back" grouped Empty,
- * Part-filled and Full, each labelled cylinder by number and "No label · 1 × 11.8 kg" in its state's
- * group, with "2 expected". Without the visit list, the trip's progress (per size) or the customer
- * link's record stands in. Read only: the scans are the record (ADR-13).
+ * · 10:40 am · Kashif" while the van loads or is on the way; "Delivered" with one row per cylinder
+ * ("AG-C0001 · 11.8 kg", the order's own visit list); and "Taken back" grouped Empty, Part-filled and Full,
+ * each labelled cylinder by number and "No label · 1 × 11.8 kg" in its state's group, with "2 expected".
+ * Without the visit list, the trip's progress (per size) or the customer link's record stands in. Read
+ * only: the scans are the record (ADR-13).
+ *
+ * b1208: the load line counts the order's own cylinders (trips §2.8), not the trip's; after a short delivery
+ * "2 of 3 given · Customer didn't need them" follows the Delivered rows, the count reads "3 expected · Customer
+ * had none" and, while that problem is open, "Open problem" links to Customer problems (visit §2.8). Labels come
+ * in `shortCode` ("FAS 240225").
  */
 export function OrderScans({ order, trip, answer }: OrderScansProps) {
   const { t } = useTranslation('orders');
-  const { pickup, visit } = progressOf(trip, order.id);
+  const visit = visitProgressOf(trip, order.id);
   const code = orderDistributorCode(order);
-  const expected = order.lines.reduce((sum, line) => sum + line.expectedReturnCount, 0);
-  const moving = order.stage === 'LOADING' || order.stage === 'ON_THE_WAY';
+  const result = order.visitResult ?? null;
+  const expected = expectedOf(order, visit?.takeBack.expected);
 
+  const counts = loadCounts(order);
+  const loadedAt = order.loadStartedAt ?? order.onTheWayAt;
   const loaded =
-    moving && pickup && order.loadStartedAt && order.trip
-      ? t('scans.loaded', {
-          done: pickup.doneCount,
-          total: pickup.neededCount,
-          time: whenText(order.loadStartedAt),
-          driver: order.trip.driver.name,
-        })
+    counts && loadedAt && order.trip
+      ? t('scans.loaded', { done: counts.done, total: counts.total, time: whenText(loadedAt), driver: order.trip.driver.name })
       : null;
 
   // Delivered: one row per cylinder from the order's own visit list (`OrderDto.visit`); without it,
@@ -96,7 +85,8 @@ export function OrderScans({ order, trip, answer }: OrderScansProps) {
           .filter((item) => item.state === state)
           .map((item) =>
             t('scans.takenBackItem', {
-              no: item.shortNo !== null ? formatNo(code, 'CYLINDER', item.shortNo) : item.code,
+              // b1208: the label ("FAS 240225"); an older server sends only the number or the QR value.
+              no: item.shortCode ?? (item.shortNo !== null ? formatNo(code, 'CYLINDER', item.shortNo) : item.code),
               size: item.sizeLabel,
             }),
           ),
@@ -119,9 +109,12 @@ export function OrderScans({ order, trip, answer }: OrderScansProps) {
     }));
   }
   groups = groups.filter((group) => group.lines.length > 0);
-  const showTakenBack = groups.length > 0 || (expected > 0 && Boolean(visit ?? own));
+  const short = givenLine(result);
+  const expectedWords = expectedLine(expected, result);
+  const problemOpen = hadNoneOpen(result);
+  const showTakenBack = groups.length > 0 || Boolean(result?.takeBackShort) || (expected > 0 && Boolean(visit ?? own ?? result));
 
-  if (!loaded && delivered.length === 0 && !showTakenBack) return null;
+  if (!loaded && delivered.length === 0 && !short && !showTakenBack) return null;
 
   return (
     <div className="sf-order__scans">
@@ -140,11 +133,17 @@ export function OrderScans({ order, trip, answer }: OrderScansProps) {
           )}
         </p>
       ) : null}
+      {short ? <p className="sf-orders__muted">{short}</p> : null}
       {showTakenBack ? (
         <div className="sf-order__taken-back">
           <p className="sf-order__line">
             <span className="sf-order__strong">{t('scans.takenBack')}</span>
-            {expected > 0 ? <span className="sf-orders__muted">{t('scans.expected', { count: expected })}</span> : null}
+            {expectedWords ? <span className="sf-orders__muted">{expectedWords}</span> : null}
+            {problemOpen ? (
+              <Link to="/problems" className="sf-order__link">
+                {t('scans.openProblem')}
+              </Link>
+            ) : null}
           </p>
           {groups.length > 0 ? (
             <KeyValueList

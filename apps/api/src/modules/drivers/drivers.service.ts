@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DriverAvailability, Prisma, UserRole, UserStatus } from '@prisma/client';
 import type { DriverOfficeDto, IsoDateTime } from '@smartfleet/shared-types';
 import { normalizePkPhone } from '@smartfleet/shared-utils';
@@ -22,6 +22,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { SessionCheckService } from '../auth/session-check.service';
 import { assertVansEmptyForDriverChange } from '../custody/van';
+import { FilesService } from '../files/files.service';
 import { CnicVault } from '../users/cnic-vault.service';
 import { openRunBlockingVanChange, openRunRefusal } from './open-runs';
 
@@ -37,6 +38,16 @@ export type DriverView = DriverOfficeDto;
 
 /** Fields a driver may change on their own profile; anything else is office-only. */
 const SELF_PROFILE_FIELDS: ReadonlySet<string> = new Set(['name', 'profilePictureUrl']);
+
+/**
+ * b1208 F1 (uploads.md §2.11): what identifies a stored photo: its `uploads/…` key (a signed link of it differs on
+ * every read), else the value itself (a link outside the bucket); null for none.
+ */
+export function photoKeyOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const at = url.indexOf('uploads/');
+  return at === -1 ? url : url.slice(at).split('?')[0];
+}
 
 const DRIVER_ROW_SELECT = {
   id: true,
@@ -126,6 +137,9 @@ export class DriversService {
     private readonly cnic: CnicVault,
     private readonly sessions: SessionCheckService,
     private readonly appSeen: AppSeenService,
+    // b1208 F1: re-signs the photo on every read. Optional: the pilot-setup CLI builds this service without the
+    // files module (it never reads a photo), and there the stored value is answered as it is.
+    @Optional() private readonly files?: FilesService,
   ) {}
 
   /** `GET /drivers` (office). */
@@ -208,7 +222,9 @@ export class DriversService {
    * (absent leaves a field unchanged; null clears email, cnic or the photo; a blank cnic is left
    * alone, see {@link keepCnicOnBlank}). A driver on themselves:
    * `name` and `profilePictureUrl` only; any other field is 403 USER_FIELD_OFFICE_ONLY and nothing
-   * changes; another driver's id is 404. Audit `driver.update` with the changed fields before and after.
+   * changes; another driver's id is 404. b1208 review (SEC-1 = SRV-2): his new photo must be his own picture upload
+   * (`stored_files`, purpose OTHER), else 404 FILE_NOT_FOUND and nothing changes. Audit `driver.update` with the
+   * changed fields before and after.
    */
   async updateProfile(caller: UserActor, id: string, rawBody: unknown): Promise<DriverView> {
     const audience = this.audienceFor(caller, id);
@@ -234,7 +250,14 @@ export class DriversService {
           userData.name = body.name;
           note('name', current.user.name, body.name);
         }
-        if (body.profilePictureUrl !== undefined && body.profilePictureUrl !== current.user.profilePictureUrl) {
+        // b1208 F1: the same photo sent back as a fresh signed link is not a change.
+        if (body.profilePictureUrl !== undefined && photoKeyOf(body.profilePictureUrl) !== photoKeyOf(current.user.profilePictureUrl)) {
+          // b1208 review (SEC-1 = SRV-2): a driver's own new photo must be his own picture upload (purpose OTHER),
+          // never any other key the reads would sign: else 404 FILE_NOT_FOUND and nothing changes. Removing it is fine.
+          if (audience === 'self' && body.profilePictureUrl !== null) {
+            if (!this.files) throw new AppError('FILE_NOT_FOUND');
+            await this.files.assertUsableUrl(body.profilePictureUrl, { purpose: 'OTHER', uploadedByUserId: caller.userId }, tx);
+          }
           userData.profilePictureUrl = body.profilePictureUrl;
           note('profilePictureUrl', current.user.profilePictureUrl, body.profilePictureUrl);
         }
@@ -606,6 +629,7 @@ export class DriversService {
       : [];
     const byId = new Map(locations.map((row) => [row.id, row]));
     const apps = audience === 'office' ? await this.appSeen.viewsOf('driver', rows.map((row) => row.user)) : [];
+    const photos = await this.photoUrls(rows.map((row) => ({ url: row.user.profilePictureUrl, ownerUserId: row.user.id })));
     return rows.map((row, index) => {
       const at = byId.get(row.id);
       const view: DriverView = {
@@ -624,7 +648,7 @@ export class DriversService {
           phone: row.user.phone,
           email: row.user.email,
           status: row.user.status,
-          profilePictureUrl: row.user.profilePictureUrl,
+          profilePictureUrl: photos[index],
         },
         currentVehicle: row.currentVehicle ? { id: row.currentVehicle.id, plateNo: row.currentVehicle.plateNo } : null,
         createdAt: row.createdAt.toISOString(),
@@ -637,5 +661,15 @@ export class DriversService {
       }
       return view;
     });
+  }
+
+  /**
+   * b1208 F1 (uploads.md §2.11): the photo link as stored is a 1-hour signed URL that stops working; every read
+   * signs its `uploads/…` key again (anything else passes through, and null stays null). b1208 review (SEC-1 =
+   * SRV-2): only a key that is the driver's own picture upload or the office's (`FilesService.signStoredPhotos`);
+   * any other key answers null.
+   */
+  private photoUrls(items: Array<{ url: string | null; ownerUserId: string }>): Promise<Array<string | null>> {
+    return this.files ? this.files.signStoredPhotos(items) : Promise.resolve(items.map((item) => item.url));
   }
 }

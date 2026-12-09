@@ -1,10 +1,12 @@
+import type { GiveShortReason, TakeBackShortReason } from '@smartfleet/shared-types';
 import type { Tx } from './support/tx';
 
 /**
  * The order-row writes that trip and scan steps cause (API_CONTRACT §7.7, DATA_MODEL §3.6). They live
  * with the orders module, which owns the table, and run inside the caller's transaction. Lock order is
  * always orders first, then the trip, then the cylinder, so a cancel, a reassignment, a stop step and a
- * scan racing on one order never deadlock and one of them wins.
+ * scan racing on one order never deadlock and one of them wins. b1208: assign-driver adds its own lock after
+ * the order's (the per-driver advisory lock, then the trips in id order; trips §2.5.9).
  */
 
 /** Locks every order on a trip, in id order (`SELECT … FOR UPDATE`). Returns their ids. */
@@ -21,9 +23,11 @@ export async function lockOrder(tx: Tx, orderId: string): Promise<boolean> {
 }
 
 /**
- * The first load scan on a trip stamps `load_started_at` on every open order of the trip, the refund
- * cut-off under the default rule (DATA_MODEL §3.6). Cancelled orders aren't counted, and the stamp is
- * never cleared. Call it under {@link lockTripOrders}.
+ * Each LOAD stamps `load_started_at` on the trip's open orders that have no stamp yet: the refund cut-off
+ * under the default rule (DATA_MODEL §3.6). b1208 (change 1, R4): an order's first load scan is the first one
+ * on its trip after it joined it, so an order that joins a trip whose loading has begun is stamped by the
+ * next load (until then it is still refundable). Cancelled orders aren't counted, and the stamp is never
+ * cleared. Call it under {@link lockTripOrders}.
  */
 export async function stampLoadStarted(tx: Tx, tripId: string): Promise<number> {
   return tx.$executeRaw`
@@ -81,4 +85,38 @@ export async function releaseTripOrders(tx: Tx, tripId: string): Promise<string[
     WHERE trip_id = ${tripId}::uuid AND status = 'ASSIGNED'
     RETURNING id`;
   return rows.map((row) => row.id).sort();
+}
+
+/** b1208 (change 2): why a visit gave fewer than ordered, in codes (DATA_MODEL §1 rule 4). */
+export interface GiveShortRecord {
+  reasonCode: GiveShortReason;
+  note: string | null;
+}
+
+/** b1208 (change 3): why a visit took back fewer than expected (the `trip_stops.notes` reason, also on the order). */
+export interface TakeBackShortRecord {
+  reasonCode: TakeBackShortReason;
+  note: string | null;
+}
+
+/**
+ * b1208 (changes 2 and 3, visit §2.5a): the visit's shortfalls on the order's own columns, so every order answer
+ * reads them cheaply (`OrderDto.visitResult`): `give_short_*` when it gave fewer than ordered (the driver's
+ * finish or the office's manual delivery), `take_back_short_*` when fewer came back than expected. One UPDATE,
+ * writing only the parts passed (a later close of a visit a 0.1.0 tap kept open adds its take-back part). Runs in
+ * the finish's transaction under the order's lock. No money.
+ */
+export async function recordVisitShortfalls(
+  tx: Tx,
+  orderId: string,
+  p: { giveShort?: GiveShortRecord | null; takeBackShort?: TakeBackShortRecord | null },
+): Promise<void> {
+  if (!p.giveShort && !p.takeBackShort) return;
+  await tx.order.update({
+    where: { id: orderId },
+    data: {
+      ...(p.giveShort ? { giveShortReasonCode: p.giveShort.reasonCode, giveShortNote: p.giveShort.note } : {}),
+      ...(p.takeBackShort ? { takeBackShortReasonCode: p.takeBackShort.reasonCode, takeBackShortNote: p.takeBackShort.note } : {}),
+    },
+  });
 }

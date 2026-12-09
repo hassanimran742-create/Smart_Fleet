@@ -1,6 +1,6 @@
 /**
  * [Inc 2] "Finish visit" (API_CONTRACT §9.3 DELIVERY finish, §9.8): DRV-021, DRV-022, DRV-029 and
- * FEE-027 (the scan flow moves no money after placement).
+ * FEE-027 (the scan flow moves no money after placement). b1208 (change 2): DRV-021 gives fewer with a reason.
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
@@ -27,7 +27,7 @@ describeDb('inc2 scan: finish a visit', () => {
     await app?.close();
   });
 
-  it('DRV-021 "Finish visit" is refused while any cylinder of the order isn\'t handed over', async () => {
+  it('DRV-021 "Finish visit" with fewer handed over than ordered asks why (GIVE_SHORT), then delivers with the reason', async () => {
     const { std } = w;
     const x1 = await w.placeOrder(X1);
     const t1 = await w.assign(x1, std.DR1);
@@ -35,14 +35,21 @@ describeDb('inc2 scan: finish a visit', () => {
     await w.doneLoading(std.DR1, t1);
     await w.hand(std.DR1, t1, x1, [1, 2]);
 
+    // b1208 (change 2): fewer than ordered is allowed, with a reason.
     const res = await w.finishVisit(std.DR1, t1, x1, {});
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: 'DELIVERY_SCANS_INCOMPLETE', message: messageOf('DELIVERY_SCANS_INCOMPLETE') });
-    expect(res.body.details.missing).toEqual([{ sizeLabel: '45.4 kg', needed: 1, given: 0 }]);
+    expect(res.body).toMatchObject({ code: 'GIVE_SHORT', message: messageOf('GIVE_SHORT', { ordered: 3, given: 2 }), details: { ordered: 3, given: 2 } });
+    expect(res.body.message).toBe('You delivered 2 of 3. Say why to finish.');
 
     const order = await w.as(std.DA).get(`/orders/${x1.id}`).expect(200);
     expect(order.body.status).toBe('IN_TRANSIT');
     expect((await w.db.tripStop.findUniqueOrThrow({ where: { id: await t1.stopFor(x1.id) } })).status).toBe('ARRIVED');
+
+    const done = await w.finishVisit(std.DR1, t1, x1, { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } });
+    expect(done.status).toBe(200);
+    expect(done.body.order).toMatchObject({ status: 'DELIVERED', deliveryMethod: 'SCANNED' });
+    expect(await w.db.order.findUniqueOrThrow({ where: { id: x1.id } })).toMatchObject({ giveShortReasonCode: 'CUSTOMER_DID_NOT_NEED', giveShortNote: null });
+    expect(await w.balance()).toBe(475_000n);
   });
 
   it('DRV-022 "Finish visit" with matching scans delivers the order once and moves no money', async () => {

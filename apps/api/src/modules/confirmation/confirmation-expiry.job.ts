@@ -7,9 +7,12 @@ export const CONFIRMATION_EXPIRY_JOB = 'confirmation-expiry';
 
 /**
  * Every 15 minutes, Pakistan time (API_CONTRACT §9.9): PENDING links past `expires_at` become EXPIRED,
- * whether `confirmation.enabled` is on or off. Nothing else changes: no money, no case, no message.
- * (The page already answers "expired" from the moment a link passes its expiry; the job makes the
- * stored status match.)
+ * whether `confirmation.enabled` is on or off. No money, no message. (The page already answers "expired"
+ * from the moment a link passes its expiry; the job makes the stored status match.)
+ *
+ * b1208 (U-18): only while `confirmation.noAnswerAtTripEnd` is on (it ships off), it also marks each unanswered,
+ * unmarked link past its expiry whose trip is still open (LINK_EXPIRED) and opens its no-answer case. Off, it
+ * raises nothing, as before.
  */
 @Injectable()
 export class ConfirmationExpiryJob {

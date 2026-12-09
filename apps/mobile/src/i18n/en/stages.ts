@@ -47,6 +47,20 @@ export const stages = {
     OTHER: 'Customer sent a note',
     PENDING: 'Waiting for customer',
     EXPIRED: 'No answer',
+    /** b1208 (U-29): not answered, with an open no-answer problem. */
+    UNCONFIRMED: 'Not confirmed',
+  },
+
+  /**
+   * b1208 review (OWN-4, owner rule 7): beside the answer chip on the order and trip rows when the answer came from
+   * another person (`byOther`), so it never reads as the customer's own. Grey: a plain fact.
+   */
+  byOther: 'Other person',
+
+  /** b1208 (U-29): a problem's own chip; a customer problem shows its answer chip instead. */
+  problem: {
+    CUSTOMER_HAD_NONE: 'Customer had none',
+    CUSTOMER_NO_ANSWER: 'Not confirmed',
   },
 
   /** `RefillStage` (deriveRefillStage, API_CONTRACT §1.4), sent as `stage` on every refill from Inc 1. */

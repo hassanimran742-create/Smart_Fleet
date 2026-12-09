@@ -79,6 +79,7 @@ const KIND_NAMES: Record<SetupKind, string> = {
   zones: 'zones',
   officeUsers: 'office users',
   cylinderTypes: 'cylinder types',
+  makers: 'cylinder makers',
   distributors: 'shops',
   prices: 'prices',
   drivers: 'drivers',
@@ -97,22 +98,30 @@ function names(list: readonly string[]): string {
   return list.length > LIST_MAX ? `${shown}, … ${list.length - LIST_MAX} more` : shown;
 }
 
-/** AG-C0001 … AG-C0035 as one range per shop: "AG-C0001–AG-C0035". */
+/**
+ * AG-C0001 … AG-C0035 as one range per shop: "AG-C0001–AG-C0035". b1208 (change 8): a label of a cylinder
+ * registered by maker + serial ("ALP 240225") is listed as it is, in its place.
+ */
 export function cylinderRanges(codes: readonly string[]): string {
-  const parsed = codes
-    .map((code) => /^(.*-C)(\d+)$/.exec(code))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => ({ prefix: match[1], no: Number(match[2]), width: match[2].length }));
+  type Part = { prefix: string; no: number; width: number };
   const out: string[] = [];
-  let start = parsed[0];
-  let prev = parsed[0];
+  let start: Part | null = null;
+  let prev: Part | null = null;
+  const at = (part: Part) => `${part.prefix}${String(part.no).padStart(part.width, '0')}`;
   const flush = () => {
-    if (!start || !prev) return;
-    const at = (part: typeof start) => `${part.prefix}${String(part.no).padStart(part.width, '0')}`;
-    out.push(start.no === prev.no ? at(start) : `${at(start)}–${at(prev)}`);
+    if (start && prev) out.push(start.no === prev.no ? at(start) : `${at(start)}–${at(prev)}`);
+    start = null;
+    prev = null;
   };
-  for (const part of parsed.slice(1)) {
-    if (part.prefix === prev.prefix && part.no === prev.no + 1) {
+  for (const code of codes) {
+    const match = /^(.*-C)(\d+)$/.exec(code);
+    if (!match) {
+      flush();
+      out.push(code);
+      continue;
+    }
+    const part: Part = { prefix: match[1], no: Number(match[2]), width: match[2].length };
+    if (start && prev && part.prefix === prev.prefix && part.no === prev.no + 1) {
       prev = part;
       continue;
     }
@@ -133,7 +142,7 @@ function tallyLine(kind: SetupKind, tally: KindTally, dryRun: boolean): string |
   }
   if (tally.changed.length) parts.push(`${tally.changed.length} ${dryRun ? 'to change' : 'changed'} (${names(tally.changed)})`);
   if (tally.unchanged) {
-    parts.push(kind === 'cylinders' ? `${tally.unchanged} of the file's sizes already at their count` : `${tally.unchanged} already as in the file`);
+    parts.push(kind === 'cylinders' ? `${tally.unchanged} of the file's stock entries already in place` : `${tally.unchanged} already as in the file`);
   }
   return parts.length ? `  ${KIND_NAMES[kind].padEnd(17)}${parts.join('; ')}` : null;
 }

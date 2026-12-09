@@ -1,12 +1,13 @@
 import type {
   CaseDto,
   ClientAddressCreateResult,
+  ClientContactDto,
   ClientCreateResult,
   ClientDto,
   ClientUpdateResult,
-  ConfirmationShareResult,
-  ConfirmationShareVia,
   ConfirmationView,
+  CylinderHistoryDto,
+  CylinderMakerDto,
   DayEndDayDto,
   DayEndListItem,
   DayEndUploadResult,
@@ -22,11 +23,14 @@ import type {
   Page,
   PayerChannel,
   PaymentDto,
+  RegisterCylindersResult,
   ScanEntryMethod,
+  StampedCylinderDto,
   StatementItem,
   StatementKind,
   StoreIncomingDto,
   StoreScanResult,
+  StoreStockDto,
   TopupInfoDto,
   UUID,
 } from '@smartfleet/shared-types';
@@ -85,6 +89,15 @@ export async function sendTopupRequest(body: TopupRequestBody, idempotencyKey: s
   return (await api.post<PaymentDto>('/payments/topup-requests', body, withIdempotencyKey(idempotencyKey))).data;
 }
 
+/**
+ * b1208 (change 9) `POST /payments/:id/proof { proofFileId }` (S6): the screenshot of a request being checked,
+ * added later or changed. The file is the natural key, so a retry with the same file answers 200 as it did
+ * (`X-Already-Applied`) and needs no Idempotency-Key. A request already decided: 409 TOPUP_NOT_PENDING.
+ */
+export async function addTopupProof(id: string, proofFileId: string): Promise<PaymentDto> {
+  return (await api.post<PaymentDto>(`${path('/payments/:id', id)}/proof`, { proofFileId })).data;
+}
+
 export const STATEMENT_PAGE_SIZE = 30;
 
 /** `GET /wallet/statement?kind&cursor&limit` (S7); `kinds` is sent as one comma-separated list. */
@@ -121,6 +134,8 @@ export interface NewClientBody {
   address: { label: string; lat: number; lng: number };
   area?: string;
   notes?: string;
+  /** b1208 (change 7): the optional second mobile, E.164; sent only when filled. */
+  secondPhone?: string;
 }
 
 /** `POST /clients`: the customer and their first address in one atomic call (S8). */
@@ -228,9 +243,13 @@ export async function cancelOrder(id: string, body: CancelOrderBody, idempotency
 
 // ---- Customer problems [Inc 2] ----------------------------------------------------------------
 
-/** `GET /alerts/mine`: the shop's open customer-problem cases, oldest first (API_CONTRACT §9.6). */
+/**
+ * `GET /alerts/mine?type=CASES`: the shop's open problems of every kind (b1208, U-20: customer answers,
+ * "Customer had none" and no answer), oldest first (API_CONTRACT §9.6). An older server strips the
+ * parameter and lists the customer answers only.
+ */
 export async function fetchMyCases(): Promise<Page<CaseDto>> {
-  const { data } = await api.get<Page<CaseDto>>('/alerts/mine');
+  const { data } = await api.get<Page<CaseDto>>('/alerts/mine', { params: { type: 'CASES' } });
   return { items: data.items ?? [], nextCursor: data.nextCursor ?? null };
 }
 
@@ -291,6 +310,8 @@ export interface StoreScanBody {
   scanId: string;
   code: string;
   entryMethod: ScanEntryMethod;
+  /** b1208 (change 8): the maker picked on "Which maker?" (409 CYLINDER_PICK_MAKER), sent with the read. */
+  makerId?: string;
 }
 
 /**
@@ -303,34 +324,12 @@ export async function sendStoreScan(body: StoreScanBody): Promise<StoreScanResul
 
 // ---- Customer confirmation [Inc 2] (CUSTOMER_PAGE §10, API_CONTRACT §9.7) ------------------------
 
-/** `GET /orders/:id/confirmation`: the card's state. 403 FEATURE_DISABLED while the switch is off. */
+/**
+ * `GET /orders/:id/confirmation`: the card's state. 403 FEATURE_DISABLED while the switch is off. b1208: the
+ * shop only watches (U-24): its view has `allowedActions: []`, and the app has no send, share or new-link call.
+ */
 export async function fetchConfirmation(orderId: string): Promise<ConfirmationView> {
   return (await api.get<ConfirmationView>(path('/orders/:id/confirmation', orderId))).data;
-}
-
-/**
- * `POST /orders/:id/confirmation/share { via }` with a new Idempotency-Key per tap: the link and the
- * message to pass on. `whatsappUrl` and `smsUrl` are null when the customer's phone isn't a mobile.
- */
-export async function shareConfirmation(
-  orderId: string,
-  via: ConfirmationShareVia,
-  idempotencyKey: string,
-): Promise<ConfirmationShareResult> {
-  return (
-    await api.post<ConfirmationShareResult>(
-      path('/orders/:id/confirmation/share', orderId),
-      { via },
-      withIdempotencyKey(idempotencyKey),
-    )
-  ).data;
-}
-
-/** `POST /orders/:id/confirmation/new-link`: the old link stops working; `expiresAt` never changes. */
-export async function makeNewConfirmationLink(orderId: string, idempotencyKey: string): Promise<ConfirmationView> {
-  return (
-    await api.post<ConfirmationView>(path('/orders/:id/confirmation/new-link', orderId), {}, withIdempotencyKey(idempotencyKey))
-  ).data;
 }
 
 // ---- Customers [Inc 2] (API_CONTRACT §9.4) ------------------------------------------------------
@@ -341,14 +340,95 @@ export interface ClientUpdateBody {
   phone?: string;
   /** A blank note clears it. */
   notes?: string;
+  /** b1208 (change 7): absent leaves it; null removes it. */
+  secondPhone?: string | null;
 }
 
 /**
- * `PATCH /clients/:id` (S15b). `confirmationNeedsNewLink` is true only when the phone changed while a
- * link is pending: the order then asks "Make a new link?". Addresses can't change here (add-only).
+ * `PATCH /clients/:id` (S15b): only what changed. Addresses can't change here (add-only). b1208: sends resolve
+ * the customer's main number when they go out, so a fixed number needs no new link (U-26.7).
  */
 export async function updateClient(id: string, body: ClientUpdateBody): Promise<ClientUpdateResult> {
   return (await api.patch<ClientUpdateResult>(path('/clients/:id', id), body)).data;
+}
+
+/** b1208 (change 7) `GET /clients/:id/contacts`: the other people saved on a customer, newest use first. */
+export async function fetchClientContacts(clientId: string): Promise<ClientContactDto[]> {
+  const { data } = await api.get<ClientContactDto[]>(`${path('/clients/:id', clientId)}/contacts`);
+  return Array.isArray(data) ? data : [];
+}
+
+/** b1208 (change 7) `DELETE /clients/:id/contacts/:contactId`: removes one at once; answers the people left. */
+export async function removeClientContact(clientId: string, contactId: string): Promise<ClientContactDto[]> {
+  const { data } = await api.delete<ClientContactDto[]>(`${path('/clients/:id', clientId)}/contacts/${encodeURIComponent(contactId)}`);
+  return Array.isArray(data) ? data : [];
+}
+
+// ---- Cylinders [b1208] (change 8, cylinders.md §5.2, §6) ---------------------------------------
+
+/** `GET /store/stock` (S21): the shop's cylinders in its store, by size and state; `needsStamps` old labels. */
+export async function fetchStoreStock(): Promise<StoreStockDto> {
+  const { data } = await api.get<StoreStockDto>('/store/stock');
+  return { total: data?.total ?? 0, sizes: Array.isArray(data?.sizes) ? data.sizes : [], needsStamps: data?.needsStamps ?? 0 };
+}
+
+/** `GET /cylinder-makers`: the active makers the office keeps, the shop's most used first. */
+export async function fetchCylinderMakers(): Promise<CylinderMakerDto[]> {
+  const { data } = await api.get<CylinderMakerDto[]>('/cylinder-makers');
+  return Array.isArray(data) ? data : [];
+}
+
+/** One cylinder of a `POST /cylinders/register` batch. */
+export interface RegisterCylinderItem {
+  /** The read as it came: the QR's text, or the serial typed. */
+  serial: string;
+  tareKg: number;
+  /** This cylinder's own T.D, when it differs from the batch's. */
+  testDate?: string;
+  entryMethod: ScanEntryMethod;
+}
+
+export interface RegisterCylindersBody {
+  makerId: UUID;
+  cylinderTypeId: UUID;
+  /** "YYYY-MM". */
+  testDate: string;
+  state: 'FULL' | 'EMPTY';
+  cylinders: RegisterCylinderItem[];
+}
+
+/**
+ * `POST /cylinders/register` (S22b): 201 the new cylinders; 200 (`X-Already-Applied`) when each was already
+ * added with the same stamps, so a retry after a lost answer never makes two. 409 CYLINDER_ALREADY_REGISTERED
+ * names the cylinder that has the maker and serial (`mine`, `needsStamps` for an old label of this shop).
+ */
+export async function registerCylinders(body: RegisterCylindersBody): Promise<RegisterCylindersResult> {
+  return (await api.post<RegisterCylindersResult>('/cylinders/register', body)).data;
+}
+
+export interface CylinderStampsBody {
+  makerId: UUID;
+  serial: string;
+  testDate: string;
+  tareKg: number;
+  /** A size change, only while the cylinder never left the store. */
+  cylinderTypeId?: UUID;
+}
+
+/**
+ * `PATCH /cylinders/:id/stamps`: add an old cylinder's stamps, or fix them until the cylinder first moves
+ * (then 409 CYLINDER_STAMPS_LOCKED: the office fixes it). The same stamps again answer 200 as they are.
+ */
+export async function updateCylinderStamps(id: string, body: CylinderStampsBody): Promise<StampedCylinderDto> {
+  return (await api.patch<StampedCylinderDto>(`${path('/cylinders/:id', id)}/stamps`, body)).data;
+}
+
+/**
+ * `GET /cylinders/:code/history`: the shop reads its own cylinder by its label ("FAS 240225"), for the Fix
+ * sheet's stamps and size. Another shop's is 404.
+ */
+export async function fetchCylinderHistory(code: string): Promise<CylinderHistoryDto> {
+  return (await api.get<CylinderHistoryDto>(`/cylinders/${encodeURIComponent(code)}/history`)).data;
 }
 
 // ---- Day-end [Inc 3] (API_CONTRACT §10.2) -------------------------------------------------------

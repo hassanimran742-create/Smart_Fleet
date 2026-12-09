@@ -14,6 +14,7 @@ import { createTestApp } from '../helpers/app';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import { seedProofFile } from '../helpers/factories';
 import { http as client } from '../helpers/http';
 import { createStandardData, DUMMY_COMPANY_ACCOUNT, STANDARD_PHONES, x1OrderBody, type StandardData } from '../helpers/standard-data';
 
@@ -159,11 +160,13 @@ describeDb('foundation: installed apps, health and status codes', () => {
     await app.get(SettingsService).set('topup.account', DUMMY_COMPANY_ACCOUNT, systemActor('cli:settings'), 'Rehearsal company account', {
       allowNotEditable: true,
     });
+    // b1208 (change 9): sent with its screenshot, so the office can approve it.
+    const screenshot = await seedProofFile(db(), { userId: std.DA.userId, distributorId: std.DA.id });
     const request = await http()
       .post('/api/v1/payments/topup-requests')
       .set(shop)
       .set('Idempotency-Key', '33333333-cccc-4ccc-8ccc-000000000005')
-      .send({ amountPaisa: 500000, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP' })
+      .send({ amountPaisa: 500000, payerName: 'Ahmed Gas', payerChannel: 'BANK_APP', proofFileId: screenshot.id })
       .expect(201);
     await http()
       .post(`/api/v1/payments/${request.body.id}/approve`)

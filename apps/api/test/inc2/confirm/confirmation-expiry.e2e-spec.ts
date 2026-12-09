@@ -1,11 +1,14 @@
 /**
  * The confirmation-expiry job and the link lifetime (API_CONTRACT §9.9, CUSTOMER_PAGE §2, §11): every 15
  * minutes on Pakistan time, PENDING links past their expiry become EXPIRED, whatever the switch says; the
- * lifetime setting (24–168 hours) applies only to links issued after a change. No money.
+ * lifetime setting (24–168 hours) applies only to links issued after a change. No money. b1208 (U-18): with
+ * `confirmation.noAnswerAtTripEnd` off (the default) the job marks nothing and opens no no-answer case (the
+ * switch's other state is CAS-019, test/b1208/confirm/no-answer.e2e-spec.ts).
  */
 import type { INestApplication } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CONFIRMATION_EXPIRY_JOB, ConfirmationExpiryJob } from '../../../src/modules/confirmation/confirmation.interface';
+import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { authHeader } from '../../helpers/auth';
 import { customerLinks } from '../../helpers/customer-links';
 import { getTestPrisma } from '../../helpers/db';
@@ -18,6 +21,7 @@ import {
   BOOT_TIMEOUT_MS,
   CASE_TIMEOUT_MS,
   casesOf,
+  casesOfKind,
   confirmationOf,
   createConfirmApp,
   deliverX1,
@@ -85,6 +89,11 @@ describeDb('confirmation expiry and the link lifetime', () => {
     expect(await moneyOf(std.DA.id)).toEqual(money);
     expect(await casesOf(p1.order.id)).toEqual([]);
     expect((await casesOf()).length).toBe(casesBefore);
+    // b1208 (U-18): the switch is off by default: no no-answer mark and no case, though p1's trip is still open.
+    expect(await app.get(SettingsService).get('confirmation.noAnswerAtTripEnd')).toBe(false);
+    expect((await db().trip.findUniqueOrThrow({ where: { id: p1.trip.id } })).status).toBe('IN_PROGRESS');
+    expect(await confirmationOf(p1.order.id)).toMatchObject({ noAnswerAt: null, noAnswerSource: null });
+    expect(await casesOfKind('CUSTOMER_NO_ANSWER')).toEqual([]);
 
     // Step 4: the job runs whatever the switch says.
     await setSetting(app, 'confirmation.enabled', false, 'Owner switched confirmation off');

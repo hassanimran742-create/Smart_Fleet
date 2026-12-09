@@ -502,15 +502,43 @@ The Idempotency-Key is looked up before step 1 (API_CONTRACT §4.2), so a retry 
 5. Mark the order's trip stop `CANCELLED`. ABORT the trip if it has no other open order and no cylinder event other than a hand-back (SCAN_IN). A SCAN_IN of empties left on the van from an earlier run doesn't keep it open.
 6. Write the audit row `order.cancel` with `{refunded, refundPaisa, startedRule}`.
 
-**The first load scan on a trip** (Inc 1 legacy SCAN_OUT; Inc 2 LOAD). Only a load runs this: an event with `trip_id` at the trip's STORE_PICKUP stop. A refill pickup (Inc 3: SCAN_OUT with `filling_order_id` and no `trip_id`) never touches orders. This runs in the scan's transaction:
+**Assign a driver (join or create)** [b1208] (API_CONTRACT §7.6, §11.1; trips R2), one transaction:
+1. `SELECT … FROM orders WHERE id = $o FOR UPDATE`. The status is PENDING, CONFIRMED or ASSIGNED; the same driver again on an open trip changes nothing.
+2. `SELECT pg_advisory_xact_lock(hashtext('trip-assign:' || $driver))`: every assignment to one driver is serial from here, so two can't both see "no trip to join" and both make one.
+3. `SELECT id FROM drivers WHERE id = $driver FOR KEY SHARE`, then read its availability and van.
+4. The join candidates (a read), then the old trip and the candidates locked together, in id order:
+   ```sql
+   SELECT DISTINCT t.id FROM trips t
+   JOIN trip_stops s ON s.trip_id = t.id AND s.stop_type = 'STORE_PICKUP'
+   WHERE t.driver_id = $driver AND t.vehicle_id = $van AND t.origin_store_id = $store
+     AND t.status IN ('PLANNED','IN_PROGRESS') AND s.status IN ('PENDING','ARRIVED');
+   SELECT id FROM trips WHERE id = ANY($ids) ORDER BY id FOR UPDATE;   -- the old trip and the candidates
+   ```
+5. A reassign is refused (`ASSIGN_ORDER_LOADED`) when the order has `load_started_at`, or any `cylinder_events` row with `order_id = $o` and `event_type IN ('DELIVERED','PICKED_UP_EMPTY')`; else its stop is CANCELLED and the old trip aborted only if no open order is left and no event other than SCAN_IN has its `trip_id`.
+6. The candidates are read again under the locks (one may have finished loading or been aborted meanwhile) and one is picked: IN_PROGRESS (latest `started_at`) before PLANNED (earliest `planned_at`), then the lowest id. Join: insert the DELIVERY stop with `seq = max(seq) + 1` (the unique `(trip_id, seq)` is the backstop). Else a new trip (STORE_PICKUP seq 0, DELIVERY seq 1).
+7. The order ASSIGNED with `trip_id` and `assigned_at`; audit `order.assign` or `order.reassign` (`appended`, `joinedWhileLoading`).
+
+No schema backs the join rule: a "one loading trip per driver and store" index would need a denormalised column and could fail to build on data from before the rule (DATA_MODEL §5.8). The advisory lock gives the guarantee from now on, and step 6's preference handles old data.
+
+**Each load scan on a trip** (Inc 1 legacy SCAN_OUT; Inc 2 LOAD; renamed in b1208 from "The first load scan on a trip"). Only a load runs this: an event with `trip_id` at the trip's STORE_PICKUP stop. A refill pickup (Inc 3: SCAN_OUT with `filling_order_id` and no `trip_id`) never touches orders. This runs in the scan's transaction:
 ```sql
 SELECT id FROM orders WHERE trip_id = $t FOR UPDATE;
 UPDATE orders SET load_started_at = now() WHERE trip_id = $t AND load_started_at IS NULL
   AND status IN ('PENDING','CONFIRMED','ASSIGNED','IN_TRANSIT');
 ```
-The cancel and the scan lock the same order rows, so a refund and a load can never both win. Every order transition (cancel, fail, the Delivered tap, manual delivery) takes the same `FOR UPDATE` lock on the order row first.
+The cancel and the scan lock the same order rows, so a refund and a load can never both win. Every order transition (cancel, fail, the Delivered tap, manual delivery) takes the same `FOR UPDATE` lock on the order row first. [b1208] On a shared trip an order that joins later is stamped by the next load scan after it joined, of any size (its refund cut-off, ADR-07); the SQL is unchanged.
+
+**Undo a hand-over** [b1208] (API_CONTRACT §9.2 UNDO_HANDOVER; ADR-26), in the scan's transaction, after the common scan steps (§4.5; the typed-entry gate before any lookup; the cylinder `FOR UPDATE`):
+1. The order isn't DELIVERED yet (re-read under the order lock), else `SCAN_STOP_CLOSED`.
+2. `SELECT id, direction, event_id FROM stop_cylinders WHERE trip_stop_id = $stop AND cylinder_id = $c`: it must be a GIVEN row (`SCAN_NOT_GIVEN_THIS_VISIT`), and the cylinder must still be with the order's customer with that row's event as its `last_event_id` (`SCAN_NOT_WITH_THIS_CUSTOMER`).
+3. Insert the `HANDOVER_UNDONE` event: CLIENT → the trip's van, `from_state = to_state` (Full kept), `trip_id`, `trip_stop_id`, `order_id`, `client_scan_id`, `source` SCAN (a QR read) or TYPED.
+4. Update the cylinder's custody and `last_event_id`; `DELETE FROM stop_cylinders WHERE id = $givenRow` (the DELIVERED event stays in `cylinder_events`); the legacy lots move CLIENT → VEHICLE.
+5. Audit `order.handover_undo` (`entryMethod`), plus `custody.typed_entry` for a typed read.
+
+The same read again under a new scan ID (no GIVEN row, the last move a HANDOVER_UNDONE at this stop) is answered ALREADY_RECORDED and writes nothing. No money.
 
 **Approve a top-up**
+0. [b1208] Lock the payment (`SELECT … FROM payments WHERE id = $p FOR UPDATE`); after the repeat check and the provider check it needs a screenshot (`proof_file_id`, or a legacy non-empty `proof_url`), else 409 `TOPUP_PROOF_REQUIRED`, while setting `topup.proofRequired` is on (the default; settings CLI only).
 1. Guarded update:
    ```sql
    UPDATE payments SET status = 'SUCCESS', bank_reference = $ref, bank_reference_key = $key, bank_amount_paisa = $a,
@@ -523,6 +551,16 @@ The cancel and the scan lock the same order rows, so a refund and a load can nev
 4. Write the audit row.
 
 Reject: `UPDATE payments SET status = 'REJECTED', reject_reason_code, reject_note, verified_by_user_id, completed_at WHERE id = $p AND status = 'PENDING'`.
+
+**Add a top-up screenshot later** [b1208] (API_CONTRACT §7.9 `POST /payments/:id/proof`, and the legacy bank-proof):
+1. `SELECT … FROM payments WHERE id = $p FOR UPDATE`; another distributor's or unknown: 404.
+2. The file is the caller's own `TOPUP_PROOF` upload (`stored_files`), else `FILE_NOT_FOUND`.
+3. Already the request's screenshot: answer it unchanged (`X-Already-Applied`), whatever the status, no audit.
+4. Status PENDING, else `TOPUP_NOT_PENDING` (`reviewedBy: null` for a shop).
+5. `UPDATE payments SET proof_file_id = $f WHERE id = $p AND status = 'PENDING'` (1 row, else `CONFLICT_STALE_STATE`).
+6. Audit `topup.proof_add` with before and after `proof_file_id`.
+
+No money, no other column. A replaced screenshot's `stored_files` row stays (files are never deleted).
 
 **Correction** (super admin)
 - First look up ledger key `adjust:<Idempotency-Key>`. If it exists, compare its distributor, direction (the amount's sign), amount, `reason_code`, `note`, `payment_id` and `order_id` with the request: all equal returns that row (a replay, 200 with `Idempotent-Replay`); any difference gives 409 `IDEMPOTENCY_CONFLICT`. A concurrent duplicate fails on `ledger_entries_idempotency_key_key`; its whole transaction, balance update included, rolls back and it is answered as the replay.
@@ -605,7 +643,7 @@ What the MIG tests assert by number, and what ops re-checks on a restored copy o
 ### 4.2 Changed models
 | Model | Change |
 |---|---|
-| `Cylinder` (:408) | `shortNo Int? @map("short_no")` with `@@unique([distributorId, shortNo])`; shown `AG-C0042` (`formatNo(code, 'CYLINDER', shortNo)`) and typed `42`, `0042`, `C0042` or `AG-C0042` in any letter case (`parseCylinderNo`, API_CONTRACT §1.1). `lastEventId String? @unique` (one-to-one FK to `CylinderEvent`, `onDelete: SetNull`): the last move, giving "loaded on this run" (its `tripId`). The responsible driver is read from `cylinder_events`: the trip's or refill's driver of the newest onto-van event newer than the newest event into a store (API_CONTRACT §9.2), using `@@index([cylinderId, createdAt])`. `@@index([custodyType, custodyId])`. |
+| `Cylinder` (:408) | `shortNo Int? @map("short_no")` with `@@unique([distributorId, shortNo])`; shown `AG-C0042` (`formatNo(code, 'CYLINDER', shortNo)`) and typed `42`, `0042`, `C0042` or `AG-C0042` in any letter case (`parseCylinderNo`, API_CONTRACT §1.1). [b1208] `shortNo` is the **old label's** number: NULL for a cylinder registered by maker + serial, which is named by its label "FAS 240225" (§5.8). `lastEventId String? @unique` (one-to-one FK to `CylinderEvent`, `onDelete: SetNull`): the last move, giving "loaded on this run" (its `tripId`). The responsible driver is read from `cylinder_events`: the trip's or refill's driver of the newest onto-van event newer than the newest event into a store (API_CONTRACT §9.2), using `@@index([cylinderId, createdAt])`. `@@index([custodyType, custodyId])`. |
 | `CylinderEvent` (:429) | `source CylinderEventSource @default(SCAN)`, `fromState` and `toState CylinderState?`, `reason String?`, `clientScanId String? @db.Uuid`, `tripStopId String?` (FK, RESTRICT). `@@unique([actorUserId, clientScanId])`, `@@index([tripId])`, `@@index([orderId])`, `@@index([createdAt])`. |
 | `Trip` (:577) | `leftoverReason String?` (5–300 characters; set only by a finish with leftovers while `trip.allowFinishWithLeftovers` is on) |
 | `Alert` (:778) | `distributorId String? @db.Uuid` plus `@@index([distributorId, status, createdAt])`, so a distributor sees their own cases. `resolvedByUserId String? @db.Uuid @map("resolved_by_user_id")` (no FK, rule 5) and `resolutionNote String? @db.VarChar(300) @map("resolution_note")`, set by the case resolve (API_CONTRACT §9.6) |
@@ -623,6 +661,7 @@ model StopCylinder {                    // the two per-visit lists
   returnState    CylinderState?        @map("return_state")   // TAKEN_BACK only: EMPTY | PART_FILLED | FULL
   eventId        String                @unique @map("event_id") @db.Uuid
   createdAt      DateTime              @default(now()) @map("created_at")
+  // [b1208] an undo of a hand-over deletes the visit's GIVEN row; the DELIVERED event stays in cylinder_events
   @@unique([tripStopId, cylinderId])     // given on a visit can't be taken back on it; no double scans
   @@index([orderId, direction])
   @@index([cylinderId])
@@ -648,15 +687,16 @@ model DeliveryConfirmation {            // one per order; record only (CUSTOMER_
   tokenVersion  Int                   @default(1) @map("token_version")        // "new link" bumps it
   lastNewLinkKey String?              @map("last_new_link_key") @db.Uuid       // Idempotency-Key of the last new link, for its replay
   status        ConfirmationStatus    @default(PENDING)
-  expiresAt     DateTime              @map("expires_at")                       // delivered_at + confirmation.linkTtlHours
+  expiresAt     DateTime              @map("expires_at")                       // delivered_at + confirmation.linkTtlHours; [b1208] extended only when the office makes a new link after it expired (U-25); was "never extended"
   phoneE164     String?               @map("phone_e164")                       // NULL = the customer's number is not a valid mobile; refreshed from the customer on every new link
   snapshot      Json                                                           // what the page shows, frozen at delivery
   response      ConfirmationResponse?
   comment       String?               @db.VarChar(300)
   respondedAt   DateTime?             @map("responded_at")
+  // [b1208] noAnswerAt, noAnswerSource, noAnswerByUserId (the no-answer mark), answerSource, answeredRecipientId (who answered and how); §5.8
   createdAt     DateTime              @default(now()) @map("created_at")
   updatedAt     DateTime              @updatedAt @map("updated_at")
-  messages OutboundMessage[]
+  messages OutboundMessage[]          // [b1208] plus recipients ConfirmationRecipient[], replies InboundMessage[]
   @@index([status, expiresAt])
   @@index([distributorId, createdAt])
   @@map("delivery_confirmations")
@@ -664,20 +704,21 @@ model DeliveryConfirmation {            // one per order; record only (CUSTOMER_
 model OutboundMessage {                 // every send attempt and every app share
   id                String         @id @default(uuid()) @db.Uuid
   channel           MessageChannel
-  provider          String         // mock | eocean | share-whatsapp | share-sms | share-sheet | share-copy
+  provider          String         // mock | [b1208] http | share-whatsapp | share-sms | share-sheet | share-copy
   toPhoneE164       String?        @map("to_phone_e164")
-  templateKey       String         @map("template_key")                  // sms.deliveryConfirm.v1
+  templateKey       String         @map("template_key")                  // sms.deliveryConfirm.v1; [b1208] or sms.deliveryConfirm.v2 (the reply line)
   locale            String         @default("en")
   bodyRedacted      String         @map("body_redacted") @db.VarChar(320) // link token replaced by [link]
   status            MessageStatus  @default(QUEUED)
   providerMessageId String?        @map("provider_message_id")
   errorCode         String?        @map("error_code")                    // MOCK_PROVIDER, NOT_A_TEST_PHONE, INVALID_NUMBER, …
-  idempotencyKey    String         @unique @map("idempotency_key")       // confirm:<orderId>:v<n>:sms | share:<orderId>:<Idempotency-Key, or a new uuid>
+  idempotencyKey    String         @unique @map("idempotency_key")       // confirm:<orderId>:v<n>:sms | share:<orderId>:<Idempotency-Key, or a new uuid> | [b1208] send:<orderId>:<Idempotency-Key>
   confirmationId    String?        @map("confirmation_id") @db.Uuid
   tokenVersion      Int?           @map("token_version")                 // the link version the message carried; reach and lastMessage read only the current one
   orderId           String?        @map("order_id") @db.Uuid
   distributorId     String?        @map("distributor_id") @db.Uuid
   createdByUserId   String?        @map("created_by_user_id") @db.Uuid
+  // [b1208] sentByRole (the sender's role; NULL = the system), recipientId (FK confirmation_recipients); §5.8
   createdAt         DateTime       @default(now()) @map("created_at")
   sentAt            DateTime?      @map("sent_at")
   confirmation DeliveryConfirmation? @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
@@ -706,19 +747,23 @@ Add the relations in full (`tripStop`, `order`, `cylinder`, `cylinderType` and `
 3. Check the rules in API_CONTRACT §9.2, in its order. The same move again under a new scan ID is answered ALREADY_RECORDED and writes nothing.
 4. Insert the event with source, custody, states, trip, stop, order and scan ID.
 5. Update the cylinder's custody, state and `last_event_id`.
-6. For HANDOVER and TAKE_BACK, insert the `stop_cylinders` row.
-7. For the first LOAD on a trip, stamp `load_started_at` (§3.6).
+6. For HANDOVER and TAKE_BACK, insert the `stop_cylinders` row. [b1208] For UNDO_HANDOVER, delete the visit's GIVEN row instead (§3.6 "Undo a hand-over").
+7. For a LOAD, stamp `load_started_at` on the trip's open orders that have none (§3.6; [b1208] each load, so an order that joined later is stamped by the next one).
 
 **Stop finish.**
-1. Guarded: `UPDATE orders SET status = 'DELIVERED', delivered_at = now(), delivered_by_user_id = $u, delivery_method = 'SCANNED' WHERE id = $o AND delivered_at IS NULL AND status IN ('ASSIGNED','IN_TRANSIT')`.
-2. If `confirmation.enabled`, insert the `delivery_confirmations` row and an `outbound_messages` row (`QUEUED`). The office manual delivery v2 does the same in its transaction.
-3. **No money.**
-
-**Customer answer:**
-1. `UPDATE delivery_confirmations SET response, comment, responded_at = now(), status = 'ANSWERED' WHERE token_hash = $h AND status = 'PENDING' AND expires_at > now()`.
-2. Write the audit row (CUSTOMER; no IP or user agent, API_CONTRACT §5.3).
-3. In the same transaction, raise one `CUSTOMER_PROBLEM` alert if the answer is in `confirmation.caseOnAnswers` (`alerts.raise(…, tx)`); if raising fails, the answer rolls back.
+1. Guarded: `UPDATE orders SET status = 'DELIVERED', delivered_at = now(), delivered_by_user_id = $u, delivery_method = 'SCANNED' WHERE id = $o AND delivered_at IS NULL AND status IN ('ASSIGNED','IN_TRANSIT')`. [b1208] Before it: at least one given, and fewer than ordered only with a give-short reason (API_CONTRACT §9.3).
+2. If `confirmation.enabled`, insert the `delivery_confirmations` row ([b1208] and an `outbound_messages` row (`QUEUED`) only while `confirmation.autoSms` is on). The office manual delivery v2 does the same in its transaction.
+3. [b1208] Unless the visit stays open (a 0.1.0 tap): the reasons on the order (`give_short_reason_code`, `give_short_note`, `take_back_short_reason_code`, `take_back_short_note`), the stop DONE with `notes` `{takeBackShort?, giveShort?}`, the audit `order.delivered_short` when short, and one `CUSTOMER_HAD_NONE` alert for that take-back reason on the Inc 2 route.
 4. **No money.**
+
+**Customer answer** ([b1208] one writer, `recordAnswerTx`, for the page and the text replies):
+1. `UPDATE delivery_confirmations SET response, comment, responded_at = now(), status = 'ANSWERED', answer_source, answered_recipient_id WHERE id = $id AND status = 'PENDING'`, under the row lock and after the state checks (the link not expired).
+   - [b1208 review] SRV-5: just before it, the answering recipient is credited by the customer's numbers now (`creditForAnswer`): her current main number MAIN, her second SECOND, any other number OTHER. A `confirmation_recipients` row whose kind differs takes the new kind, person and name (its id and tokens stay; audit `confirmation.recipient_kind`), so recipient kinds are no longer frozen at first use (a send relabels a row the same way). An OTHER row must name a contact (`confirmation_recipients_kind_chk`): a number nobody saved gets a hidden credit-only `client_contacts` row, archived from the start, named by the number, with no adder; it is never listed, searched or counted in the 10, and the answer's `answeredBy.name` is null.
+2. Write the audit row (CUSTOMER; no IP or user agent, API_CONTRACT §5.3).
+3. [b1208] An other person's answer is saved on them (`client_contacts.last_answer`, `last_answered_at`, `last_answer_order_id`).
+4. In the same transaction, raise one `CUSTOMER_PROBLEM` alert if the answer is in `confirmation.caseOnAnswers` (`alerts.raise(…, tx)`, [b1208] with `answeredBy` in its context); if raising fails, the answer rolls back.
+5. [b1208] A YES from the customer's own numbers or the order's own link closes an open `CUSTOMER_NO_ANSWER` alert of the order (`UPDATE alerts SET status = 'RESOLVED', resolved_by_user_id = NULL, resolution_note, context = context || {"autoResolved": …}`) with audit `case.auto_resolve`.
+6. **No money.**
 
 ---
 
@@ -789,7 +834,7 @@ model DayCloseLine {                    // one row per cylinder on the uploaded 
   id                String         @id @default(uuid()) @db.Uuid
   dayCloseId        String         @map("day_close_id") @db.Uuid
   cylinderId        String?        @map("cylinder_id") @db.Uuid   // NULL = a number the app doesn't know
-  sheetKey          String         @map("sheet_key")             // the number in its normal form (AG-C0042, read by parseCylinderNo); a registered extra cylinder gets the next short_no instead
+  sheetKey          String         @map("sheet_key")             // the number in its normal form (AG-C0042, read by parseCylinderNo); a registered extra cylinder gets the next short_no instead. [b1208] Sheet format 2: the cylinder's label at upload ("FAS 240225" or "AG-C0042"), unique within a shop
   cylinderTypeId    String?        @map("cylinder_type_id") @db.Uuid
   systemPlace       DayClosePlace? @map("system_place")
   systemHolderId    String?        @map("system_holder_id") @db.Uuid
@@ -867,6 +912,182 @@ The owner's decision (DECISIONS ADR-08): "We are managing deliveries not cylinde
 - **Code:** `ZonePriceLookup.priceFor` reads the one price row in one statement; `DistributorZoneStrategy` charges `base_paisa` once per order (a line must still name a cylinder size); orders insert their lines without amounts; the pilot reset no longer lists the dropped table.
 - **Proved:** on a fresh database (no drift, the CI shadow check), and on a users_app_seen database with Increment 2-shaped data plus a per-size row and line amounts, through `migrate.sh` (no drift, the table and the two columns gone, every other row of every table unchanged, each order's cost unchanged, no money moved) (TEST_CASES MIG-021).
 
+### 5.8 owner_batch_1208 (2026-12-08)
+The owner's batch of 2026-12-08 (DECISIONS ADR-24 to ADR-28 and the rewritten ADR-12 and ADR-15; API_CONTRACT §11) ships **one** migration, `20261208215134_owner_batch_1208`, made with `npm run db:new-migration -- owner_batch_1208` against HEAD df24823 (the flat_delivery_cost schema, snapshot `test/helpers/fixtures/schema.flatcost.prisma`, which the `flatcost` test release uses), then hand-edited in the §2.4 order. One transaction. No money: nothing here reads or writes balances or `ledger_entries`.
+
+**No schema for changes 1 and 9.**
+- Change 1 (multi-order trips): the join window is the trip's STORE_PICKUP `trip_stops.status`; the refund cut-off is the existing `orders.load_started_at`; the reassign guard reads `cylinder_events.order_id` (already indexed); the visit order is the existing `trip_stops.seq` with its unique `(trip_id, seq)`; "out for delivery" is computed. A "one loading trip per driver and store" index was rejected: it would need a denormalised column and a backfill, and data from before the rule may legally hold two such trips, so it could fail to build at release. The per-driver advisory lock gives the guarantee from now on (§3.6 "Assign a driver").
+- Change 9 (top-up screenshots): `payments.proof_file_id` (a nullable foreign key) and the legacy `proof_url` already exist, and `stored_files` rows are never deleted, so a replaced screenshot stays on record. `hasProof` (a stored file, or a non-empty legacy slip URL) is derived in `payment.dto.ts`. No CHECK: approved legacy rows have no screenshot, and the switch `topup.proofRequired` can be off.
+
+**Enums**
+| Enum | Change |
+|---|---|
+| `CylinderEventType` | add `HANDOVER_UNDONE`: the driver undid a hand-over on an open visit (CLIENT → the trip's van, state kept, the visit's GIVEN row deleted) |
+| `AlertType` | add `CUSTOMER_HAD_NONE` (a case: a take-back short with "Customer had none"; context `CustomerHadNoneContext`) and `CUSTOMER_NO_ANSWER` (a case: the visit ended without the customer's answer; context `CustomerNoAnswerContext`) |
+| new `ConfirmationRecipientKind` | `MAIN`, `SECOND`, `OTHER` |
+| new `ConfirmationAnswerSource` | `LINK` (the order's own link), `LINK_SMS` (a recipient's link in our text), `LINK_SHARED` (a recipient's link sent from a phone: WhatsApp), `SMS_REPLY` |
+| new `ConfirmationNoAnswerSource` | `DRIVER`, `TRIP_FINISHED`, `LINK_EXPIRED` (the last two only while `confirmation.noAnswerAtTripEnd` is on) |
+| new `InboundReplyOutcome` | `RECORDED`, `SAME_ANSWER`, `ALREADY_ANSWERED`, `CLOSED`, `NO_MATCH`, `NOT_UNDERSTOOD`, `STAFF_NUMBER`, `REPLIES_OFF`, `CONFIRMATIONS_OFF` |
+
+The `CylinderEventSource` comment now says: `REGISTRATION` is a registration without a scan (bulk register, the setup file, day-end); a registration by maker + serial records `SCAN` or `TYPED`.
+
+**Changed models**
+| Model | Fields (`@map` snake_case) | Notes |
+|---|---|---|
+| `Order` | `giveShortReasonCode String?` (`give_short_reason_code`), `giveShortNote String? @db.VarChar(300)` | `GiveShortReason`, from the visit's or the office's finish |
+| | `takeBackShortReasonCode String?` (`take_back_short_reason_code`), `takeBackShortNote String? @db.VarChar(300)` | `TakeBackShortReason`; back-filled from `trip_stops.notes` (B1) |
+| `Client` | `secondPhone String?` (`second_phone`), relation `contacts ClientContact[]` | E.164 mobile, never the main one, **not unique** |
+| `Cylinder` | `serial String` | **`@unique` dropped**: serials repeat across makers |
+| | `serialNorm String?` (`serial_norm`) | A–Z and 0–9 only; set exactly when `makerId` is |
+| | `makerId String? @db.Uuid` (`maker_id`) | relation `maker CylinderMaker?`, `onDelete: Restrict` |
+| | `testDate DateTime? @db.Date` (`test_date`) | T.D: the first day of its month |
+| | `tareKg Decimal? @db.Decimal(4, 1)` (`tare_kg`) | T.W |
+| | `qrCode String? @unique` (`qr_code`) | **nullable**: NULL for a cylinder registered by maker + serial |
+| | `@@unique([makerId, serialNorm])`, `@@index([serialNorm])` | `@@unique([distributorId, shortNo])` stays; `shortNo` is the old label's number (§4.2) |
+| `DeliveryConfirmation` | `noAnswerAt DateTime?` (`no_answer_at`) | set once, when the step closes without an answer |
+| | `noAnswerSource ConfirmationNoAnswerSource?` (`no_answer_source`) | |
+| | `noAnswerByUserId String? @db.Uuid` (`no_answer_by_user_id`) | no FK (§1 rule 5): the driver (DRIVER), whoever finished the trip (TRIP_FINISHED), NULL for LINK_EXPIRED (the system) |
+| | `answerSource ConfirmationAnswerSource?` (`answer_source`) | NULL until ANSWERED |
+| | `answeredRecipientId String? @db.Uuid` (`answered_recipient_id`) | **no FK** (a cycle with `confirmation_recipients` would block the pilot reset's delete order) |
+| | `expiresAt` (doc only) | "delivered_at + confirmation.linkTtlHours; extended only when the office makes a new link after it expired" (was "never extended") |
+| | relations `recipients ConfirmationRecipient[]`, `replies InboundMessage[]` | |
+| `OutboundMessage` | `sentByRole UserRole?` (`sent_by_role`) | NULL = the system (the automatic text) |
+| | `recipientId String? @db.Uuid` (`recipient_id`) | relation `recipient ConfirmationRecipient?`, `onDelete: Restrict` |
+| | `@@index([recipientId])`, `@@index([toPhoneE164, createdAt])` | the reply match: the newest text to a number |
+
+`OutboundMessage`'s comments also say: `provider` may be `http`; `templateKey` may be `sms.deliveryConfirm.v2`; the idempotency key may be `send:<orderId>:<Idempotency-Key>`. `Order.loadStartedAt`'s comment says "the first load scan on the order's trip while the order is on it: the refund cut-off".
+
+**New models**
+```prisma
+model CylinderMaker {                   // the office's list; shops pick by tap
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String                                  // "Fast Gas": 2–60 characters, trimmed
+  nameKey   String   @unique @map("name_key")       // a–z and 0–9 only ("fastgas")
+  shortName String   @unique @map("short_name")     // "FAS": 2–6 capitals or digits, a letter first; never a shop code; locked once used
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  cylinders Cylinder[]
+  @@map("cylinder_makers")
+}
+model ClientContact {                   // "other people" saved on a customer
+  id                String                @id @default(uuid()) @db.Uuid
+  clientId          String                @map("client_id") @db.Uuid            // FK clients, RESTRICT
+  distributorId     String                @map("distributor_id") @db.Uuid       // no FK, for scoping
+  name              String                @db.VarChar(80)
+  phoneE164         String                @map("phone_e164")
+  addedByUserId     String?               @map("added_by_user_id") @db.Uuid     // no FK
+  createdAt         DateTime              @default(now()) @map("created_at")
+  lastUsedAt        DateTime?             @map("last_used_at")
+  lastAnswer        ConfirmationResponse? @map("last_answer")
+  lastAnsweredAt    DateTime?             @map("last_answered_at")
+  lastAnswerOrderId String?               @map("last_answer_order_id") @db.Uuid // no FK
+  archivedAt        DateTime?             @map("archived_at")                   // removed by the shop, or by the 10-person cap
+  recipients ConfirmationRecipient[]
+  @@unique([clientId, phoneE164])
+  @@index([clientId, archivedAt])
+  @@map("client_contacts")
+}
+model ConfirmationRecipient {           // one per (confirmation, number); its two link tokens, hashed
+  id              String                    @id @default(uuid()) @db.Uuid
+  confirmationId  String                    @map("confirmation_id") @db.Uuid       // FK, RESTRICT
+  distributorId   String                    @map("distributor_id") @db.Uuid        // no FK
+  kind            ConfirmationRecipientKind
+  clientContactId String?                   @map("client_contact_id") @db.Uuid     // FK client_contacts, RESTRICT; set exactly for OTHER
+  phoneE164       String                    @map("phone_e164")
+  name            String?                   @db.VarChar(80)                         // OTHER: the person's name then
+  tokenVersion    Int                       @map("token_version")                   // the link version the hashes belong to
+  smsTokenHash    String                    @unique @map("sms_token_hash") @db.Char(64)
+  shareTokenHash  String                    @unique @map("share_token_hash") @db.Char(64)
+  createdByUserId String?                   @map("created_by_user_id") @db.Uuid     // no FK
+  createdAt       DateTime                  @default(now()) @map("created_at")
+  messages OutboundMessage[]
+  replies  InboundMessage[]
+  @@unique([confirmationId, phoneE164])
+  @@index([clientContactId])
+  @@map("confirmation_recipients")
+}
+model InboundMessage {                  // every text received, with what it did
+  id                String                @id @default(uuid()) @db.Uuid
+  channel           MessageChannel        @default(SMS)
+  provider          String                                                   // the live provider ("mock", "http")
+  providerMessageId String                @map("provider_message_id") @db.VarChar(200)  // "sim-<uuid>" for a test reply
+  fromPhoneE164     String?               @map("from_phone_e164")               // NULL: not a Pakistani mobile
+  fromRaw           String                @map("from_raw") @db.VarChar(32)
+  body              String                @db.VarChar(320)
+  receivedAt        DateTime              @map("received_at")
+  parsedAnswer      ConfirmationResponse? @map("parsed_answer")
+  outcome           InboundReplyOutcome?                                       // NULL only inside the receiving transaction
+  confirmationId    String?               @map("confirmation_id") @db.Uuid      // FK, RESTRICT: the matched order's link
+  recipientId       String?               @map("recipient_id") @db.Uuid         // FK, RESTRICT
+  distributorId     String?               @map("distributor_id") @db.Uuid       // no FK
+  simulatedByUserId String?               @map("simulated_by_user_id") @db.Uuid // test mode only; no FK
+  createdAt         DateTime              @default(now()) @map("created_at")
+  @@unique([provider, providerMessageId])
+  @@index([fromPhoneE164, createdAt])
+  @@index([confirmationId, createdAt])
+  @@map("inbound_messages")
+}
+```
+
+**Hand edits**, in the §2.4 order (each marked `[hand edit]` in the file):
+1. **Pre-check:** none. Every statement adds a nullable column, a new table, a new enum or enum value, an index over columns that are NULL on every row, or relaxes a rule (`cylinders_serial_key` dropped, `qr_code` nullable). No existing row can block it.
+2. **Generated DDL**, unchanged: the three enum values (never used as literals in this file: 55P04), the four new enums, `DROP INDEX "cylinders_serial_key"`, the new columns, `qr_code DROP NOT NULL`, the four tables, 15 indexes (`cylinder_makers_name_key_key`, `cylinder_makers_short_name_key`, `cylinders_serial_norm_idx`, `cylinders_maker_id_serial_norm_key`, `client_contacts_client_id_phone_e164_key`, `client_contacts_client_id_archived_at_idx`, `confirmation_recipients_sms_token_hash_key`, `confirmation_recipients_share_token_hash_key`, `confirmation_recipients_confirmation_id_phone_e164_key`, `confirmation_recipients_client_contact_id_idx`, `inbound_messages_provider_provider_message_id_key`, `inbound_messages_from_phone_e164_created_at_idx`, `inbound_messages_confirmation_id_created_at_idx`, `outbound_messages_recipient_id_idx`, `outbound_messages_to_phone_e164_created_at_idx`) and seven foreign keys, all `ON DELETE RESTRICT` (`cylinders.maker_id`, `client_contacts.client_id`, `confirmation_recipients.confirmation_id` and `.client_contact_id`, `outbound_messages.recipient_id`, `inbound_messages.confirmation_id` and `.recipient_id`).
+3. **Backfills**, each re-runnable (`IS NULL` guards) and a no-op on an empty database:
+   ```sql
+   -- B1 (change 2): the short take-back reasons trip_stops.notes has held since Inc 2 (closeStop writes exactly
+   --    JSON.stringify({takeBackShort: {...}}), so the LIKE guard casts only those rows).
+   UPDATE orders o
+   SET take_back_short_reason_code = s.reason_code,
+       take_back_short_note        = s.note
+   FROM (
+     SELECT DISTINCT ON (ts.order_id) ts.order_id,
+            ts.notes::jsonb -> 'takeBackShort' ->> 'reasonCode'      AS reason_code,
+            LEFT(ts.notes::jsonb -> 'takeBackShort' ->> 'note', 300) AS note
+     FROM trip_stops ts
+     WHERE ts.stop_type = 'DELIVERY' AND ts.status = 'DONE' AND ts.order_id IS NOT NULL
+       AND ts.notes LIKE '{"takeBackShort":%'
+     ORDER BY ts.order_id, ts.completed_at DESC NULLS LAST, ts.id DESC
+   ) s
+   WHERE o.id = s.order_id
+     AND o.take_back_short_reason_code IS NULL
+     AND s.reason_code IN ('CUSTOMER_KEPT', 'CUSTOMER_HAD_NONE', 'OTHER');
+   -- B2 (change 6): who sent each existing message (shops and the office shared; drivers never sent). System texts stay NULL.
+   UPDATE outbound_messages om SET sent_by_role = u.role
+   FROM users u WHERE u.id = om.created_by_user_id AND om.sent_by_role IS NULL;
+   -- B3 (change 7): answers given before this release came on the order's own link.
+   UPDATE delivery_confirmations SET answer_source = 'LINK'
+   WHERE status = 'ANSWERED' AND answer_source IS NULL;
+   ```
+   No alert is back-filled for an old "Customer had none" visit, and no no-answer mark for an old link (switches never back-fill). No backfill for cylinders: every existing cylinder keeps its old label (no maker, no stamps).
+4. **CHECKs** (19; Prisma never diffs them; all validated at once except where NOT VALID):
+
+   | Constraint | Rule |
+   |---|---|
+   | `orders_give_short_note_chk`, `orders_take_back_short_note_chk` | a note only with its reason code |
+   | `delivery_confirmations_no_answer_chk` | `no_answer_at` and `no_answer_source` set together; a user only with a mark; a DRIVER mark always has its user, while a LINK_EXPIRED (system) mark has none |
+   | `delivery_confirmations_attribution_chk` | `answer_source` only on an ANSWERED link; `answered_recipient_id` only with a recipient's source (not `LINK`) |
+   | `outbound_messages_sent_by_role_chk` (**NOT VALID**) | `sent_by_role` NULL, DRIVER, DISTRIBUTOR or SUPER_ADMIN; NOT VALID so a row of a user whose role changed since can't block the deploy (new rows are checked) |
+   | `clients_second_phone_chk` | `second_phone` NULL, or `^\+923[0-9]{9}$` and not the main `phone` |
+   | `client_contacts_phone_chk`, `confirmation_recipients_phone_chk` | the number is `^\+923[0-9]{9}$` |
+   | `client_contacts_last_answer_chk` | `last_answer` and `last_answered_at` set together |
+   | `confirmation_recipients_kind_chk` | a saved contact exactly for an OTHER recipient |
+   | `cylinder_makers_name_chk`, `cylinder_makers_name_key_chk`, `cylinder_makers_short_name_chk` | a trimmed name of 2–60 characters; its key `^[a-z0-9]{2,60}$`; a short name `^[A-Z][A-Z0-9]{1,5}$` |
+   | `cylinders_maker_serial_chk` | `maker_id` and `serial_norm` set together |
+   | `cylinders_serial_norm_chk` | `serial_norm` `^[A-Z0-9]{3,30}$` and `serial` 3–40 characters |
+   | `cylinders_stamps_chk` | a cylinder with a maker has its T.D and T.W |
+   | `cylinders_test_date_chk` | T.D is the first of a month, from 1970 to 2099 |
+   | `cylinders_tare_chk` | T.W 1.0–150.0 |
+   | `cylinders_findable_chk` | every cylinder can be found: a maker (and serial) or an old QR value |
+
+**Expand only.** The previous release keeps starting and writing during the deploy window: it never selects the new columns, always writes `serial` and `qr_code`, and checks serial duplicates in code. **Rollback** past the migration is a forward fix or the pre-deploy snapshot (§1 rule 6, §2.6): the previous code answers 500 on HANDOVER_UNDONE events, on the two new alert types and on a NULL `qr_code`.
+
+**Pilot reset** (`reset-graph.ts`, API_CONTRACT §10.5): `OWNED_BY` gains `client_contacts.client_id` and `.distributor_id`; `confirmation_recipients.confirmation_id`, `.client_contact_id` and `.distributor_id`; `outbound_messages.recipient_id`; `inbound_messages.confirmation_id`, `.recipient_id` and `.distributor_id`. `POINTS_AT` gains `client_contacts.added_by_user_id`, `confirmation_recipients.created_by_user_id` and `inbound_messages.simulated_by_user_id`. `DELETE_ORDER` deletes `inbound_messages` before `outbound_messages`, `confirmation_recipients` right after `outbound_messages` (before `delivery_confirmations`), and `client_contacts` right before `client_addresses`. `cylinder_makers` is in `NEVER_DELETED` (makers are shared by every shop). SET-009 checks the map covers every foreign key.
+
+**The next release's contract step** (not in this migration): `delivery_confirmations_answered_source_chk CHECK (status <> 'ANSWERED' OR answer_source IS NOT NULL)`, added NOT VALID, then VALIDATE. It waits one release because the previous release can still answer without a source during the deploy window.
+
+**Proved** (TEST_CASES MIG-022 to MIG-025: four describe blocks of `test/migrations/owner-batch-1208.e2e-spec.ts`, plus the file-shape checks of `owner-batch-1208-contracts.spec.ts`): on a fresh database with no drift, and on a flat_delivery_cost database with Increment 2-shaped data (`inc2-today.sql`, plus stop notes with take-back JSON and one non-JSON note, shop and office share rows, a system text, and answered and pending confirmations): each backfill exact; re-running each changes nothing; every other column of every table unchanged; each CHECK refuses what it should; no money moved. MIG-022 is cylinder identity (makers, stamps, the maker + serial key), MIG-023 the order reasons and B1, MIG-024 the send roles, the no-answer columns (with the revised no-answer CHECK) and B2, MIG-025 the second number, contacts, recipients, replies and B3. The contracts spec checks the header, the order (1)–(4), that no value this file adds to an existing enum is used as a literal, the 19 CHECK names and the three backfills.
+
 ---
 
 ## 6. Raw SQL and PostGIS caveats
@@ -902,6 +1123,13 @@ The owner's decision (DECISIONS ADR-08): "We are managing deliveries not cylinde
 | `clients_distributor_id_phone_key` (from 1b; the service checks first, under the distributor-row lock, §3.6) | 409 `CLIENT_PHONE_EXISTS` with the existing customer's `{clientId, name}` |
 | `users_phone_key` | 409 `USER_PHONE_IN_USE` |
 | `day_closes_distributor_id_business_date_key` | return the existing day |
+| [b1208] `client_contacts_client_id_phone_e164_key`, `confirmation_recipients_confirmation_id_phone_e164_key` | never surfaced: the insert is `ON CONFLICT DO NOTHING`, then the row is re-read (under the client row lock or the confirmation row lock) |
+| [b1208] `confirmation_recipients_sms_token_hash_key`, `confirmation_recipients_share_token_hash_key` | 409 `CONFLICT_DUPLICATE` (a token collision: 130 bits, never expected) |
+| [b1208] `inbound_messages_provider_provider_message_id_key` | the message was received before: 200 with `Idempotent-Replay` and its stored outcome (`ON CONFLICT DO NOTHING`, then re-read) |
+| [b1208] `clients_second_phone_chk` (23514) | 400 `VALIDATION_FAILED` (the service checks first: `INVALID_PHONE`, `SAME_AS_MAIN`); any CHECK without its own code is a `VALIDATION_FAILED` |
+| [b1208] `cylinders_maker_id_serial_norm_key` | 409 `CYLINDER_ALREADY_REGISTERED` (the services re-run once and answer with the details first; this is the safety net) |
+| [b1208] `cylinder_makers_name_key_key` | 409 `CYLINDER_MAKER_NAME_TAKEN` |
+| [b1208] `cylinder_makers_short_name_key` | 409 `CYLINDER_MAKER_SHORT_TAKEN` |
 
 "Return the first record" (or the existing day) is done by the owning service, which catches the violation and re-reads the row. A violation of one of these keys that reaches the central filter answers 409 `CONFLICT_DUPLICATE`, as the built `KNOWN_UNIQUE_CONSTRAINTS` does.
 
@@ -911,7 +1139,10 @@ Every enum change above is mirrored in the same pull request:
 - **payment.types.ts:** `PaymentStatus.REJECTED`, `PayerChannel`, `TopupRejectReason`; `providerTxnId` optional.
 - **ledger.types.ts:** `CREDIT_ORDER_REVERSAL`, `DEBIT_REFILL`, `StatementKind`, `CorrectionReason`.
 - **trip.types.ts:** `TripStopStatus`.
-- **cylinder.types.ts** (Inc 2): `PART_FILLED`, `REGISTERED`, `CylinderEventSource`, `shortNo`. Inc 3 adds `FILLED` and `ADJUSTED`.
+- **cylinder.types.ts** (Inc 2): `PART_FILLED`, `REGISTERED`, `CylinderEventSource`, `shortNo`. Inc 3 adds `FILLED` and `ADJUSTED`. [b1208] `HANDOVER_UNDONE`, `UNDO_HANDOVER` in the scan actions, and the maker and stamp DTOs (`CylinderMakerRef`, `CylinderMakerDto`, `CylinderStampsDto`, `StampedCylinderDto`, `RegisterCylindersResult`, `AdminCylinderRowDto`).
+- **[b1208] alert.types.ts:** `AlertType` gains `CUSTOMER_HAD_NONE` and `CUSTOMER_NO_ANSWER`.
+- **[b1208] confirmation.types.ts:** the four new enums as a const object, a type and a list each (`ConfirmationRecipientKind` / `CONFIRMATION_RECIPIENT_KINDS`, `ConfirmationAnswerSource` / `CONFIRMATION_ANSWER_SOURCES`, `ConfirmationNoAnswerSource` / `CONFIRMATION_NO_ANSWER_SOURCES`, `InboundReplyOutcome` / `INBOUND_REPLY_OUTCOMES`), `CASE_KINDS`, `CASE_LIST_TYPES`, and the case contexts; `prisma-enum-mirrors.spec.ts` checks each against the schema.
+- **[b1208] trip.types.ts:** `GIVE_SHORT_REASONS`; **order.types.ts:** `OrderVisitResultDto`.
 - **New files:**
   - `errors.ts`
   - `settings.ts`
@@ -926,11 +1157,12 @@ Every enum change above is mirrored in the same pull request:
 - **Contract migration**
   - Drop `orders.payment_status`, `expenses.category` and `ExpenseCategory`, `expenses.vendor/notes/receipt_url`, `inventory_lots`, `reconciliations`, `filling_stations.price_per_cylinder_paisa`, `pricing_rules` (with its legacy routes) and the `FillingOrder` legacy count and DIY columns.
   - Add `NOT VALID` foreign keys on `cylinder_events.trip_id` and `order_id` once orphans are checked.
+  - [b1208] `delivery_confirmations_answered_source_chk` (§5.8), one release after owner_batch_1208.
 - **Future features fit additively**
   - `FeeStrategy.ZONES_CROSSED` plus its own price table.
   - A refill delivery cost: `DEBIT_REFILL` plus a new `CREDIT_REFILL_REVERSAL` value.
   - A `payment_provider_events` log for Easypaisa.
-  - `inbound_messages` for WhatsApp replies.
+  - WhatsApp replies reuse `inbound_messages` (built in b1208 for text replies, §5.8).
   - Per-distributor setting scopes.
   - A two-sided handover.
   - The second approver: add `AWAITING_SECOND_APPROVAL` and `first_approved_*` in the migration that switches it on.

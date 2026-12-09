@@ -101,6 +101,11 @@ export const orders = {
     callDriver: 'Call {{name}} on {{phone}}',
     startsAt: 'Starts at {{store}}',
     noRefund: 'Cancelling now returns nothing: delivery has started.',
+    /** b1208 (contacts §2.16): the customer's second number, under the main one. */
+    secondNumber: 'Second number',
+    callSecond: 'Call {{name}} on the second number {{phone}}',
+    /** b1208 (trips §2.8): the other customers on the order's trip, while it is open. */
+    sameTrip: 'Same trip: {{names}}',
   },
   timeline: {
     placedPaid: 'Placed · {{amount}} taken from wallet',
@@ -137,6 +142,8 @@ export const orders = {
     search: 'Find a driver',
     van: 'Van {{plate}}',
     vanTrip: 'Van {{plate}} · on a trip',
+    /** b1208 (trips §2.8): the driver's trip from this order's store is still loading; the order joins it. */
+    vanLoading: 'Van {{plate}} · loading here',
     noVan: 'No van',
     unavailable: {
       noVan: 'No van — give one in Vans',
@@ -154,9 +161,17 @@ export const orders = {
     driversFailed: "Couldn't load the drivers",
     offlineNote: '{{driver}} is offline. He sees it when he opens the app.',
     confirm: 'Assign to {{driver}}',
+    /** b1208 (trips §2.8): the pick joins the driver's trip still loading at this order's store. */
+    confirmJoin: "Add to {{driver}}'s trip",
     confirmNone: 'Assign driver',
     pickFirst: 'Pick a driver.',
     toast: '{{no}} assigned to {{driver}}',
+    /** b1208: the server says the order joined the driver's open trip (`appendedToExistingTrip`). */
+    toastJoined: "{{no}} added to {{driver}}'s trip",
+  },
+  /** b1208 (visit §2.8): the Cylinders cell's muted second line after a short delivery. */
+  board: {
+    givenOf: '{{given}} of {{ordered}} given',
   },
   cancel: {
     title: 'Cancel {{no}}?',
@@ -212,8 +227,11 @@ export const orders = {
     body: "Only when the driver can't scan. No money moves.",
     delivered: 'Delivered',
     sizeProgress: '{{size}} · {{done}} of {{total}}',
-    number: 'Cylinder number',
-    numberPlaceholder: 'For example AG-C0042 or 42',
+    /** b1208 (cylinders §8.3): a label, a serial or an old number. */
+    number: 'Cylinder',
+    numberPlaceholder: 'For example FAS 240225, 240225 or AG-C0042',
+    /** b1208 (U-12.2): what the driver already delivered on this visit counts; it needn't be named again. */
+    driverGave: 'Delivered by the driver: {{list}}',
     add: 'Add',
     addTakenBack: 'Add taken back',
     takenBack: 'Taken back',
@@ -234,6 +252,16 @@ export const orders = {
     needNote: 'Write a reason of at least 10 characters.',
     stillNeeded: 'Still needed: {{list}}',
     pickReason: 'Pick a reason.',
+    /** b1208 (visit §2.8): delivering fewer than ordered, with why. The code is sent; Other sends the note. */
+    short: {
+      label: 'Or deliver fewer · why?',
+      reasons: {
+        CUSTOMER_DID_NOT_NEED: "Customer didn't need them",
+        OTHER: 'Other',
+      },
+      note: 'What happened?',
+      needNote: 'Write at least 3 characters.',
+    },
     /** A chip: "AG-C0001 · 11.8 kg" or "AG-C0014 · with another customer". */
     chip: '{{code}} · {{detail}}',
     checking: 'Checking {{code}}',
@@ -252,28 +280,83 @@ export const orders = {
       NOT_AVAILABLE: 'not in the store or on this van',
       NOT_WITH_THIS_CUSTOMER: 'not with this customer',
       LISTED_TWICE: 'listed twice',
-      UNKNOWN: 'unknown number',
+      UNKNOWN: 'unknown cylinder',
       TOO_MANY: 'more than the order needs',
       NOT_CHECKED: "couldn't check",
+      /** b1208 (cylinders §8.3): one serial, two makers: the chip offers a button per maker. */
+      PICK_MAKER: 'pick the maker',
     },
   },
   /**
-   * The order drawer's "Customer answer" (Inc 2, UX_ADMIN §3.2, CUSTOMER_PAGE §8): the answer chip
-   * (`status:answer.*`), the comment and one link-status line. Never a money line.
+   * The order drawer's "Customer answer" (Inc 2, UX_ADMIN §3.2; b1208 U-30, confirm §2.9, contacts §2.16): the
+   * answer chip (`status:answer.*`), who answered and how it came, the comment, the no-answer line, the last
+   * send and the driver's count; "Resend link…", "Make a new link…", "Test text reply…"; the send log and the
+   * text replies. Never a money line.
    */
   answer: {
     title: 'Customer answer',
     comment: '“{{comment}}”',
-    link: {
-      notSent: 'Not sent',
-      smsOff: 'Not sent · text messages are off',
-      sending: 'Sending text…',
-      sent: 'Text sent {{time}}',
-      failed: "Text didn't send · {{reason}}",
-      shared: 'Shared {{time}} by {{name}} ({{via}})',
-      sharedNoName: 'Shared {{time}} ({{via}})',
-      answered: 'Answered {{time}}',
-      expired: 'Expired',
+    /** U-30: who answered, always with how it came. */
+    by: {
+      MAIN: "From the customer's number · {{via}}",
+      SECOND: 'From the second number · {{via}}',
+      OTHER: 'Confirmed by other person: {{name}} · {{phone}} · {{via}}',
+      OTHER_UNNAMED: 'Confirmed by other person: {{phone}} · {{via}}',
+      NONE: "On the order's own link",
+    },
+    /** How an answer came (`answeredBy.source`); the Problems page uses them too ("Answered later: … · WhatsApp link"). */
+    via: {
+      LINK: "the order's own link",
+      LINK_SMS: 'text link',
+      LINK_SHARED: 'WhatsApp link',
+      SMS_REPLY: 'text reply',
+    },
+    /** The step closed without an answer. */
+    noAnswer: {
+      DRIVER: '{{name}} finished without answer · {{time}}',
+      DRIVER_UNNAMED: 'Finished without answer · {{time}}',
+      TRIP_FINISHED: 'No answer by trip end · {{time}}',
+      LINK_EXPIRED: 'No answer, link expired · {{time}}',
+    },
+    /** While the link is open; after "Make a new link…" on an expired link, the new end. */
+    openUntil: 'Link open until {{when}}',
+    notSentYet: 'Not sent yet',
+    driverSends: 'Driver sent {{used}} of {{limit}}',
+    /** One send, in the last-send line and in "Sends": its parts are joined with " · ". */
+    send: {
+      to: '{{name}} ({{phone}})',
+      toOther: '{{name}}, other person ({{phone}})',
+      how: {
+        WHATSAPP: 'WhatsApp to {{to}}',
+        SMS: 'Text to {{to}}',
+      },
+      howNoTo: {
+        WHATSAPP: 'WhatsApp',
+        SMS: 'Text',
+        COPY: 'Link copied',
+        /** Rows of the shop app's old share sheet (the website says distributor, UX_PRINCIPLES §5.2). */
+        OTHER_APP: 'Shared from the distributor app',
+      },
+      by: {
+        DRIVER: 'by {{name}} (driver)',
+        OFFICE: 'by {{name}}',
+        SHOP: 'by {{name}} (distributor)',
+        SYSTEM: 'sent by itself at delivery',
+      },
+      byUnnamed: {
+        DRIVER: 'by the driver',
+        OFFICE: 'by the office',
+        SHOP: 'by the distributor',
+        SYSTEM: 'sent by itself at delivery',
+      },
+      state: {
+        SENDING: 'sending…',
+        NOT_SENT: 'not sent',
+        TEXTS_OFF: 'not sent: texts are off',
+        NOT_A_TEAM_PHONE: 'not sent: not a team phone',
+        FAILED: "didn't send: {{reason}}",
+      },
+      oldLink: 'old link',
     },
     failReason: {
       INVALID_NUMBER: 'the number looks wrong',
@@ -283,16 +366,104 @@ export const orders = {
       UNAVAILABLE: 'the SMS company is down',
       UNKNOWN: 'something went wrong',
     },
-    via: {
-      WHATSAPP: 'WhatsApp',
-      SMS: 'text message',
-      SHARE_SHEET: 'other app',
-      COPY: 'copied',
+    /** The folding send log (office only). */
+    sends_one: 'Sends ({{count}})',
+    sends_other: 'Sends ({{count}})',
+    actions: {
+      resend: 'Resend link…',
+      newLink: 'Make a new link…',
+      testReply: 'Test text reply…',
     },
-    copy: 'Copy customer link',
-    copied: 'Link copied',
-    /** The link, when the browser blocks the clipboard. */
-    linkLabel: 'Customer link',
+    /** "Make a new link…": the old link stops; an unanswered expired link opens again (U-25). */
+    newLink: {
+      title: 'Make a new link for {{no}}?',
+      body: 'The old link stops working.',
+      confirm: 'Make new link',
+      toast: 'New link made. Resend it.',
+    },
+    /** The texts received for this order (office only). */
+    replies: {
+      /** The folding list (U-30). */
+      toggle_one: 'Text replies ({{count}})',
+      toggle_other: 'Text replies ({{count}})',
+      line: '{{time}} · {{from}} · “{{text}}”',
+      lineUnknown: '{{time}} · “{{text}}”',
+      /** A reply played with "Test text reply…". */
+      test: 'test',
+      outcome: {
+        RECORDED: 'Saved as the answer',
+        SAME_ANSWER: 'Same answer again',
+        ALREADY_ANSWERED: 'Came after the answer',
+        CLOSED: 'Came after the link closed',
+        NO_MATCH: 'No order matched',
+        NOT_UNDERSTOOD: 'Not understood',
+        STAFF_NUMBER: 'From a staff number',
+        REPLIES_OFF: 'Text replies were off',
+        CONFIRMATIONS_OFF: 'Confirmation was off',
+      },
+    },
+    /** "Resend link…" (confirm §2.9): who gets it, how, and one button named by the choice. */
+    resend: {
+      title: 'Resend link for {{no}}',
+      sendTo: 'Send to',
+      how: 'How',
+      customer: 'Customer · {{phone}}',
+      second: 'Second number',
+      other: 'Other person · {{phone}}',
+      someoneElse: 'Someone else',
+      someoneElseHint: 'A name and their mobile number',
+      name: 'Name',
+      phone: 'Mobile number',
+      blocked: {
+        INVALID_NUMBER: 'Number looks wrong',
+        STAFF: 'Staff number',
+      },
+      channel: {
+        SMS: 'Text message',
+        WHATSAPP: 'WhatsApp',
+        COPY: 'Copy link',
+      },
+      textsOff: 'Texts are off',
+      /** "Someone else" by text: the server said no text can reach that number now, so nothing went (b1208 review). */
+      noText: "Texts can't go to {{who}} now. Nothing was sent.",
+      primary: {
+        SMS: 'Send text',
+        WHATSAPP: 'Open WhatsApp',
+        COPY: 'Copy link',
+      },
+      pickFirst: 'Pick who gets the link.',
+      nameMissing: 'Type a name.',
+      phoneInvalid: 'Enter a number like 300 1234567.',
+      toast: {
+        SMS: 'Text sent to {{who}}',
+        WHATSAPP: 'WhatsApp opened for {{who}}',
+        COPY: 'Link copied',
+      },
+      /** WhatsApp couldn't open a new tab (the browser blocked it): the link to open by hand. */
+      openWhatsApp: 'Open WhatsApp',
+      /** The link, when the browser blocks the clipboard. */
+      linkLabel: 'Customer link',
+    },
+    /** "Test text reply…" (test servers only, contacts §2.16). */
+    testReply: {
+      title: 'Test text reply',
+      from: 'From',
+      otherNumber: 'Other number',
+      otherPerson: '{{name}}, other person',
+      text: 'Reply text',
+      quick: {
+        YES: '1 All received',
+        PARTLY: '2 Partly received',
+        NO: '3 Not received',
+        OTHER: '4 Other problem',
+      },
+      send: 'Send test reply',
+      toast: 'Test reply: {{outcome}}',
+      pickFrom: 'Pick a number.',
+      textMissing: 'Type the reply.',
+    },
+    /** A send's own failure when the connection drops (UX_PRINCIPLES §5.1). */
+    notSent: 'Not sent. Tap again.',
     loadFailed: "Couldn't load the customer answer.",
   },
   /**
@@ -300,6 +471,7 @@ export const orders = {
    * delivered and what was taken back, grouped by state.
    */
   scans: {
+    /** b1208 (trips §2.8): this order's own cylinders loaded, not the trip's. */
     loaded: 'Loaded {{done}} of {{total}} · {{time}} · {{driver}}',
     delivered: 'Delivered',
     /** One delivered cylinder by number: "AG-C0001 · 11.8 kg". */
@@ -314,5 +486,24 @@ export const orders = {
     noLabel: 'No label · {{count}} × {{size}}',
     expected_one: '{{count}} expected',
     expected_other: '{{count}} expected',
+    /** b1208 (visit §2.8): a short delivery, and why ("2 of 3 given · Customer didn't need them"). */
+    givenOf: '{{given}} of {{ordered}} given · {{reason}}',
+    givenOfNoReason: '{{given}} of {{ordered}} given',
+    giveReason: {
+      CUSTOMER_DID_NOT_NEED: "Customer didn't need them",
+      OTHER: 'Other',
+    },
+    /** A note in place of the reason. */
+    quoted: '“{{note}}”',
+    /** b1208: fewer came back than expected, and why ("3 expected · Customer had none"). */
+    expectedWhy_one: '{{count}} expected · {{reason}}',
+    expectedWhy_other: '{{count}} expected · {{reason}}',
+    takeBackReason: {
+      CUSTOMER_KEPT: 'Customer kept them',
+      CUSTOMER_HAD_NONE: 'Customer had none',
+      OTHER: 'Other',
+    },
+    /** While the order's "Customer had none" problem is open: a link to Customer problems. */
+    openProblem: 'Open problem',
   },
 } as const;

@@ -213,7 +213,8 @@ describeDb('inc2 scan: load at the store', () => {
     const { std, scans } = w;
     const outcomes = { cancelWon: 0, loadWon: 0 };
     for (let round = 1; round <= 20; round += 1) {
-      await w.topUp(480);
+      // Pays for this round's X1: North's one flat Rs 250 per order (ADR-08).
+      await w.topUp(250);
       const x1 = await w.placeOrder(X1);
       const t1 = await w.assign(x1, std.DR1);
       const cylinder = w.ag(round);
@@ -239,6 +240,9 @@ describeDb('inc2 scan: load at the store', () => {
         expect(order.loadStartedAt).not.toBeNull();
         expect(reversals).toBe(0);
         expect(await w.balance()).toBe(before);
+        // b1208 (change 1): the loaded trip stays open, and the next round's order would join it while its loading
+        // isn't done (R2): "Done loading" (nothing is needed any more) ends it, so each round starts a trip of its own.
+        await w.doneLoading(std.DR1, t1);
       }
       // Never a refund together with the cylinder on the van.
       expect(cancel.body.refundedPaisa === '25000' && holder.custodyType === 'VEHICLE').toBe(false);

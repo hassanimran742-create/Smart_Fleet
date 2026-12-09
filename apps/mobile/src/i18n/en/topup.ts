@@ -68,8 +68,8 @@ export const topup = {
     txnId: 'Transaction ID',
     txnIdInvalid: 'Use letters, numbers and dashes only.',
     screenshot: 'Add screenshot',
-    /** The screenshot tile's screen-reader hint. */
-    screenshotHelp: 'Helps us find it faster',
+    /** b1208 (change 9): under the empty tile, and its screen-reader hint. The tile stays optional. */
+    screenshotHelp: 'Needed to add the money',
     screenshotUploading: 'Uploading…',
     screenshotAdded: 'Screenshot added',
     screenshotA11y: 'Screenshot of the payment',
@@ -77,6 +77,8 @@ export const topup = {
     submit: 'Send for checking',
     sending: 'Sending…',
     sent: 'Sent for checking',
+    /** b1208 (change 9): the toast when it was sent without a screenshot. */
+    sentNoScreenshot: 'Sent. Now add the screenshot.',
     /** The footer line when the request got no answer (UX_MOBILE S5). */
     notSent: "Not sent. Tap again. It won't be sent twice.",
   },
@@ -95,6 +97,17 @@ export const topup = {
     addedDifferent: 'You told us {{amount}}. Call office if this is wrong.',
     officeNote: 'The office wrote: “{{note}}”',
     backHome: 'Back to home',
+    /**
+     * b1208 (change 9, uploads §2.6): while being checked without its screenshot (`needsProof`), the office
+     * can't add the money: the chip, one line why, and the main button "Add screenshot". With a screenshot,
+     * the row "Screenshot added" and "Change".
+     */
+    needsScreenshot: 'Screenshot needed',
+    screenshotWhy: 'We add the money after we see it.',
+    addScreenshot: 'Add screenshot',
+    uploading: 'Uploading…',
+    screenshotAdded: 'Screenshot added',
+    changeScreenshot: 'Change',
     /** A top-up that wasn't added: opens Tell us you paid, prefilled. */
     tellAgain: 'Tell us again',
     notFound: "We couldn't find this top-up.",

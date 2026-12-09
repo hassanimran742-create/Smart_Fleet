@@ -182,7 +182,7 @@ describe('FND-008 The error catalogue is complete: a status, English text, docum
     expect(documentedParams('AUTH_WRONG_APP').has('app')).toBe(true);
     expect(documentedParams('FILE_TOO_LARGE').has('maxMb')).toBe(true);
     const mismatches: string[] = [];
-    // Scan refusals also carry `progress` (§2.3: "scan refusals carry progress (§9.3)").
+    // Scan refusals also carry `progress` (§2.3: "scan refusals, and `CYLINDER_PICK_MAKER` on a scan, carry progress (§9.3)").
     const withoutProgress = (keys: readonly string[]) => keys.filter((key) => key !== 'progress');
     for (const [code, keys] of details) {
       const built = withoutProgress(ERROR_DETAIL_KEYS[code as ErrorCode] ?? []);
@@ -194,7 +194,10 @@ describe('FND-008 The error catalogue is complete: a status, English text, docum
       const own = ERROR_DETAIL_KEYS[code] ?? [];
       const extra = withoutProgress(own);
       if (!details.has(code) && extra.length > 0) mismatches.push(`${code}: [${extra.join(', ')}] not in §2.3`);
-      if (own.includes('progress') && !/^(SCAN|REFILL)_/.test(code)) mismatches.push(`${code}: progress outside the scan codes`);
+      // b1208 (U-05a): CYLINDER_PICK_MAKER answers a scan too ("Which maker?"), so it carries the scan's progress.
+      if (own.includes('progress') && !/^(SCAN|REFILL)_/.test(code) && code !== 'CYLINDER_PICK_MAKER') {
+        mismatches.push(`${code}: progress outside the scan codes`);
+      }
     }
     expect(mismatches).toEqual([]);
   });

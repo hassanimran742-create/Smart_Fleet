@@ -55,6 +55,8 @@ export const settings = {
       checkingHours: 'Top-up checking hours',
       account: 'Company account',
       secondApproval: 'Second approval for large top-ups',
+      /** b1208 (uploads §2.7): the tech team's switch (CLI only, no row); named in Activity. */
+      proofRequired: 'Screenshot needed to approve',
     },
     refill: { maxCylinders: 'Max cylinders per refill', deliveryCost: 'Refill delivery cost' },
     support: { phone: 'Office phone', whatsApp: 'Office WhatsApp', hours: 'Office hours' },
@@ -63,12 +65,20 @@ export const settings = {
       enabled: 'Customer confirmation',
       linkTtlHours: 'How long the link works',
       caseOnAnswers: 'Answers that open a problem',
+      /** b1208 (confirm §2.9, contacts §2.16, U-18). */
+      driverSendLimit: 'Driver sends per order',
+      autoSms: 'Text the link at delivery',
+      smsReplies: { enabled: 'Text replies' },
+      noAnswerAtTripEnd: 'Not confirmed at trip end',
     },
     messaging: { testMode: 'Test mode', allowlist: 'Team phones' },
-    custody: { typedEntry: { enabled: 'Typed cylinder numbers' }, forgottenInPolicy: 'Not scanned at the store' },
+    /** b1208 (cylinders §8.4): "Typed serials" (was "Typed cylinder numbers"). */
+    custody: { typedEntry: { enabled: 'Typed serials' }, forgottenInPolicy: 'Not scanned at the store' },
     trip: { allowFinishWithLeftovers: 'Finish with cylinders left' },
     walkIn: { counterSwap: { enabled: 'Walk-in counter swaps' } },
     dayEnd: { enabled: 'Day-end sheet' },
+    /** b1208 (cylinders §8.4). */
+    cylinders: { shopRegistration: { enabled: 'Shops add cylinders' } },
   },
 
   /** The line under a row, only where the label isn't enough (W38). */
@@ -92,13 +102,23 @@ export const settings = {
       clientApp: 'Customers confirm by link instead.',
     },
     /** [Inc 2] Customer messages and Scans (UX_ADMIN §3.6). */
-    confirmation: { enabled: 'Customers confirm by link. It never changes money.' },
+    confirmation: {
+      enabled: 'Customers confirm by link. It never changes money.',
+      /** b1208 (confirm §2.9). */
+      autoSms: 'Texts the main number when a visit ends.',
+      /** b1208 (contacts §2.16). */
+      smsReplies: { enabled: 'Customers can answer a text with 1 to 4.' },
+      /** b1208 (U-18): off by default (the owner's rule, §8.1 Q1). */
+      noAnswerAtTripEnd: "When a trip ends, customers who haven't answered become a problem.",
+    },
     messaging: { testMode: 'Send real texts only to the team phones.' },
-    custody: { typedEntry: { enabled: "Drivers and shops can type a number when a label won't scan." } },
+    custody: { typedEntry: { enabled: "Drivers and shops can type the serial when a QR won't scan." } },
     trip: { allowFinishWithLeftovers: 'Lets a driver finish a trip before the store scans everything.' },
     /** [Inc 3] UX_ADMIN §4.4. */
     dayEnd: { enabled: 'Distributors send a daily cylinder sheet.' },
     day: { cutoffLocalTime: 'Change only when no day-end is waiting.' },
+    /** b1208 (cylinders §8.4). */
+    cylinders: { shopRegistration: { enabled: 'Shops add new cylinders by scanning in the app.' } },
     support: {
       phone: 'The apps call this for “Call office”. Empty hides it.',
       whatsApp: 'The apps open this in WhatsApp.',
@@ -154,6 +174,8 @@ export const settings = {
     cylinders: 'cylinders',
     topups: 'top-ups',
     hours: 'hours',
+    /** b1208: `confirmation.driverSendLimit`. */
+    sends: 'sends',
   },
 
   /** [Inc 2] Team phones (`messaging.allowlist`): a list of numbers with "+ Add phone". */

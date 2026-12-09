@@ -15,16 +15,23 @@
  */
 import * as crypto from 'crypto';
 import {
+  AlertSeverity,
+  AlertStatus,
+  AlertType,
   CustodyType,
+  CylinderEventSource,
+  CylinderEventType,
   CylinderState,
   DistributorStatus,
   LedgerEntryType,
   Prisma,
   PrismaClient,
+  StoredFilePurpose,
   UserRole,
   UserStatus,
   VehicleStatus,
 } from '@prisma/client';
+import { makerNameKey, normalizeSerial } from '@smartfleet/shared-utils';
 import { TestActor } from './auth';
 import { getTestPrisma } from './db';
 
@@ -337,6 +344,147 @@ export async function createCylinder(
       state: opts.state ?? CylinderState.FULL,
       custodyType: opts.custody?.type ?? CustodyType.STORE,
       custodyId: opts.custody?.id ?? opts.distributor.homeStoreId,
+    },
+  });
+}
+
+// ---------- b1208: cylinder identity, screenshots and cases (BUILD_SPEC §7.3 F-T6) ----------
+
+/** A maker as the tests name it. */
+export interface TestMaker {
+  id: string;
+  name: string;
+  shortName: string;
+}
+
+/**
+ * b1208 (change 8): a cylinder maker the office keeps ("Alpha Cylinders", short name "ALP"). Upserted by its
+ * name key, so a second call with the same name returns the same maker.
+ */
+export async function createMaker(db: Db, opts: { name: string; shortName: string; isActive?: boolean }): Promise<TestMaker> {
+  const nameKey = makerNameKey(opts.name);
+  const row = await db.cylinderMaker.upsert({
+    where: { nameKey },
+    update: {},
+    create: { name: opts.name.trim(), nameKey, shortName: opts.shortName, isActive: opts.isActive ?? true },
+    select: { id: true, name: true, shortName: true },
+  });
+  return row;
+}
+
+/**
+ * b1208 (change 8): a cylinder registered by maker + stamped serial, as `POST /cylinders/register` writes it: the
+ * serial's display and matching forms, the maker, T.D (`testDate` "YYYY-MM": the month's first day) and T.W, no
+ * old label (`qr_code` and `short_no` NULL). By default FULL in the distributor's home store. With `registered`,
+ * its REGISTERED event too (the cylinder's first and last move; source REGISTRATION unless given).
+ */
+export async function createStampedCylinder(
+  db: Db,
+  opts: {
+    distributorId: string;
+    makerId: string;
+    serial: string;
+    cylinderTypeId: string;
+    testDate: string;
+    tareKg: number;
+    state?: CylinderState;
+    holder?: { type: CustodyType; id: string };
+    registered?: { actorUserId: string; source?: 'REGISTRATION' | 'SCAN' | 'TYPED' };
+  },
+) {
+  const forms = normalizeSerial(opts.serial);
+  if (!forms) throw new Error(`createStampedCylinder: "${opts.serial}" isn't a valid serial`);
+  const month = /^(\d{4})-(\d{2})$/.exec(opts.testDate);
+  if (!month) throw new Error(`createStampedCylinder: testDate "${opts.testDate}" isn't YYYY-MM`);
+  let holder = opts.holder;
+  if (!holder) {
+    const distributor = await db.distributor.findUniqueOrThrow({ where: { id: opts.distributorId }, select: { homeStoreId: true } });
+    if (!distributor.homeStoreId) throw new Error(`distributor ${opts.distributorId} has no store; pass holder`);
+    holder = { type: CustodyType.STORE, id: distributor.homeStoreId };
+  }
+  const cylinder = await db.cylinder.create({
+    data: {
+      serial: forms.display,
+      serialNorm: forms.norm,
+      makerId: opts.makerId,
+      testDate: new Date(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1)),
+      tareKg: new Prisma.Decimal(opts.tareKg),
+      qrCode: null,
+      shortNo: null,
+      distributorId: opts.distributorId,
+      cylinderTypeId: opts.cylinderTypeId,
+      state: opts.state ?? CylinderState.FULL,
+      custodyType: holder.type,
+      custodyId: holder.id,
+    },
+  });
+  if (!opts.registered) return cylinder;
+  const event = await db.cylinderEvent.create({
+    data: {
+      cylinderId: cylinder.id,
+      eventType: CylinderEventType.REGISTERED,
+      source: CylinderEventSource[opts.registered.source ?? 'REGISTRATION'],
+      toCustodyType: holder.type,
+      toCustodyId: holder.id,
+      toState: cylinder.state,
+      actorUserId: opts.registered.actorUserId,
+    },
+  });
+  return db.cylinder.update({ where: { id: cylinder.id }, data: { lastEventId: event.id } });
+}
+
+/**
+ * b1208 (change 9): an uploaded top-up screenshot (a TOPUP_PROOF `stored_files` row of `userId`), as
+ * `POST /files` leaves it, for `POST /payments/:id/proof` and a request made with `proofFileId`.
+ */
+export async function seedProofFile(db: Db, opts: { userId: string; distributorId: string }) {
+  const id = crypto.randomUUID();
+  return db.storedFile.create({
+    data: {
+      id,
+      storageKey: `uploads/2026-12-08/${id}.jpg`,
+      purpose: StoredFilePurpose.TOPUP_PROOF,
+      mimeType: 'image/jpeg',
+      sizeBytes: 2048,
+      sha256: crypto.createHash('sha256').update(id).digest('hex'),
+      originalName: 'screenshot.jpg',
+      uploadedByUserId: opts.userId,
+      distributorId: opts.distributorId,
+    },
+  });
+}
+
+/** b1208: the case kinds (`CASE_KINDS`), as alert types. */
+export type TestCaseKind = 'CUSTOMER_PROBLEM' | 'CUSTOMER_HAD_NONE' | 'CUSTOMER_NO_ANSWER';
+
+const CASE_TITLES: Record<TestCaseKind, string> = {
+  CUSTOMER_PROBLEM: 'Customer problem',
+  CUSTOMER_HAD_NONE: 'Customer had none',
+  CUSTOMER_NO_ANSWER: 'Not confirmed',
+};
+
+/**
+ * b1208 (U-07, U-20): a case of any kind on an order, as the raise writes it (WARNING, resource `Order` / the
+ * order, the shop's `distributorId`, the kind's context). OPEN unless `status` says otherwise; a RESOLVED one gets
+ * `resolvedAt`.
+ */
+export async function seedCase(
+  db: Db,
+  opts: { kind: TestCaseKind; orderId: string; distributorId: string; context: Record<string, unknown>; status?: AlertStatus },
+) {
+  const status = opts.status ?? AlertStatus.OPEN;
+  return db.alert.create({
+    data: {
+      alertType: AlertType[opts.kind],
+      severity: AlertSeverity.WARNING,
+      status,
+      title: CASE_TITLES[opts.kind],
+      body: CASE_TITLES[opts.kind],
+      resourceType: 'Order',
+      resourceId: opts.orderId,
+      distributorId: opts.distributorId,
+      context: opts.context as Prisma.InputJsonValue,
+      resolvedAt: status === AlertStatus.RESOLVED ? new Date() : null,
     },
   });
 }

@@ -12,7 +12,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
-import type { AdminSummaryDto, IdName } from '@smartfleet/shared-types';
+import type { AdminSummaryDto } from '@smartfleet/shared-types';
 import { businessDate } from '@smartfleet/shared-utils';
 import { useTranslation } from 'react-i18next';
 import { ButtonLink } from '../../app/ButtonLink';
@@ -21,72 +21,12 @@ import { useAppConfig } from '../../hooks/useAppConfig';
 import { useNow } from '../../hooks/useNow';
 import { formatCalendarDate, formatNumber, formatTime, formatWait } from '../../i18n/format';
 import { cx, ErrorState, MoneyText, PageHeader, Skeleton, StaleBanner, useStaleness } from '../../ui';
+import { todayCards, topupsDetail, type TodayCard } from './cards';
 import './today.css';
 
-/** A top-up waiting this long shows its wait as a warning (UX_ADMIN §2.1). */
-const TOPUP_WARN_MS = 60 * 60_000;
 /** Names shown in a card's detail line before "+2 more" (website spec W05). */
 const PRICE_NAMES = 3;
 const WAITING_NAMES = 2;
-
-type MissingPrice = AdminSummaryDto['prices']['missing'][number];
-
-type DayEndOldest = NonNullable<NonNullable<AdminSummaryDto['dayEnd']>['oldest']>;
-
-type TodayCard =
-  | { kind: 'topups'; count: number; oldestAt: string | null }
-  | { kind: 'orders'; count: number; oldestAt: string | null }
-  | { kind: 'problems'; count: number; oldestAt: string | null }
-  | { kind: 'refills'; count: number; oldestAt: string | null }
-  | { kind: 'dayEnd'; count: number; oldest: DayEndOldest | null }
-  | { kind: 'prices'; count: number; rows: MissingPrice[]; target: string }
-  | { kind: 'waiting'; count: number; distributors: IdName[] };
-
-/**
- * The "needs you" cards, in the order of website spec W05: Top-ups, Orders, (Inc 2) Customer
- * problems, (Inc 3) Refills and Day-end, Prices, Distributors. Only cards with a count above 0 show.
- * Missing prices are one card for every distributor (the API lists active distributors only); "Set
- * prices" opens the one with the most zones missing. Distributors waiting to start are one card too.
- * The Inc 3 cards read `summary.refills` and `summary.dayEnd` (the second is absent while day-end is off).
- */
-export function todayCards(summary: AdminSummaryDto): TodayCard[] {
-  const cards: TodayCard[] = [];
-  if (summary.topups.toCheck > 0) {
-    cards.push({ kind: 'topups', count: summary.topups.toCheck, oldestAt: summary.topups.oldestWaitingAt });
-  }
-  if (summary.orders.needsDriver > 0) {
-    cards.push({ kind: 'orders', count: summary.orders.needsDriver, oldestAt: summary.orders.oldestNeedsDriverAt });
-  }
-  if (summary.problems && summary.problems.open > 0) {
-    cards.push({ kind: 'problems', count: summary.problems.open, oldestAt: summary.problems.oldestOpenAt });
-  }
-  if (summary.refills && summary.refills.needsDriver > 0) {
-    cards.push({ kind: 'refills', count: summary.refills.needsDriver, oldestAt: summary.refills.oldestNeedsDriverAt });
-  }
-  if (summary.dayEnd && summary.dayEnd.toApprove > 0) {
-    cards.push({ kind: 'dayEnd', count: summary.dayEnd.toApprove, oldest: summary.dayEnd.oldest });
-  }
-  const missing = summary.prices.missing.filter((row) => row.zones > 0);
-  if (missing.length > 0) {
-    const worst = missing.reduce((best, row) => (row.zones > best.zones ? row : best));
-    cards.push({
-      kind: 'prices',
-      count: missing.reduce((sum, row) => sum + row.zones, 0),
-      rows: missing,
-      target: worst.distributorId,
-    });
-  }
-  if (summary.distributors.waitingToStart.length > 0) {
-    cards.push({ kind: 'waiting', count: summary.distributors.waitingToStart.length, distributors: summary.distributors.waitingToStart });
-  }
-  return cards;
-}
-
-function msSince(at: string | null, now: number): number | null {
-  if (!at) return null;
-  const ms = now - new Date(at).getTime();
-  return Number.isNaN(ms) ? null : Math.max(0, ms);
-}
 
 /** "Ahmed Gas 1 · Bilal Gas 2 · +2 more": the first names, then how many more. */
 function namesLine(names: readonly string[], fit: number, more: (count: number) => string): string {
@@ -126,18 +66,18 @@ function Card({ card, now }: { card: TodayCard; now: number }) {
   const more = (count: number) => t('cards.more', { count });
   switch (card.kind) {
     case 'topups': {
-      const waited = msSince(card.oldestAt, now);
-      const late = waited !== null && waited >= TOPUP_WARN_MS;
+      // b1208 (uploads §2.7): "Oldest 12 min · 2 waiting for a screenshot".
+      const detail = topupsDetail(card, now);
       return (
         <CardView
           icon={Banknote}
           count={card.count}
           label={t('cards.topups.label', { count: card.count })}
           detail={
-            card.oldestAt && waited !== null ? (
-              <span className={cx('sf-today__wait', late && 'is-late')}>
-                {late ? <TriangleAlert aria-hidden size={14} strokeWidth={2.25} /> : null}
-                {t('cards.topups.oldest', { wait: formatWait(card.oldestAt, now) })}
+            detail ? (
+              <span className={cx('sf-today__wait', detail.late && 'is-late')}>
+                {detail.late ? <TriangleAlert aria-hidden size={14} strokeWidth={2.25} /> : null}
+                {detail.text}
               </span>
             ) : null
           }

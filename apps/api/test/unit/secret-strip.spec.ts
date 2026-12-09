@@ -4,7 +4,8 @@ import { SecretStripInterceptor } from '../../src/common/interceptors/secret-str
 import { toJsonSafe } from '../../src/common/security/json-safe';
 import { SECRET_KEYS, stripSecrets } from '../../src/common/security/strip-secrets';
 
-const SECRETS = ['passwordHash', 'cnic', 'cnicEncrypted', 'cnicIndex', 'codeHash', 'tokenHash'];
+// b1208 (change 7): the two hashes of a confirmation recipient's links.
+const SECRETS = ['passwordHash', 'cnic', 'cnicEncrypted', 'cnicIndex', 'codeHash', 'tokenHash', 'smsTokenHash', 'shareTokenHash'];
 
 function containsSecret(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(containsSecret);
@@ -87,6 +88,14 @@ describe('stripSecrets (API_CONTRACT §3.5)', () => {
       ) {}
     }
     expect(stripSecrets({ user: new UserRow('u-9', 'h') })).toEqual({ user: { id: 'u-9' } });
+  });
+
+  it('b1208 removes the smsTokenHash and shareTokenHash of a recipient wherever they are', () => {
+    const recipient = { id: 'r-1', kind: 'OTHER', phoneE164: '+923011234567', smsTokenHash: 'a'.repeat(64), shareTokenHash: 'b'.repeat(64) };
+    const output = stripSecrets({ view: { recipients: [recipient] }, row: recipient });
+    expect(containsSecret(output)).toBe(false);
+    expect(output.row).toEqual({ id: 'r-1', kind: 'OTHER', phoneE164: '+923011234567' });
+    expect(output.view.recipients[0]).toEqual({ id: 'r-1', kind: 'OTHER', phoneE164: '+923011234567' });
   });
 
   it('survives cycles', () => {

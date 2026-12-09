@@ -1,8 +1,8 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-10-26 · **Cases:** 607 (P1 278 · P2 296 · P3 33) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-10 · **Cases:** 719 (P1 323 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
 
-These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3: money and expenses, orders and drivers, the one-holder rule, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
+These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
 ## Contents
 
@@ -10,29 +10,31 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
 - [How to run the automated tests](#how-to-run-the-automated-tests)
 - [Standard test data](#standard-test-data)
 - [Summary](#summary)
+- [What changed on 8 Dec 2026](#what-changed-on-8-dec-2026)
 - Cases by area:
-  - [FND · Platform foundations](#fnd--platform-foundations) (45)
-  - [SEC · Security and roles](#sec--security-and-roles) (38)
+  - [FND · Platform foundations](#fnd--platform-foundations) (46)
+  - [SEC · Security and roles](#sec--security-and-roles) (39)
   - [WAL · Wallet and history](#wal--wallet-and-history) (26)
-  - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (31)
+  - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (39)
   - [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) (20)
-  - [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) (29)
-  - [CUS · Customers and zones](#cus--customers-and-zones) (14)
-  - [ORD · Order lifecycle](#ord--order-lifecycle) (21)
-  - [ASG · Assignment and trips](#asg--assignment-and-trips) (12)
-  - [EXP · Expenses](#exp--expenses) (18)
-  - [OFF · Office website](#off--office-website) (23)
-  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (56)
-  - [HLD · One-holder rule](#hld--one-holder-rule) (25)
-  - [STR · Store receive](#str--store-receive) (13)
-  - [CNF · Customer confirmation page](#cnf--customer-confirmation-page) (50)
-  - [CAS · Cases](#cas--cases) (13)
-  - [MSG · Messaging](#msg--messaging) (23)
+  - [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) (30)
+  - [CUS · Customers and zones](#cus--customers-and-zones) (19)
+  - [ORD · Order lifecycle](#ord--order-lifecycle) (22)
+  - [ASG · Assignment and trips](#asg--assignment-and-trips) (17)
+  - [EXP · Expenses](#exp--expenses) (19)
+  - [OFF · Office website](#off--office-website) (27)
+  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (71)
+  - [HLD · One-holder rule](#hld--one-holder-rule) (29)
+  - [CYL · Cylinder identity](#cyl--cylinder-identity) (21)
+  - [STR · Store receive](#str--store-receive) (15)
+  - [CNF · Customer confirmation page](#cnf--customer-confirmation-page) (63)
+  - [CAS · Cases](#cas--cases) (21)
+  - [MSG · Messaging](#msg--messaging) (36)
   - [REF · Refills](#ref--refills) (34)
-  - [DAY · Day-end Excel](#day--day-end-excel) (27)
-  - [SET · Pilot setup and reset](#set--pilot-setup-and-reset) (14)
-  - [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) (34)
-  - [MIG · Migrations and data safety](#mig--migrations-and-data-safety) (21)
+  - [DAY · Day-end Excel](#day--day-end-excel) (28)
+  - [SET · Pilot setup and reset](#set--pilot-setup-and-reset) (15)
+  - [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) (37)
+  - [MIG · Migrations and data safety](#mig--migrations-and-data-safety) (25)
   - [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) (20)
 - [Traceability](#traceability)
 - [Spec questions and how they were settled](#spec-questions-and-how-they-were-settled)
@@ -103,7 +105,7 @@ Run the cases of every increment a release contains: Inc 1 from the first releas
 
 ## How to run the automated tests
 
-The automated tests live in `apps/api/test`, plus the pure-function tests of the shared packages (`packages/*/src/__tests__`), which the API's unit run includes. CI (`.github/workflows/ci.yml`) runs the API unit tests and database tests, with PostGIS and Redis services, on pull requests to `main` and on pushes to `main` and `claude/**`.
+The automated tests live in `apps/api/test`, plus the pure-function tests of the shared packages (`packages/*/src/__tests__`), which the API's unit run includes, and the website's own tests (`apps/admin-web/src/**/__tests__`). CI (`.github/workflows/ci.yml`) runs the API unit tests and database tests, with PostGIS and Redis services, on pull requests to `main` and on pushes to `main` and `claude/**`.
 
 1. Start the test database (PostgreSQL with PostGIS on port 55432) and Redis (port 56379). Their data lives in memory, so every `down` and `up` starts clean.
 
@@ -146,7 +148,7 @@ The automated tests live in `apps/api/test`, plus the pure-function tests of the
 
 5. Also part of these runs:
    - The migration suites in `apps/api/test/migrations` run with the other database suites (`npm run test:e2e -- test/migrations` runs only them). Their helpers build old-style and fresh scratch databases and drop them afterwards.
-   - `npm test` in `apps/api` also runs the shared packages' tests (`packages/*/src/__tests__`). The mobile app has no test runner of its own: its rules are checked by API unit tests that load the app's modules (for example UXQ-011 and UXQ-015). The office website's rules are checked the same way (`test/unit/ui/admin-web-*.spec.ts`), and `npm test -w @smartfleet/admin-web` runs the website's own jest suite.
+   - `npm test` in `apps/api` also runs the shared packages' tests (`packages/*/src/__tests__`). The mobile app has no test runner of its own: its rules are checked by API unit tests that load the app's modules (for example UXQ-011 and UXQ-015). The office website's rules are checked the same way (`test/unit/ui/admin-web-*.spec.ts`), and `npm test -w @smartfleet/admin-web` runs the website's own jest suite (its tests count for the "Test file" column too).
    - The nightly wallet check after all database suites (WAL-020): `test/money/wallet-check.teardown.ts`, the `globalTeardown` of `test/jest-e2e.json`. It fails the run when any wallet's ledger sum differs from its balance.
 
 The "Test file" of an automated case lists the files whose test names start with its ID. A regression case for an Increment 1 review finding (its note names the finding) lists instead the files whose test names start with "REV" and that finding, of its own kind: API cases the database suites, unit cases the others. A case whose note names a describe block ("Its tests are the describe …") lists the files that hold that describe, in the same way. An automated case with no such test yet keeps the path its writer suggested and is marked "Not automated yet." in its note.
@@ -200,17 +202,19 @@ One delivery cost per order, set per distributor and zone, whatever cylinders th
 
 ### Customers
 
-| Short name | Name | Distributor | Zone | Phone |
+| Short name | Name | Distributor | Zone | Mobile number (main) |
 |---|---|---|---|---|
 | C1 | Sana | Ahmed Gas | North | Typed as "0300 1234567", stored as +923001234567 |
 | C2 | Usman | Ahmed Gas | South | +923217654321 (0321 7654321) |
 | C3 | Hina | Bilal Gas | South | +923009876543 (0300 9876543) |
 
+Each customer's phone is the main number, shown in the apps as "Mobile number". A customer may also have a second number, and other people may answer for a customer (the extra fixtures U2 and OP1).
+
 These phones are reserved for the standard data. A case that needs a free number uses another one. On the customer page, the shop's number is Ahmed Gas's sign-in phone (0321 1234567), never Sana's.
 
 ### Cylinders
 
-All full, all at Ahmed Gas Store. Cylinder numbers have their own form, `AG-C0042` (C for cylinder), so they never read like an order number such as `AG-0142`; a driver or the shop may type `42`, `0042`, `C0042` or `AG-C0042` (G16-02, a default the owner may still change before labels are printed):
+All full, all at Ahmed Gas Store. The 35 standard cylinders carry old-style labels, `AG-C0001` to `AG-C0035`, with no stamps yet, as the pilot setup's test file registers them. They are typed as `42`, `0042`, `C0042` or `AG-C0042`. New cylinders are known by maker and stamped serial and shown as "ALP 240225"; their QR holds the serial (owner decision 2026-12-08):
 
 | Numbers | Size | Count |
 |---|---|---|
@@ -220,6 +224,15 @@ All full, all at Ahmed Gas Store. Cylinder numbers have their own form, `AG-C004
 | | **Total** | **35** |
 
 Orders keep the form `AG-0001`, top-ups `AG-T001` and refills `AG-R001`, each numbered from 1 per distributor.
+
+### Cylinder makers
+
+The office keeps the list of makers; shops pick from it and never type one.
+
+| Short name | Maker |
+|---|---|
+| ALP | Alpha Cylinders |
+| BET | Beta Cylinders |
 
 ### Refill station
 
@@ -238,6 +251,12 @@ Title "Smart Fleet (Pvt) Ltd", IBAN PK00TEST0000000000000000.
 | BG-C0001 to BG-C0003 | Bilal Gas's own cylinders | DRV, HLD, STR, DAY, SEC |
 | D1 | The delivered X1 order the confirmation cases start from | CNF, CAS, MSG |
 | City Gas (CG), Noor Gas (NG) | Distributors the office cases create | OFF |
+| U2 | Usman's second number +923217650000 (0321 7650000), a team phone that is not a login | CUS, CNF, MSG, RHS |
+| OP1 | Ali, Sana's son, +923012345678 (0301 2345678), saved as an "other person" on Sana | CNF, CAS, MSG |
+| S1 | Stamped cylinders ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25, T.W 13.5, 13.8 and 13.6 kg) in Ahmed Gas Store: one serial, two makers | CYL, DRV, HLD |
+| P0 | A test screenshot in the shop phone's gallery | TOP, RHS |
+
+The staff numbers of the staff-number cases are the six sign-in phones under People.
 
 Fixtures that mark a cylinder damaged (FAULTY) or lost (LOST) set the state directly: no pilot route does that before the Inc 3 day-end fixes (G06-07).
 
@@ -255,7 +274,7 @@ Fixtures that mark a cylinder damaged (FAULTY) or lost (LOST) set the state dire
 
 Other totals the cases use: X1 + Y1 leaves Rs 4,350; X1 + X2 + Y1 leaves Rs 3,950; five X1 orders leave Rs 3,750; a quote for 10 × 15 kg in North is Rs 250, the same as X1. The rehearsal day ends at Rs 5,700, with Rs 1,300 of delivery costs taken.
 
-Money moves only four ways: an approved top-up, the delivery cost taken when an order is placed, its return on a cancel before delivery has started, and an office correction for a genuine mistake. There are no holds, no charge on delivery, no refund once delivery has started, no refill money and no refund for a customer's "Not received". The cases that touch these prove they are off.
+Money moves only four ways: an approved top-up (approved only once its screenshot is attached), the delivery cost taken when an order is placed, its return on a cancel before delivery has started, and an office correction for a genuine mistake. There are no holds, no charge on delivery, no refund once delivery has started, no refill money and no refund for a customer's "Not received". The cases that touch these prove they are off.
 
 ## Summary
 
@@ -263,56 +282,76 @@ Money moves only four ways: an approved top-up, the delivery cost taken when an 
 
 | Area | Cases | P1 | P2 | P3 | Inc 1 | Inc 2 | Inc 3 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [FND · Platform foundations](#fnd--platform-foundations) | 45 | 15 | 26 | 4 | 40 | 4 | 1 |
-| [SEC · Security and roles](#sec--security-and-roles) | 38 | 29 | 9 | 0 | 36 | 1 | 1 |
+| [FND · Platform foundations](#fnd--platform-foundations) | 46 | 15 | 27 | 4 | 40 | 5 | 1 |
+| [SEC · Security and roles](#sec--security-and-roles) | 39 | 30 | 9 | 0 | 37 | 1 | 1 |
 | [WAL · Wallet and history](#wal--wallet-and-history) | 26 | 13 | 11 | 2 | 26 | 0 | 0 |
-| [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 31 | 17 | 13 | 1 | 31 | 0 | 0 |
+| [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 39 | 21 | 17 | 1 | 39 | 0 | 0 |
 | [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) | 20 | 14 | 5 | 1 | 20 | 0 | 0 |
-| [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) | 29 | 19 | 9 | 1 | 27 | 1 | 1 |
-| [CUS · Customers and zones](#cus--customers-and-zones) | 14 | 4 | 10 | 0 | 13 | 1 | 0 |
-| [ORD · Order lifecycle](#ord--order-lifecycle) | 21 | 6 | 14 | 1 | 21 | 0 | 0 |
-| [ASG · Assignment and trips](#asg--assignment-and-trips) | 12 | 8 | 4 | 0 | 12 | 0 | 0 |
-| [EXP · Expenses](#exp--expenses) | 18 | 3 | 15 | 0 | 18 | 0 | 0 |
-| [OFF · Office website](#off--office-website) | 23 | 4 | 18 | 1 | 19 | 4 | 0 |
-| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 56 | 28 | 24 | 4 | 8 | 45 | 3 |
-| [HLD · One-holder rule](#hld--one-holder-rule) | 25 | 14 | 8 | 3 | 1 | 20 | 4 |
-| [STR · Store receive](#str--store-receive) | 13 | 7 | 5 | 1 | 0 | 13 | 0 |
-| [CNF · Customer confirmation page](#cnf--customer-confirmation-page) | 50 | 13 | 33 | 4 | 0 | 50 | 0 |
-| [CAS · Cases](#cas--cases) | 13 | 2 | 11 | 0 | 0 | 13 | 0 |
-| [MSG · Messaging](#msg--messaging) | 23 | 2 | 21 | 0 | 0 | 23 | 0 |
+| [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) | 30 | 20 | 9 | 1 | 27 | 2 | 1 |
+| [CUS · Customers and zones](#cus--customers-and-zones) | 19 | 5 | 13 | 1 | 13 | 6 | 0 |
+| [ORD · Order lifecycle](#ord--order-lifecycle) | 22 | 7 | 14 | 1 | 21 | 1 | 0 |
+| [ASG · Assignment and trips](#asg--assignment-and-trips) | 17 | 10 | 7 | 0 | 12 | 5 | 0 |
+| [EXP · Expenses](#exp--expenses) | 19 | 3 | 16 | 0 | 19 | 0 | 0 |
+| [OFF · Office website](#off--office-website) | 27 | 4 | 20 | 3 | 19 | 8 | 0 |
+| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 71 | 32 | 34 | 5 | 8 | 60 | 3 |
+| [HLD · One-holder rule](#hld--one-holder-rule) | 29 | 16 | 9 | 4 | 1 | 24 | 4 |
+| [CYL · Cylinder identity](#cyl--cylinder-identity) | 21 | 8 | 10 | 3 | 0 | 21 | 0 |
+| [STR · Store receive](#str--store-receive) | 15 | 7 | 6 | 2 | 0 | 15 | 0 |
+| [CNF · Customer confirmation page](#cnf--customer-confirmation-page) | 63 | 18 | 41 | 4 | 0 | 63 | 0 |
+| [CAS · Cases](#cas--cases) | 21 | 5 | 16 | 0 | 0 | 21 | 0 |
+| [MSG · Messaging](#msg--messaging) | 36 | 10 | 26 | 0 | 0 | 36 | 0 |
 | [REF · Refills](#ref--refills) | 34 | 15 | 19 | 0 | 12 | 0 | 22 |
-| [DAY · Day-end Excel](#day--day-end-excel) | 27 | 15 | 10 | 2 | 0 | 0 | 27 |
-| [SET · Pilot setup and reset](#set--pilot-setup-and-reset) | 14 | 10 | 3 | 1 | 2 | 0 | 12 |
-| [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 34 | 1 | 26 | 7 | 30 | 3 | 1 |
-| [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 21 | 19 | 2 | 0 | 19 | 1 | 1 |
+| [DAY · Day-end Excel](#day--day-end-excel) | 28 | 16 | 10 | 2 | 0 | 0 | 28 |
+| [SET · Pilot setup and reset](#set--pilot-setup-and-reset) | 15 | 10 | 4 | 1 | 2 | 0 | 13 |
+| [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 37 | 1 | 29 | 7 | 30 | 6 | 1 |
+| [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **607** | **278** | **296** | **33** | **335** | **179** | **93** |
+| **Total** | **719** | **323** | **354** | **42** | **345** | **279** | **95** |
 
 ### Cases by type
 
 | Type | Who runs it | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 74 | 19 | 42 | 13 |
-| AUTO-API | Developers and CI: HTTP against a real test database | 385 | 223 | 154 | 8 |
-| MAN-SHOP | A tester with the shop app on a phone | 60 | 14 | 42 | 4 |
-| MAN-DRIVER | A tester with the driver app on a phone | 22 | 5 | 14 | 3 |
-| MAN-WEB | An office user on the website | 47 | 7 | 35 | 5 |
+| AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 85 | 19 | 52 | 14 |
+| AUTO-API | Developers and CI: HTTP against a real test database | 467 | 265 | 191 | 11 |
+| MAN-SHOP | A tester with the shop app on a phone | 61 | 15 | 41 | 5 |
+| MAN-DRIVER | A tester with the driver app on a phone | 31 | 6 | 21 | 4 |
+| MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
 | MAN-OPS | Engineering or operations: bank app, command line, server or database | 11 | 9 | 2 | 0 |
-| **Total** |  | **607** | **278** | **296** | **33** |
+| **Total** |  | **719** | **323** | **354** | **42** |
 
 ### Cases by increment
 
 | Increment | What it covers | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| Inc 1 | Foundations, money and expenses | 335 | 158 | 159 | 18 |
-| Inc 2 | Driver flow on scans, store receive and customer confirmation | 179 | 66 | 102 | 11 |
-| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 93 | 54 | 35 | 4 |
-| **Total** |  | **607** | **278** | **296** | **33** |
+| Inc 1 | Foundations, money and expenses | 345 | 163 | 164 | 18 |
+| Inc 2 | Driver flow on scans, store receive and customer confirmation | 279 | 105 | 154 | 20 |
+| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 95 | 55 | 36 | 4 |
+| **Total** |  | **719** | **323** | **354** | **42** |
+
+## What changed on 8 Dec 2026
+
+The owner's changes of 8 Dec 2026 (changes 1 to 9; [CHANGELOG.md](CHANGELOG.md), "Owner batch, 2026-12-08") added 119 cases (106 for the changes and 13 for the fixes of the review that followed), changed 108 and retired 7. A retired case's number stays a gap and is never reused. Each new case's note starts "Batch 2026-12-08, change N." (a review case's "Batch 2026-12-08, review."), and the tests of the batch are named with these IDs (a review regression test adds its finding after the ID, "RV-…"). A case is listed once, under the first change it follows.
+
+| Change | What | New cases | Changed cases | Retired cases |
+|---|---|---|---|---|
+| 1 | One trip carries many orders | FEE-031, ORD-023, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-024, DRV-061, DRV-062, DRV-063, DRV-064, HLD-026, STR-014 | ASG-009, ASG-012, DRV-014, DRV-016, DRV-041, DRV-044, HLD-021, RHS-007 | — |
+| 2 | Fewer at the door | OFF-025, DRV-065, DRV-066, DRV-071, DRV-073, HLD-028, STR-015, CNF-059, MIG-023 | FND-001, DRV-021, DRV-025, DRV-046, HLD-005, HLD-007, STR-013, CNF-011 | — |
+| 2b | Undo a hand-over | DRV-067, DRV-068, DRV-069, DRV-070, DRV-072, HLD-027, HLD-029 | DRV-008, DRV-027, RHS-011 | — |
+| 3 | "Customer had none" | CAS-014, CAS-015, CAS-016, CAS-020 | DRV-031, CAS-010, CAS-011, CAS-012 | — |
+| 4 | "Finish without answer" | CAS-017, CAS-018, CAS-019, MSG-042, MIG-024 | CNF-001, CNF-002, CNF-037, CAS-007, RHS-012, RHS-013, RHS-020 | — |
+| 5 | Text replies | MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-033, MSG-034 | CNF-025, CNF-030, CNF-039, MSG-005, MSG-014 | — |
+| 6 | Who sends the link | MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-040 | CNF-003, CNF-004, CNF-005, CNF-006, CNF-022, CNF-028, CNF-040, CNF-041, CNF-042, CNF-044, CNF-045, CNF-049, CAS-009, CAS-013, MSG-001, MSG-003, MSG-004, MSG-007, MSG-008, MSG-009, MSG-010, MSG-011, MSG-012, MSG-017, MSG-021 | MSG-015, MSG-016, MSG-018, MSG-019, MSG-020, MSG-022, MSG-023 |
+| 7 | Second number and other people | CUS-015, CUS-016, CUS-017, CUS-018, CUS-019, OFF-026, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CAS-021, MSG-041, MIG-025 | SEC-013, CUS-013, RHS-004, RHS-014 | — |
+| 8 | Cylinder identity | FND-046, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, DAY-028, SET-015, MIG-022 | FND-027, DRV-032, DRV-033, DRV-034, DRV-035, HLD-004, HLD-016, STR-001, STR-012, REF-014, REF-025, REF-034, DAY-001, DAY-006, DAY-007, DAY-019, DAY-020, SET-007, SET-009, SET-012, UXQ-032, MIG-011, RHS-009, RHS-018, RHS-019 | — |
+| 9 | Screenshots can be added later | TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019 | SEC-027, TOP-002, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-026, TOP-029, UXQ-027, UXQ-029, RHS-002, RHS-003 | — |
+| All | Across the batch | UXQ-035, UXQ-036, UXQ-037 | FND-008, SEC-011, SEC-012, OFF-002, RHS-001 | — |
+| Review | The review of the batch (fixed 2026-12-09, its cases 2026-12-10) | SEC-039, OFF-027, DRV-074, DRV-075, CYL-018, CYL-019, CYL-020, CYL-021, CNF-060, CNF-061, CNF-062, CNF-063, MSG-043 | — | — |
 
 ## FND · Platform foundations
 
-The public app config, the settings registry, the error envelope and catalogue, the app-version gate, the audit log, files, idempotency, health checks, daily-job time zones and the shared-utils helpers. 45 cases: P1 15 · P2 26 · P3 4.
+The public app config, the settings registry, the error envelope and catalogue, the app-version gate, the audit log, files, idempotency, health checks, daily-job time zones and the shared-utils helpers. 46 cases: P1 15 · P2 27 · P3 4.
 
 ### FND-001 · GET /app/config works without a token and returns the default public settings
 
@@ -325,6 +364,7 @@ Steps:
 1. Send GET /api/v1/app/config with no Authorization header and no X-App-\* headers.
 2. Send the same request again with the header Authorization: Bearer garbage.
 3. Compare the body with the registry defaults in API_CONTRACT §6.
+4. As SA1, switch cylinders.shopRegistration.enabled off (with a reason); GET /api/v1/app/config; switch it on again and GET it.
 
 Expect:
 
@@ -334,8 +374,9 @@ Expect:
 - Money is sent as digit strings: topup.minPaisa "50000", topup.maxPaisa "5000000", topup.quickAmountsPaisa ["200000", "500000", "1000000"], wallet.lowBalancePaisa "100000". wallet.capPaisa is null. topup.checkingHours is { from: "09:00", to: "21:00" }.
 - support is { phone: null, whatsApp: null, hours: "9am–9pm" }; environment is "test"; training is false; links.updateUrl is null.
 - The body holds no non-public setting: no lockedRoles, otpLogin, onAmountMismatch, maxPendingPerDistributor, secondApproval, refill deliveryCost or deliveryStrategy, and no company account title or IBAN.
+- Step 4: features.addCylinders is false while the switch is off and true again after; features.partialDelivery stays true.
 
-Spec: ADR-03; ADR-04; ADR-12; ADR-21; API_CONTRACT §1.1, §1.2, §5.2, §6, §7.1 · Test file: `apps/api/test/foundation/app-config.e2e-spec.ts`
+Spec: ADR-03; ADR-04; ADR-12; ADR-21; API_CONTRACT §1.1, §1.2, §5.2, §6, §7.1; API_CONTRACT §11.2, §11.8 · Test file: `apps/api/test/foundation/app-config.e2e-spec.ts`
 
 Note: The docs don't say a bad token on a public route is ignored; assumed, so a phone holding an old token can still read the update gate. topup.account is public only to distributors (served by GET /payments/topup-info, not here). Money fields in PublicAppConfig are assumed to follow §1.1 (digit strings).
 
@@ -516,11 +557,12 @@ Expect:
 
 - Every code has an HTTP status from 400 to 599 and a non-empty English message. Neither map has a missing or an extra key.
 - The statuses match §2.3, for example FEATURE_DISABLED 403, APP_UPDATE_REQUIRED 426, PAYMENT_WEBHOOK_DISABLED 410, FILE_TYPE_NOT_ALLOWED 415, FILE_TOO_LARGE 413, STORE_OUTSIDE_ZONES 422, TOPUP_ACCOUNT_NOT_CONFIGURED 503, RATE_LIMITED 429, CONFIRM_LINK_INACTIVE 410, DAY_SHEET_NOT_UPLOADED 409 ('Upload the filled sheet first.') and DAY_SHEET_OUTDATED 422.
+- The batch's 13 codes are in the snapshot with their statuses: GIVE_SHORT, DELIVERY_NONE_GIVEN, SCAN_NOT_GIVEN_THIS_VISIT, CONFIRM_SEND_LIMIT, CLIENT_PHONE_IS_STAFF, CYLINDER_PICK_MAKER, CYLINDER_ALREADY_REGISTERED, CYLINDER_STAMPS_LOCKED, CYLINDER_MAKER_ARCHIVED, CYLINDER_MAKER_NAME_TAKEN, CYLINDER_MAKER_SHORT_TAKEN, CYLINDER_MAKER_SHORT_LOCKED and TOPUP_PROOF_REQUIRED, all 409 (157 codes in all); SCAN_GIVEN_THIS_VISIT reads "You just delivered this one. Given by mistake? Tap Undo."
 - Every {{param}} has a documented details key, for example WALLET_INSUFFICIENT_BALANCE {{required}} and {{balance}} ↔ requiredPaisa and balancePaisa; AUTH_WRONG_APP {{app}} ↔ details.app; FILE_TOO_LARGE {{maxMb}} ↔ maxMb. ERROR_DETAIL_KEYS matches the §2.3 details table for every code.
 - The mobile resource and the admin-web errors namespace each equal ERROR_MESSAGE_EN plus the client codes NETWORK_OFFLINE, NETWORK_TIMEOUT and UNKNOWN (ClientErrorCode, §2.1) with the §2.3 client texts. The texts are imported, not copied.
 - No AUTH\_\* message contains "OTP" or "one-time code", in any letter case.
 
-Spec: ADR-18; API_CONTRACT §2.1, §2.3, §8.6 (Shared rules), Appendix A; UX_MOBILE §3.2; UX_ADMIN §1.6, §1.7 · Test file: `apps/api/test/unit/error-catalogue.spec.ts`
+Spec: ADR-18; API_CONTRACT §2.1, §2.3, §8.6 (Shared rules), Appendix A; UX_MOBILE §3.2; UX_ADMIN §1.6, §1.7, §11.2, §11.8, §11.9 · Test file: `apps/api/test/unit/error-catalogue.spec.ts`
 
 ### FND-009 · The apps fill error messages from details and show \*Paisa values as rupees
 
@@ -942,7 +984,7 @@ Spec: API_CONTRACT §1.1 (whole rupees); UX_MOBILE §3.7 (Rupee input); UX_ADMIN
 
 Note: Only "5,000" → 500000 is in the docs. Returning null for bad input (rather than throwing) is assumed, so the field can show its own error. "0" parses; each screen decides whether 0 is allowed (prices allow Rs 0, top-ups don't).
 
-### FND-027 · formatNo makes the human numbers from the distributor code, and parseCylinderNo reads typed cylinder numbers
+### FND-027 · formatNo makes the human numbers from the distributor code, and parseCylinderNo reads typed old cylinder labels
 
 **P2** · AUTO-UNIT · Inc 1 · Role: DEVELOPER
 
@@ -961,6 +1003,8 @@ Expect:
 - Step 2: '42', '0042', 'c0042', 'AG-C0042', ' ag-c 0042 ' and '۴۲' → { code: 'AG', shortNo: 42 }; 'AG-0042' (the order form), 'BG-C0042' (another code), '0', '1234567' and 'C' → null; 'AG-C0042' with no code → { code: 'AG', shortNo: 42 }.
 
 Spec: ADR-22; README (Conventions: human numbers); API_CONTRACT §1.1 (human numbers, typed cylinder numbers) · Test file: `packages/shared-utils/src/__tests__/numbers.spec.ts`
+
+Note: Since 2026-12-08 AG-C0042 is the old label of a cylinder without stamps; a cylinder with stamps is shown by maker and serial ("ALP 240225"), with the helpers of FND-046.
 
 ### FND-028 · formatWhen shows Karachi time as Today, Yesterday or a short date
 
@@ -1362,9 +1406,37 @@ Spec: API_CONTRACT §1.2 (X-App-Version, recorded per user), §1.4 (AppStatus), 
 
 Note: Follow-up of the Inc 2/3 review fixes (CHANGELOG, "Inc 2/3 follow-ups, 2026-10-25"). Before it no session recorded an app version, so the switch-over checked Help on every pilot phone. The write is a raw UPDATE of users.app_variant, app_version and app_seen_at, so updated_at keeps meaning a change to the user (OFF-020 proves it on the database).
 
+### FND-046 · Cylinder labels and serials: format, read, normalise and compare
+
+**P2** · AUTO-UNIT · Inc 2 · Role: Developer (unit test)
+
+Before: The cylinder helpers of packages/shared-utils (cylinders.ts).
+
+Steps:
+
+1. normalizeSerial on a QR read and typed entries: case, spaces, dashes, Urdu and Arabic-Indic digits, full-width letters, a stamp word ("S.NO 240225").
+2. normalizeSerial on 'AB', a 41-character text, 'ABCDEF' and 'https://example.com/c/1'.
+3. Key a maker name; read and suggest a short name ('Fast Gas' gives 'FAS').
+4. formatCylinderLabel for a cylinder with a maker, an old one and one with only a QR value; compareCylinders on a mixed list.
+5. readCylinderEntry on 'FAS 240225', 'FAS-240225', 'FAS240225', '240225', 'AG-C0042', 'C0042' and '42'.
+6. Read test months ('12.25', '2025-12', '12/2025') and tare weights ('13.5', '13.25', '0.5').
+
+Expect:
+
+- Step 1: each gives the same serial, with the stamp word dropped.
+- Step 2: each is refused (too short, too long, no digit, a web address).
+- Step 3: name keys ignore case and spaces; the short name is 2 to 6 capitals or digits, a letter first.
+- Step 4: 'FAS 240225'; 'AG-C0042'; the QR value. Old labels sort by number first, then labels by maker and serial.
+- Step 5: every reading, most specific first: the label, the old full and short forms, the bare serial.
+- Step 6: '12.25' shows the month as stamped; a month in range; a tare of one decimal from 1.0 to 150.0 ('13.25' and '0.5' refused).
+
+Spec: ADR-27; ADR-22; API_CONTRACT §1.1, §11.8 · Test file: `packages/shared-utils/src/__tests__/cylinders.spec.ts`
+
+Note: Batch 2026-12-08, change 8. The old number helpers (formatNo, parseCylinderNo) keep their rules (FND-027).
+
 ## SEC · Security and roles
 
-Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts. 38 cases: P1 29 · P2 9 · P3 0.
+Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts. 39 cases: P1 30 · P2 9 · P3 0.
 
 ### SEC-001 · A distributor signs in with the phone typed in any normal form
 
@@ -1616,7 +1688,7 @@ Before: X1 placed by DA (balance Rs 4,750) and assigned to DR1 (trip planned). A
 
 Steps:
 
-1. As SA1, call: POST /orders (X2 body for C2), POST /orders/quote, POST /payments/topup-requests, POST /clients, GET /wallet, GET /wallet/statement, GET /ledger/balance, GET /distributor/home, GET /distributors/me and POST /filling-orders.
+1. As SA1, call: POST /orders (X2 body for C2), POST /orders/quote, POST /payments/topup-requests, POST /clients, GET /wallet, GET /wallet/statement, GET /ledger/balance, GET /distributor/home, GET /distributors/me, POST /filling-orders, DELETE /clients/\<C1>/contacts/\<any id> and POST /payments/\<any id>/proof.
 2. As SA1, call: POST /custody/scan { qrCode: "AG-C0001", eventType: "SCAN_OUT", tripId: DR1's trip }, PATCH /drivers/\<DR1>/location and GET /trips/mine.
 3. As SA1, PATCH /orders/\<X1>/status with { status: "DELIVERED" }.
 
@@ -1639,18 +1711,21 @@ Before: X1 placed by DA (balance Rs 4,750) and still waiting for a driver. DA ha
 Steps:
 
 1. As DA, call: GET /admin/wallets, GET /admin/summary, GET /orders/board, POST /orders/\<X1>/assign-driver { driverId: DR1 }, POST /payments/\<AG-T001>/approve, POST /admin/distributors/\<DA>/wallet/corrections, GET /settings, PATCH /settings/orders.maxCylindersPerOrder, GET /audit-logs, GET /users, POST /expenses, GET /reports/fuel-consumption, GET /stores, POST /custody/scan, GET /trips/mine, PATCH /drivers/\<DR1>/location, GET /distributors and POST /distributors (valid body).
-2. As DR1, call: POST /orders, POST /orders/quote, GET /wallet, POST /clients, GET /clients, POST /payments/topup-requests, GET /zones/locate, GET /admin/wallets, PATCH /settings/orders.maxCylindersPerOrder, GET /audit-logs, POST /expenses, GET /reports/fuel-consumption and GET /distributors.
+2. As DR1, call: POST /orders, POST /orders/quote, GET /wallet, POST /clients, GET /clients, POST /payments/topup-requests, GET /zones/locate, GET /admin/wallets, PATCH /settings/orders.maxCylindersPerOrder, GET /audit-logs, POST /expenses, GET /reports/fuel-consumption, GET /distributors, GET /clients/\<C1>/contacts, DELETE /clients/\<C1>/contacts/\<any id>, PATCH /clients/\<C1> { secondPhone }, and POST /payments/\<AG-T001>/proof.
+3. With confirmation.enabled on: as DA, POST /admin/messaging/sms-replies/simulate, POST /cylinder-makers, PATCH /cylinder-makers/\<any id>, GET /admin/cylinders?distributorId=\<DA>, and POST /orders/\<any id>/confirmation/send, /no-answer and /recipients. As DR1, the four office routes, POST /cylinders/register and PATCH /cylinders/\<any id>/stamps. As SA1, POST /orders/\<any id>/confirmation/no-answer.
+4. As SA1, DA and DR1, GET /cylinder-makers.
 
 Expect:
 
-- Every call: 403 PERMISSION_DENIED "Your account can't do this."
-- Nothing changed: AG-T001 still being checked; DA balance Rs 4,750; no correction or expense row; the setting still 30; X1 still waiting for a driver.
+- Steps 1 to 3: every call 403 PERMISSION_DENIED "Your account can't do this.", before any record is read.
+- Nothing changed: AG-T001 still being checked; DA balance Rs 4,750; no correction or expense row; the setting still 30; X1 still waiting for a driver. No maker, inbound message or confirmation is written.
+- Step 4: 200 for every signed-in role.
 
-Spec: ADR-02; ADR-04 (reports office only); API_CONTRACT §3.1, §7.2, §7.6, §7.8, §7.9, §7.12, §7.13, §8.6 (Access: a DISTRIBUTOR can't call /custody/scan) · Test file: `apps/api/test/security/roles.e2e-spec.ts`
+Spec: ADR-02; ADR-04 (reports office only); API_CONTRACT §3.1, §7.2, §7.6, §7.8, §7.9, §7.12, §7.13, §8.6 (Access: a DISTRIBUTOR can't call /custody/scan); API_CONTRACT §11.5, §11.6, §11.7, §11.8, §11.9 · Test file: `apps/api/test/security/roles.e2e-spec.ts`
 
-### SEC-013 · DA can't see or cancel DB's orders (404)
+### SEC-013 · DA can't see or cancel DB's orders, or read the other people of DB's customers (404)
 
-**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA)
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA, DB), SUPER_ADMIN (SA1)
 
 Before: DB has one order BG-0001 for C3 "Hina" (1 × 11.8 kg, cost Rs 300), placed after SA1 approved DB's Rs 500 top-up; DB balance Rs 200. DA has order X1.
 
@@ -1660,6 +1735,7 @@ Steps:
 2. As DA, POST /api/v1/orders/\<BG-0001 id>/cancel with { reasonCode: "WRONG_ORDER" } and an Idempotency-Key.
 3. As DA, GET /api/v1/orders and GET /api/v1/orders?tab=active.
 4. As DB, GET /api/v1/orders/\<BG-0001 id> and GET /api/v1/wallet.
+5. As DA and as SA1, GET /api/v1/clients/\<C1>/contacts. As DA, GET /api/v1/clients/\<C3 Hina>/contacts and those of an unknown client; DELETE /api/v1/clients/\<C3>/contacts/\<any id>; DELETE /api/v1/clients/\<C1>/contacts/\<an unknown id>.
 
 Expect:
 
@@ -1667,8 +1743,9 @@ Expect:
 - Step 2: 404 NOT_FOUND. BG-0001 still waits for a driver with its cost paid, and no CREDIT_ORDER_REVERSAL row is written.
 - Step 3: only AG- orders; BG-0001 never appears.
 - Step 4: DB still sees BG-0001 unchanged, and DB's balance is still Rs 200.
+- Step 5: the owning shop and the office read the list (200, empty here); another shop's customer, and an unknown one, answer 404 CLIENT_NOT_FOUND, the delete too; an unknown person of DA's own customer answers 404 NOT_FOUND. No client.contact_remove row is written.
 
-Spec: ADR-02; ADR-07; API_CONTRACT §3.2 (canSeeOrder), §7.6 (GET /orders/:id, /tracking, cancel) · Test file: `apps/api/test/security/roles.e2e-spec.ts`
+Spec: ADR-02; ADR-07; API_CONTRACT §3.2 (canSeeOrder), §7.6 (GET /orders/:id, /tracking, cancel); API_CONTRACT §11.7 · Test file: `apps/api/test/security/roles.e2e-spec.ts`
 
 ### SEC-014 · DA can't read DB's wallet, statement or top-ups
 
@@ -1991,7 +2068,7 @@ Spec: ADR-02; API_CONTRACT §3.3, §3.5, §7.2 (POST /users/:id/password: office
 
 **P2** · AUTO-API · Inc 1 · Role: DRIVER (DR1, DR2), SUPER_ADMIN (SA1), DISTRIBUTOR (DA)
 
-Before: Standard test data. DR1, DR2, SA1 and DA signed in. Note DR1's phone.
+Before: Standard test data. DR1, DR2, SA1 and DA signed in. Note DR1's phone. Object storage signs links for real (no bucket is needed).
 
 Steps:
 
@@ -2000,6 +2077,8 @@ Steps:
 3. As DR1, PATCH /api/v1/drivers/\<DR1 id>/profile { name: "Kashif Ali" }; then { phone: "0300 5556667" }; then PATCH /api/v1/drivers/\<DR2 id>/profile { name: "X" }.
 4. As SA1, PATCH /api/v1/drivers/\<DR1 id>/profile { name: "Kashif" }.
 5. As DR1, PATCH /api/v1/drivers/\<DR1 id>/vehicle and PATCH /api/v1/drivers/\<DR1 id>/availability with valid bodies.
+6. As SA1, upload a photo (purpose OTHER) and save its link on DR1's profile; store that link as signed two hours ago. Read DR1's photo with GET /drivers and GET /drivers/\<DR1> (SA1 and DR1), GET /users/me (DR1), GET /users/\<DR1's user> and GET /users?role=DRIVER; read the stored value.
+7. Save the driver with the photo the screen shows (a fresh link of it), as SA1 with the name and as DR1; then save a different photo; then remove it. Store an outside link (https://cdn.example.com/imran.jpg) on DR2 and read it.
 
 Expect:
 
@@ -2008,8 +2087,10 @@ Expect:
 - Step 3: the name change is 200. The phone change gives 403 USER_FIELD_OFFICE_ONLY "Ask the office to change this." and the phone is unchanged. DR2's profile gives 404 NOT_FOUND and is unchanged.
 - Step 4: 200, with a driver.update audit row holding the before and after names.
 - Step 5: 403 PERMISSION_DENIED for both (office only).
+- Step 6: every read answers a freshly signed link of the same photo (signed within minutes); reading never changes what is stored.
+- Step 7: the same photo saved again is no change (no driver.update row); a different photo is one audited change, and so is removing it (null); the outside link is answered as it is.
 
-Spec: ADR-02; API_CONTRACT §3.5, §7.2 (GET /drivers, GET /drivers/:id: office or the driver reading themselves; PATCH /drivers/:id/profile: a driver on themselves, name and photo only; /vehicle, /availability: office), Appendix B (driver.update) · Test file: `apps/api/test/security/drivers.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.5, §7.2 (GET /drivers, GET /drivers/:id: office or the driver reading themselves; PATCH /drivers/:id/profile: a driver on themselves, name and photo only; /vehicle, /availability: office), Appendix B (driver.update); ADR-28; API_CONTRACT §11.9 · Test file: `apps/api/test/foundation/driver-photo-url.e2e-spec.ts, apps/api/test/security/drivers.e2e-spec.ts`
 
 ### SEC-028 · A user can remove only their own push token
 
@@ -2262,6 +2343,34 @@ Expect:
 Spec: API_CONTRACT §3.6, §10.5 (one file at a time per API instance); UX_MOBILE §8.3 (S19) · Test file: `apps/api/test/review23/security/day-end-heavy-upload.e2e-spec.ts`
 
 Note: Regression case for review23 finding security-02 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 security-02 …". Before the fix any number of heavy sheets were parsed at once, with no rate limit, and held hundreds of MB of heap. The read gate's unit tests are apps/api/test/review23/security/day-end-read-gate.spec.ts; the shop app's "Try again" is apps/api/test/unit/ui/mobile-rev23-day-end.spec.ts. Confirming test: the same file's REV23-SEC-DAYEND-DOS tests.
+
+### SEC-039 · A driver's own photo must be his own picture upload, and a read signs only a picture of that driver or of the office
+
+**P1** · AUTO-API · Inc 1 · Role: DRIVER (DR1 Kashif, DR2 Imran), DISTRIBUTOR (DA), SUPER_ADMIN (SA1)
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard test data. Object storage signs links for real (no bucket is needed). DA has uploaded a top-up screenshot (purpose TOPUP_PROOF) and SA1 a picture (purpose OTHER); DR1 has no photo.
+
+Steps:
+
+1. As DR1, GET /files/\<DA's screenshot>/url.
+2. As DR1, PATCH /drivers/\<DR1>/profile { profilePictureUrl } with, in turn: the screenshot's uploads/ key, that key behind another host, the screenshot's signed link, a made-up uploads/ key, SA1's picture key and an outside link (https://cdn.example.com/kashif.jpg).
+3. As DR1, upload his own picture (purpose OTHER) and save it as his photo. Read it with GET /users/me, and GET /drivers/\<DR1> as DR1 and as SA1.
+4. As DR1, PATCH { name: 'Kashif K', profilePictureUrl: \<the link GET /users/me gave> }; then PATCH { profilePictureUrl: null }.
+5. Write into DR1's row directly, one at a time, as photos stored before the fix: the screenshot's key, an office expense receipt's link (purpose EXPENSE_RECEIPT), DR2's own picture key and a made-up key. Each time read DR1's photo with GET /users/me, GET /drivers/\<DR1> (DR1 and SA1), GET /users?role=DRIVER and GET /drivers.
+6. As SA1, upload a picture and save it on DR1's profile; read it as DR1 and as SA1. Store DR2's own picture on DR2's profile and read GET /drivers/\<DR2>. Store the outside link on DR1 and read GET /users/me.
+
+Expect:
+
+- Step 1: 404 FILE_NOT_FOUND: the screenshot isn't his to read.
+- Step 2: each answers 404 FILE_NOT_FOUND "We couldn't find this file. Upload it again."; the stored photo stays empty, no driver.update audit row is written and GET /users/me still has no photo.
+- Step 3: 200; the stored photo is his upload's link, and all three reads answer a freshly signed link of his key (with X-Amz-Signature).
+- Step 4: the name change keeps the stored photo as it was (the same photo is no change); removing it answers 200 and the photo is null.
+- Step 5: every read answers null for every value: a key that isn't a picture of that driver or of the office is never signed.
+- Step 6: the office's picture is signed for both readers; DR2's own picture on his own profile is signed; the outside link is answered as it is.
+
+Spec: ADR-28; ADR-02; owner decision 2026-12-08 (change 9); API_CONTRACT §7.2, §7.10, §11.9 · Test file: `apps/api/test/b1208/review/photo-oracle.e2e-spec.ts, apps/api/test/b1208/review/review-units.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-SEC-1 (= RV-SRV-2; CHANGELOG, B1208-REVIEW); its tests are named "SEC-039 RV-SEC-1 …". Before the fix, change 9's photo re-sign (SEC-027) signed any uploads/ key a driver wrote into his own photo, so he could read the shop's private top-up screenshot. The unit test checks how the key is found in a signed link, a bare key or another host.
 
 ## WAL · Wallet and history
 
@@ -2893,7 +3002,7 @@ Note: Regression case for review23 finding robustness-jobs-07 (CHANGELOG, "Inc 2
 
 ## TOP · Manual bank top-ups
 
-Top-up info and limits, telling the app you paid, the office approval against the bank app, bank references used once, amount mismatches, rejects, and the payment webhook switched off. 31 cases: P1 17 · P2 13 · P3 1.
+Top-up info and limits, telling the app you paid, the screenshot the office needs before approving (it can be added later), the office approval against the bank app, bank references used once, amount mismatches, rejects, and the payment webhook switched off. 39 cases: P1 21 · P2 17 · P3 1.
 
 ### TOP-001 · Top-up info comes from settings, and top-ups are closed while no company account is set
 
@@ -2929,11 +3038,11 @@ Steps:
 
 Expect:
 
-- Step 1: 201 PaymentDto {shortCode like 'AG-T001', status 'PENDING', stage 'BEING_CHECKED', amountPaisa '500000', creditedPaisa null, payerName 'Ahmed Raza', payerChannel 'EASYPAISA_APP', transactionId 'EP-123456789', proofUrl (a signed link)}.
+- Step 1: 201 PaymentDto {shortCode like 'AG-T001', status 'PENDING', stage 'BEING_CHECKED', amountPaisa '500000', creditedPaisa null, payerName 'Ahmed Raza', payerChannel 'EASYPAISA_APP', transactionId 'EP-123456789', proofUrl (a signed link), hasProof true, needsProof false, allowedActions ['ADD_PROOF']}.
 - Step 2: the request is first in the bare array; balance still '500000'; pendingTopupPaisa '500000', pendingTopupCount 1.
 - Step 3: provider 'BANK_MANUAL', provider_txn_id NULL, request_no = the next number for AG; no ledger row; one audit row topup.request with actor DA.
 
-Spec: ADR-09; API_CONTRACT §1.4 (PaymentDto.stage), §4.2, §7.9, §8.2, Appendix B; DATA_MODEL §3.2 (payments) · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: ADR-09; API_CONTRACT §1.4 (PaymentDto.stage), §4.2, §7.9, §8.2, Appendix B; DATA_MODEL §3.2 (payments); API_CONTRACT §11.9 · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
 
 ### TOP-003 · Top-up amount must be whole rupees within the limits set in settings
 
@@ -3050,19 +3159,19 @@ Before: Standard test data. DA has a pending request P with a screenshot file F.
 
 Steps:
 
-1. As SA1 and as DR1, POST /payments/topup-requests (valid body).
-2. As DB: GET /payments/\<P id>, GET /files/\<F id>/url, POST /payments/\<P id>/bank-proof.
+1. As SA1 and as DR1, POST /payments/topup-requests (valid body) and POST /payments/\<P id>/proof { proofFileId: F }.
+2. As DB: GET /payments/\<P id>, GET /files/\<F id>/url, POST /payments/\<P id>/bank-proof, POST /payments/\<P id>/proof { proofFileId: F }.
 3. As DA: GET /payments/\<P id>. As SA1: GET /payments/\<P id>.
 4. As DA, as DB and as DR1: GET /admin/topups, POST /payments/\<P id>/approve {bankReference: 'FT-1', bankAmountPaisa: 500000, bankTime: \<now>}, POST /payments/\<P id>/reject {reasonCode: 'OTHER', note: 'self reject'}.
 
 Expect:
 
-- Step 1: 403 PERMISSION_DENIED.
-- Step 2: 404 for each: NOT_FOUND for the payment and its bank proof, and FILE_NOT_FOUND for the file link, with the same body as for an unknown file.
+- Step 1: 403 PERMISSION_DENIED for each.
+- Step 2: 404 for each: NOT_FOUND for the payment, its bank proof and its proof, and FILE_NOT_FOUND for the file link, with the same body as for an unknown file.
 - Step 3: DA's PaymentDto has no bankReference, bankAmountPaisa, bankReceivedAt, reviewedBy or distributor; SA1's has them.
 - Step 4: 403 PERMISSION_DENIED; P stays PENDING; no ledger row.
 
-Spec: ADR-02; API_CONTRACT §3.1, §3.2 (canSeePayment), §5.8, §7.9, §7.10 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.1, §3.2 (canSeePayment), §5.8, §7.9, §7.10, §11.9 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-requests.e2e-spec.ts`
 
 ### TOP-009 · Add money on the phone: amount, how to pay, tell us you paid
 
@@ -3083,7 +3192,7 @@ Expect:
 - Step 1: 'Step 1 of 3' and 'How much do you want to add?'; the chips 'Rs 2,000', 'Rs 5,000', 'Rs 10,000' and 'Other amount' in two rows; 'Money is checked 9 am to 9 pm.'; no keyboard opens; Next can be tapped.
 - Step 2: 300 shows 'The minimum is Rs 500' and Next doesn't move on; the field's helper reads 'Rs 500 to Rs 50,000'. The chip then selects Rs 5,000 with a tick, and no chip moves.
 - Step 3: 'Step 2 of 3' and 'Pay Rs 5,000' with a copy icon beside it; the account name 'Smart Fleet (Pvt) Ltd' in bold with 'Check this name before sending.'; the IBAN in groups of 4 ('PK00 TEST 0000 0000 0000 0000') with 'Copy IBAN'; 'Copied' after each copy; the path 'Bank Transfer › \<the account's bank> › Paste IBAN'; 'We never send account numbers on WhatsApp.'; the strip 'Training · test money only' at the top.
-- Step 4: 'Step 3 of 3' and 'Tell us you paid'; the line 'Rs 5,000 · Easypaisa'; the name shows as 'Ahmed Raza' with the helper 'As Easypaisa shows it.'; no 'Amount sent' or 'Paid with' field, and no Transaction ID field until '+ Add more' is tapped; the screenshot shows a spinner, then a thumbnail with 'Remove'.
+- Step 4: 'Step 3 of 3' and 'Tell us you paid'; the line 'Rs 5,000 · Easypaisa'; the name shows as 'Ahmed Raza' with the helper 'As Easypaisa shows it.'; no 'Amount sent' or 'Paid with' field, and no Transaction ID field until '+ Add more' is tapped; before it is added the screenshot tile has the caption 'Needed to add the money'; then it shows a spinner, then a thumbnail with 'Remove'.
 - Step 5: the button shows 'Sending…', then the status screen opens with the message 'Sent for checking'. Back goes to Home, not to the form. Home shows 'Balance Rs 5,000' and 'Being checked Rs 5,000'.
 
 Spec: ADR-09; UX_MOBILE §2.2, §3.7, S2, S3, S4, S5; API_CONTRACT §7.9, §7.10
@@ -3130,7 +3239,7 @@ Steps:
 
 Expect:
 
-- Step 1: the big amount 'Rs 5,000' with the chip 'Being checked'; the timeline 'Sent' with a time, then 'Being checked' (current) with 'Usually within 1 hour, 9 am to 9 pm', then 'Added to your balance'.
+- Step 1: the big amount 'Rs 5,000' with the chip 'Being checked'; the timeline 'Sent' with a time, then 'Being checked' (current) with 'Usually within 1 hour, 9 am to 9 pm', then 'Added to your balance'; the row 'Screenshot added · Change'.
 - Step 2: 'Checking starts at 9 am.' (the configured start time, in 12-hour words).
 - Step 3: within 30 seconds the chip turns 'Added' and a card shows 'Balance now Rs 10,000'; the timeline is gone.
 - Step 4: the big amount 'Rs 4,500' with 'You told us Rs 5,000. Call office if this is wrong.' and a 'Call office' button.
@@ -3167,27 +3276,29 @@ Spec: ADR-09; API_CONTRACT §1.5 (TopupRejectReason), §8.2; UX_MOBILE §3.4, S6
 
 **P2** · AUTO-API · Inc 1 · Role: Super admin SA1 (API)
 
-Before: Fresh test DB. Waiting: DA Rs 2,000 sent 09:00; DB Rs 1,000 sent 09:15; DA Rs 3,000 sent 09:30 (payer 'Ahmed Raza', transaction ID 'EP-5566'). Approved today: one DA Rs 5,000 with bank reference 'FT-1111'. Rejected: one DB Rs 500.
+Before: Fresh test DB. Waiting: DA Rs 2,000 sent 09:00; DB Rs 1,000 sent 09:15; DA Rs 3,000 sent 09:30 (payer 'Ahmed Raza', transaction ID 'EP-5566'). Approved today: one DA Rs 5,000 with bank reference 'FT-1111'. Rejected: one DB Rs 500. The waiting requests have their screenshots.
 
 Steps:
 
 1. As SA1, GET /admin/topups?tab=to-check.
 2. GET with tab=approved, tab=rejected and tab=all.
 3. GET tab=all with q='Raza', q='EP-5566', q='FT-1111', q='Bilal', q='ft 1111' and q='ag-t001' (the approved request's short code, in lower case).
+4. Add a waiting request of DB for Rs 1,500 without a screenshot; GET tab=to-check again.
 
 Expect:
 
 - Step 1: items oldest first (DA 09:00, DB 09:15, DA 09:30); counts {toCheck 3, approved 1, rejected 1}; approvedToday {count 1, totalPaisa '500000'}; each item has distributor {businessName, code} and allowedActions ['APPROVE', 'REJECT'].
 - Step 2: approved and rejected items newest first with allowedActions []; the approved item shows bankReference 'FT-1111' and creditedPaisa '500000'.
 - Step 3: each search returns only the matching requests (payer name, transaction ID, bank reference, distributor name). q='ft 1111' finds the FT-1111 request through the normalised reference, and q='ag-t001' finds only the approved request, by its short code in any letter case.
+- Step 4: that request has needsProof true and allowedActions ['REJECT']; the others keep ['APPROVE', 'REJECT']; toCheck is 4.
 
-Spec: API_CONTRACT §1.6, §7.9 (GET /admin/topups); UX_ADMIN §2.2 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-review.e2e-spec.ts`
+Spec: API_CONTRACT §1.6, §7.9 (GET /admin/topups); UX_ADMIN §2.2, §11.9 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-review.e2e-spec.ts`
 
 ### TOP-014 · Office 'Top-ups' page lists waiting requests in plain words and refreshes itself
 
 **P2** · MAN-WEB · Inc 1 · Role: Super admin SA1 (website); DA on the phone
 
-Before: The waiting and approved requests from TOP-013 exist. SA1 is signed in. DA has the shop app ready.
+Before: The waiting and approved requests from TOP-013 exist. SA1 is signed in. DA has the shop app ready. The three waiting ones have their screenshots.
 
 Steps:
 
@@ -3196,6 +3307,7 @@ Steps:
 3. Keep the page open. Ask DA to send a new Rs 2,000 request from the phone. Wait 20 seconds.
 4. Type 'Raza' in the search box.
 5. On a database with no waiting requests, open the page again.
+6. Ask DA to send one more request without its screenshot, and read its row.
 
 Expect:
 
@@ -3204,6 +3316,7 @@ Expect:
 - Step 3: the new request appears without reloading, and the count becomes 4.
 - Step 4: only Ahmed Raza's request stays in the list.
 - Step 5: one line, 'No top-ups to check', with a green tick and no second sentence.
+- Step 6: its row shows the chip 'No screenshot' in place of 'Review', with no late warning.
 
 Spec: UX_ADMIN §1.5, §1.7 (polling), §1.9, §2.2; API_CONTRACT §7.9
 
@@ -3211,7 +3324,7 @@ Spec: UX_ADMIN §1.5, §1.7 (polling), §1.9, §2.2; API_CONTRACT §7.9
 
 **P1** · AUTO-API · Inc 1 · Role: Super admin SA1 (API)
 
-Before: Standard test data. DA Rs 5,000 with one pending Rs 5,000 request P.
+Before: Standard test data. DA Rs 5,000 with one pending Rs 5,000 request P, sent with its screenshot.
 
 Steps:
 
@@ -3469,15 +3582,17 @@ Steps:
 2. As DA, POST /payments/topup {amountPaisa: 500000, provider: 'BANK_MANUAL'}.
 3. As DA, POST /payments/\<new id>/bank-proof {proofUrl: \<DA's uploaded key>}. As DB, the same call on DA's payment.
 4. As SA1, POST /payments/\<id>/verify with {approve: true}, then {approve: 'yes'}, then {approve: false}.
+5. As DA, POST /payments/\<id>/bank-proof again with the same key, then with a second uploaded key.
 
 Expect:
 
 - Step 1: 400 TOPUP_AMOUNT_TOO_SMALL 'The minimum top-up is Rs 500.'
 - Step 2: 201 {paymentId, formFields: {instructions}} where the instructions name 'Smart Fleet (Pvt) Ltd' and the IBAN from topup.account; the payment is BANK_MANUAL, PENDING, payerName null, provider_txn_id NULL.
-- Step 3: DA succeeds; DB gets 404 NOT_FOUND.
+- Step 3: DA succeeds (200) with one topup.proof_add audit row; DB gets 404 NOT_FOUND.
 - Step 4: approve true gives 400 TOPUP_BANK_REFERENCE_REQUIRED and adds nothing; 'yes' gives 400 VALIDATION_FAILED; false rejects it with rejectReasonCode 'OTHER' and rejectNote 'Call the office for the reason.', writes one topup.reject audit row (reason 'Rejected through the legacy verify route') and no ledger row.
+- Step 5: the same file answers 200 X-Already-Applied; the second file answers 409 TOPUP_NOT_PENDING with reviewedBy null.
 
-Spec: ADR-09; API_CONTRACT §7.9 (Legacy routes), Appendix A · Test file: `apps/api/test/money/payments-legacy.e2e-spec.ts`
+Spec: ADR-09; API_CONTRACT §7.9 (Legacy routes), Appendix A, §11.9 · Test file: `apps/api/test/money/payments-legacy.e2e-spec.ts`
 
 ### TOP-027 · The company bank account can't be changed over the API, only by the logged CLI
 
@@ -3528,7 +3643,7 @@ Note: Refusing a chip that isn't whole rupees is assumed from §1.1. The shop ap
 
 **P1** · MAN-WEB · Inc 1 · Role: SUPER_ADMIN (Owner); DISTRIBUTOR (Ahmed Gas) to check
 
-Before: Ahmed Gas has a Rs 2,000 top-up request waiting. Owner is on the website on a laptop. The bank list shows reference FT-3030, Rs 2,000, today at 11:00. Note Ahmed Gas's balance.
+Before: Ahmed Gas has a Rs 2,000 top-up request waiting, with its screenshot. Owner is on the website on a laptop. The bank list shows reference FT-3030, Rs 2,000, today at 11:00. Note Ahmed Gas's balance.
 
 Steps:
 
@@ -3589,6 +3704,198 @@ Expect:
 Spec: UX_MOBILE S5, S6 (Back to home), §2.2 (screen rules: Leave without saving?) · Test file: `apps/api/test/unit/ui/mobile-logic.spec.ts`
 
 Note: Regression case for review finding mobile-ux-02 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV mobile-ux-02 …". On a phone this is the flow of FEE-008 with Add money from Check and place.
+
+### TOP-032 · A request sent without a screenshot waits: the office can reject it but not approve it
+
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. DA Rs 5,000. topup.proofRequired on (the default).
+
+Steps:
+
+1. As DA, POST /payments/topup-requests { amountPaisa: 500000, payerName: 'Ahmed Raza', payerChannel: 'EASYPAISA_APP' } with no proofFileId.
+2. As SA1, GET the request, GET /admin/topups?tab=to-check and GET /admin/summary.
+3. As SA1, approve it with the bank reference FT-9001, Rs 5,000 and today's time.
+4. As SA1, reject it (OTHER, with a note).
+
+Expect:
+
+- Step 1: 201 with hasProof false, needsProof true, proofUrl null and allowedActions ['ADD_PROOF'].
+- Step 2: the office's allowedActions are ['REJECT']; the summary has toCheck 1, waitingForProof 1 and oldestReadyAt null.
+- Step 3: 409 TOPUP_PROOF_REQUIRED "Waiting for the shop's screenshot."; still PENDING, no ledger row, no topup.approve row, and FT-9001 is still unused.
+- Step 4: 200: a reject never needs the screenshot.
+- The balance stays Rs 5,000.
+
+Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, §2.3, §7.13 · Test file: `apps/api/test/b1208/money/topup-proof.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. A top-up can be sent without its screenshot, but the office can't approve it until the shop adds it.
+
+### TOP-033 · The shop adds the screenshot later, can change it while it's being checked, and the office then approves
+
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA, DB); DRIVER (DR1); SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. DA Rs 5,000. topup.proofRequired on (the default). DA's request P (Rs 5,000) has no screenshot. DA uploaded two screenshots, F1 and F2 (purpose TOPUP_PROOF).
+
+Steps:
+
+1. As DA, POST /payments/\<P>/proof { proofFileId: F1 }, then the same again.
+2. As DA, POST it with F2.
+3. As DA, POST it with another user's file, an expense receipt and a random id; with { proofFileId: 'x' }. As DB, POST it; as SA1 and DR1, POST it.
+4. As SA1, GET P and approve it. Read the audit log.
+5. As DA, POST the proof with F1, then with F2.
+6. Race (20 rounds, on fresh requests): approve and add the proof at the same moment.
+
+Expect:
+
+- Step 1: 200 with hasProof true; one topup.proof_add audit row (before null, after F1, replaced false); the repeat 200 X-Already-Applied, no second row.
+- Step 2: 200 with replaced true; F1's stored_files row stays.
+- Step 3: 404 FILE_NOT_FOUND for the three files; 400 for 'x'; DB 404 NOT_FOUND; the office and the driver 403.
+- Step 4: allowedActions ['APPROVE', 'REJECT']; the approve answers 200 once and the topup.approve row's diff has proofFileId F2.
+- Step 5: F1 answers 409 TOPUP_NOT_PENDING { status: 'SUCCESS', reviewedBy: null }; F2 answers 200 X-Already-Applied.
+- Step 6: never a credit without a screenshot; the ledger and audit rows match.
+
+Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, §7.10, §8.2 · Test file: `apps/api/test/b1208/money/topup-proof.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. One screenshot per request, changeable while it is being checked.
+
+### TOP-034 · The tech team's switch topup.proofRequired lets the office approve without a screenshot
+
+**P2** · AUTO-API · Inc 1 · Role: Ops (settings command line); SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. DA Rs 5,000. topup.proofRequired on (the default). One request without a screenshot is waiting.
+
+Steps:
+
+1. As SA1, PATCH /settings/topup.proofRequired { value: false, reason: 'Storage outage' }.
+2. With the settings command line, set topup.proofRequired to false with a reason.
+3. As SA1, GET the request and GET /admin/summary; approve the request.
+4. With the command line, set it back to true.
+
+Expect:
+
+- Step 1: 403 SETTING_NOT_EDITABLE: the website can't change it.
+- Step 2: done, with a setting.update audit row by System cli:settings.
+- Step 3: needsProof false, allowedActions ['APPROVE', 'REJECT'], waitingForProof 0; the approve answers 200.
+- Step 4: requests without a screenshot wait again.
+
+Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, §6 · Test file: `apps/api/test/b1208/money/topup-proof.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. The switch exists for a storage outage only.
+
+### TOP-035 · The installed 0.1.0 app adds its receipt later through the old route, audited
+
+**P2** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA, the 0.1.0 JS); SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. DA Rs 5,000. topup.proofRequired on (the default). Calls as the 0.1.0 JS sends them.
+
+Steps:
+
+1. As DA, POST /payments/topup { amountPaisa: 500000, provider: 'BANK_MANUAL' }.
+2. As SA1, approve it.
+3. As DA, upload a picture (POST /files/upload with no purpose), then POST /payments/\<id>/bank-proof { proofUrl: \<its key> }; then again.
+4. As SA1, approve it.
+
+Expect:
+
+- Step 2: 409 TOPUP_PROOF_REQUIRED.
+- Step 3: 200 and one topup.proof_add audit row; the repeat 200 with no second row.
+- Step 4: 200; the balance goes to Rs 10,000.
+
+Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, Appendix A · Test file: `apps/api/test/money/payments-legacy.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. The installed 0.1.0 app's "Upload receipt" adds the screenshot later through the old route.
+
+### TOP-036 · Shop app: send without a screenshot, then add it from the status screen
+
+**P1** · MAN-SHOP · Inc 1 · Role: DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Shop app 0.1.2 on the test server. Balance Rs 5,000, nothing being checked. A test screenshot is in the phone's gallery (P0).
+
+Steps:
+
+1. Add money: Rs 5,000, Easypaisa, "I've paid". Read the screenshot tile. Fill the name and tap "Send for checking" without a screenshot.
+2. Read the status screen.
+3. Tap "Add screenshot" and pick the test screenshot.
+4. Tap "Change" and pick it again.
+5. On a second request, turn on airplane mode, tap "Add screenshot", then turn it off and tap again.
+
+Expect:
+
+- Step 1: the caption "Needed to add the money" under the tile; sending is never blocked; the toast "Sent. Now add the screenshot."
+- Step 2: the chip "Screenshot needed", the card "We add the money after we see it.", "Back to home" above the main button "Add screenshot", and no timeline.
+- Step 3: "Uploading…", then the toast "Screenshot added", the chip "Being checked", the timeline and "Screenshot added · Change".
+- Step 4: the screenshot is replaced.
+- Step 5: "Not sent. Tap again."; with signal it is added once.
+
+Spec: ADR-09; ADR-28; API_CONTRACT §11.9; UX_MOBILE §7.3 (S5, S6)
+
+Note: Batch 2026-12-08, change 9. The office can't approve until the screenshot is added (TOP-038).
+
+### TOP-037 · Shop app: Home and History point at a top-up that still needs its screenshot
+
+**P2** · MAN-SHOP · Inc 1 · Role: DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Shop app 0.1.2. A Rs 5,000 top-up was sent without its screenshot.
+
+Steps:
+
+1. Open Home and read the wallet card. Tap the row.
+2. Open History, then Top-ups.
+3. Add the screenshot, then read Home and History again.
+
+Expect:
+
+- Step 1: the row "Screenshot needed" with the amount Rs 5,000 opens that top-up.
+- Step 2: its row has the chip "Screenshot needed".
+- Step 3: both now read "Being checked".
+
+Spec: ADR-09; ADR-28; API_CONTRACT §11.9; UX_MOBILE §7.3 (S2, S7)
+
+Note: Batch 2026-12-08, change 9. The 0.1.1 shop app can't add a screenshot later; its screenshot-less requests wait until the update.
+
+### TOP-038 · Office: a top-up without its screenshot is marked, and approving waits for it
+
+**P1** · MAN-WEB · Inc 1 · Role: SUPER_ADMIN (Owner, website); DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Office website. Ahmed Gas sent a Rs 5,000 top-up without its screenshot more than an hour ago.
+
+Steps:
+
+1. Open Top-ups, To check, and read the row.
+2. Open it and read the drawer.
+3. Ask Ahmed Gas to add the screenshot; wait 10 seconds.
+4. Approve it against the bank list. Open Activity.
+
+Expect:
+
+- Step 1: the chip "No screenshot" instead of Review, and no late warning on the row.
+- Step 2: Screenshot "No screenshot", "Approve once Ahmed Gas adds the payment screenshot.", no bank fields, Reject… enabled and the approve button disabled with "Waiting for the screenshot".
+- Step 3: the form shows by itself.
+- Step 4: the approve works once; Activity lists "Added a screenshot to top-up" with its number, and the approval.
+
+Spec: ADR-09; ADR-28; API_CONTRACT §11.9; UX_ADMIN §2.2
+
+Note: Batch 2026-12-08, change 9. A stale tab's approve answers TOPUP_PROOF_REQUIRED with the server's words, then refreshes.
+
+### TOP-039 · Today's top-up card counts those waiting for a screenshot; "Oldest" counts only the approvable
+
+**P2** · AUTO-API · Inc 1 · Role: SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. DA Rs 5,000. topup.proofRequired on (the default). Two waiting requests: A (older, no screenshot) and B (newer, with one).
+
+Steps:
+
+1. As SA1, GET /admin/summary.
+2. Open the website's Today page and read the Top-ups card.
+
+Expect:
+
+- Step 1: topups { toCheck: 2, waitingForProof: 1, oldestWaitingAt: A's time, oldestReadyAt: B's time }.
+- Step 2: "2 top-ups to check" and "Oldest" with B's wait, then "1 waiting for a screenshot".
+
+Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, §7.13; UX_ADMIN §2.1 · Test file: `apps/admin-web/src/features/today/__tests__/b1208-today.spec.ts, apps/api/test/b1208/money/topup-proof.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. "Oldest" counts only the requests the office can approve.
 
 ## PRC · Delivery prices and quotes
 
@@ -4041,7 +4348,7 @@ Note: Not automated yet.
 
 ## FEE · Delivery cost on orders
 
-The delivery cost taken when an order is placed, the balance boundary, retries, cancels with and without a refund, the refund cut-off setting, and proof that nothing else moves money. 29 cases: P1 19 · P2 9 · P3 1.
+The delivery cost taken when an order is placed, the balance boundary, retries, cancels with and without a refund, the refund cut-off setting, and proof that nothing else moves money. 30 cases: P1 20 · P2 9 · P3 1.
 
 ### FEE-001 · Placing X1 deducts Rs 250 in the same transaction that creates the order
 
@@ -4674,9 +4981,35 @@ Spec: ADR-07; API_CONTRACT §5.5 (OrderForPolicy, isDeliveryStarted), §7.6 (ass
 
 Note: Regression case for review finding money-data-01 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV money-data-01 …". Before the fix the arrival on the old trip was forgotten: a cancel then refunded Rs 250, and MARK_FAILED was refused with ORDER_NOT_STARTED_USE_CANCEL. Confirming test: apps/api/test/review/money-data/refund-after-reassign.e2e-spec.ts.
 
+### FEE-031 · A joining order is refundable until the next load scan on its trip; loads before it joined don't count
+
+**P1** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1), DRIVER (DR1 Kashif), DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. orders.deliveryStartedAt = FIRST_LOAD_SCAN. DA Rs 5,000. X1 (Rs 250) on DR1's trip T1 with AG-C0001 loaded. Y1 (1 × 11.8 kg for Usman, Rs 400) placed: balance Rs 4,350.
+
+Steps:
+
+1. As SA1, assign Y1 to DR1 (it joins T1). As DA, GET /orders/\<Y1>.
+2. As DA, POST /orders/\<Y1>/cancel { reasonCode: 'CUSTOMER_CANCELLED' } with an Idempotency-Key.
+3. As DA, place Y2 (1 × 11.8 kg for Usman, Rs 400); as SA1, assign it to DR1 (it joins T1). As DR1, LOAD AG-C0002 (one of X1's: any size counts). As DA, GET /orders/\<Y2>, then cancel it.
+4. On another trip, Sana's one-cylinder order is loaded and then cancelled, so its AG-C0001 stays on the van as a spare. Y3 (1 × 11.8 kg for Usman) joins: the spare covers it. As DA, GET /orders/\<Y3>; tap "Done loading"; GET it again and cancel it.
+5. Run the wallet check for DA.
+
+Expect:
+
+- Step 1: Y1 has loadStartedAt null, stage DRIVER_ASSIGNED and cancel { allowed: true, refundPaisa: '40000', noRefundReason: null }: the load made before it joined doesn't count.
+- Step 2: 200 with refundedPaisa '40000'; one CREDIT_ORDER_REVERSAL; the balance goes from Rs 4,350 to Rs 4,750; only Y1's visit is cancelled and T1 goes on.
+- Step 3: the load stamps Y2 (loadStartedAt set); cancel { allowed: true, refundPaisa: '0', noRefundReason: 'DELIVERY_STARTED' }; the cancel answers 200 with refundedPaisa '0' and no CREDIT_ORDER_REVERSAL.
+- Step 4: the store stop is complete with no load for Y3 (1 of 1), and Y3's cancel would return Rs 400; after "Done loading" Y3 is IN_TRANSIT with loadStartedAt null, its delivery has started (refundPaisa '0', DELIVERY_STARTED), and the cancel returns nothing.
+- Step 5: the wallet check is clean; each refund was paid at most once.
+
+Spec: ADR-07; ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §5.5, §7.6 (cancel), §9.2 (LOAD); DATA_MODEL §3.6 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 1. The refund cut-off of a joining order is the first load scan on its trip after it joined, of any size, or the driver leaving the store (a default the owner may change).
+
 ## CUS · Customers and zones
 
-Adding customers with a phone number and a map pin, zone lookup, duplicates, editing (Inc 2) and ownership. 14 cases: P1 4 · P2 10 · P3 0.
+Adding customers with a phone number and a map pin, zone lookup, duplicates, editing (Inc 2), the second number and the other people who answer for a customer, and ownership. 19 cases: P1 5 · P2 13 · P3 1.
 
 ### CUS-001 · Add a customer with a North pin: phone saved as +923001234567, with its zone and price
 
@@ -4995,19 +5328,21 @@ Steps:
 3. As DA, PATCH /clients/{Sana} { phone: "0300 12" }.
 4. As DA, PATCH /clients/{Sana} { phone: Usman's phone }.
 5. As DB, PATCH /clients/{Sana} { name: "X" }.
-6. As DA, put Sana back: PATCH /clients/{Sana} { name: "Sana", phone: "0300 1234567", notes: "" }.
-7. As SA1, GET /audit-logs?action=client.update&resourceId={Sana}.
+6. As DA, PATCH /clients/{Sana} { secondPhone: '0321 7650009' }, then { secondPhone: null }.
+7. As DA, put Sana back: PATCH /clients/{Sana} { name: "Sana", phone: "0300 1234567", notes: "" }.
+8. As SA1, GET /audit-logs?action=client.update&resourceId={Sana}.
 
 Expect:
 
 - Step 1: 200 with name "Sana Bibi" and notes "Gate code 12".
-- Step 2: 200 with phone "+923017654321". confirmationNeedsNewLink is not true (no pending confirmation).
+- Step 2: 200 with phone "+923017654321"; the answer has no confirmationNeedsNewLink (deprecated).
 - Step 3: 400 CLIENT_PHONE_INVALID; the phone stays +923017654321.
 - Step 4: 409 CLIENT_PHONE_EXISTS with details.name "Usman".
 - Step 5: 404 CLIENT_NOT_FOUND; Sana is unchanged.
-- Step 7: one client.update row for each successful change (steps 1, 2 and 6), each with before and after values, the actor DA's user and distributorId DA.
+- Step 6: 200 twice: secondPhone "+923217650009", then null.
+- Step 8: one client.update row for each successful change (steps 1, 2, 6 and 7), each with before and after values (secondPhone among the changed fields in step 6), the actor DA's user and distributorId DA.
 
-Spec: API_CONTRACT §9.4 (PATCH /clients/:id), §3.2, Appendix B (client.update [Inc 2]); UX_MOBILE S15b · Test file: `apps/api/test/inc2/gate/clients-and-summary.e2e-spec.ts`
+Spec: API_CONTRACT §9.4 (PATCH /clients/:id), §3.2, Appendix B (client.update [Inc 2]); UX_MOBILE S15b; API_CONTRACT §11.7 · Test file: `apps/api/test/inc2/gate/clients-and-summary.e2e-spec.ts`
 
 Note: Editing doesn't touch the address; a customer moves zone by getting a new address (CUS-006), which is re-quoted.
 
@@ -5040,9 +5375,126 @@ Spec: UX_MOBILE S8b (Customers), S9 (step 1); API_CONTRACT §7.4
 
 Note: Customers and New order step 1 share one list (screens/distributor/shared/CustomerList.tsx); a row tap starts a New order for that customer (DECIDED, 2026-10-23).
 
+### CUS-015 · A customer's second number: add, change, clear; a wrong one or one equal to the main number is refused; the office's order search finds it
+
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA, DB); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Usman (C2) has no second number. Ali (OP1) is saved on Sana, and Usman and Sana each have a delivered order.
+
+Steps:
+
+1. As DA, PATCH /clients/\<Usman> { secondPhone: '0321 7650000' }, then '0321 7650001', then null. GET /clients after each.
+2. As DA, PATCH { secondPhone: '0300 12' }, then { secondPhone: \<Usman's main number> }.
+3. As DB, give Hina the second number 0321 7650001.
+4. With Usman's second number set to 0321 7650000, as SA1 GET /orders?q=+923217650000 and ?q=7650000; then ?q=+923012345678 (Ali's number).
+5. Read the client.update audit rows.
+
+Expect:
+
+- Step 1: 200 each; secondPhone reads '+923217650000', then '+923217650001', then null.
+- Step 2: 400 VALIDATION_FAILED with secondPhone INVALID_PHONE, then SAME_AS_MAIN; nothing changes.
+- Step 3: 200: a second number isn't unique across customers.
+- Step 4: the office's search finds Usman's order by the second number (exact and digits) and Sana's order by Ali's saved number.
+- Step 5: one row per change, its changed list holding secondPhone.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §7.4, §9.4 (PATCH /clients/:id) · Test file: `apps/api/test/b1208/customers/client-second-phone.e2e-spec.ts, apps/api/test/b1208/trips/office-search.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The order search is the office's (S1's office-search test).
+
+### CUS-016 · A staff number is refused as a second number
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Imran's login is suspended for this case. A customer-role login (role CLIENT) has the number 0300 7770000.
+
+Steps:
+
+1. As DA, PATCH /clients/\<Usman> with secondPhone set to each sign-in phone of the standard data in turn (Owner, Ops, Ahmed Gas, Bilal Gas, Kashif and the suspended Imran).
+2. As DA, PATCH { secondPhone: '0300 7770000' }.
+
+Expect:
+
+- Step 1: 409 CLIENT_PHONE_IS_STAFF { field: 'secondPhone' } "This is a staff number. Use the customer's own number." for each; nothing is saved.
+- Step 2: 200: a customer-role login's number is allowed.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §7.4, §9.4 (PATCH /clients/:id) · Test file: `apps/api/test/b1208/customers/client-second-phone.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. No link may ever go to a staff number.
+
+### CUS-017 · Moving the main number onto the second number clears the second
+
+**P3** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA, as an older shop app)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Usman has the second number 0321 7650000 (U2).
+
+Steps:
+
+1. As DA, PATCH /clients/\<Usman> { phone: '0321 7650000' } (an older app's edit, without secondPhone).
+2. GET /clients and read Usman.
+
+Expect:
+
+- Step 1: 200.
+- Step 2: phone '+923217650000' and secondPhone null: moving the main number onto the second clears the second. One client.update row.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §7.4, §9.4 (PATCH /clients/:id) · Test file: `apps/api/test/b1208/customers/client-second-phone.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The 0.1.1 shop app has no second-number field (API_CONTRACT Appendix A, the old builds).
+
+### CUS-018 · Other people: the shop lists and removes them; the office only reads
+
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA, DB); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Ali (OP1) was saved on Sana by Kashif and answered "All received" once.
+
+Steps:
+
+1. As DA, GET /clients/\<Sana>/contacts.
+2. As DA, DELETE /clients/\<Sana>/contacts/\<Ali>, then again.
+3. As SA1, GET the list and DELETE; as DB, GET it.
+4. As DA, GET the list again; read client_contacts.
+
+Expect:
+
+- Step 1: [{ name: 'Ali', phoneE164: '+923012345678', addedBy Kashif, lastAnswer YES, staff: false }], newest use first, at most 10.
+- Step 2: 200 with the remaining list and one client.contact_remove audit row; the repeat 200 X-Already-Applied.
+- Step 3: the office reads it (200) but its DELETE answers 403; DB gets 404 CLIENT_NOT_FOUND.
+- Step 4: Ali is gone from the list; his row is archived, not deleted.
+
+Spec: ADR-24; API_CONTRACT §11.7, §9.4 · Test file: `apps/api/test/b1208/customers/client-contacts.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The driver saves other people at the door (CNF-052); the shop removes them.
+
+### CUS-019 · Shop app: second number in Add and Edit customer, edit from Customers, the Other people list
+
+**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Shop app 0.1.2. Sana has the saved other person Ali (OP1), added by Kashif.
+
+Steps:
+
+1. Add a customer: tap "+ Add more", then "Second number"; type the main number again, then 0321 7650009, and save.
+2. Open Customers and tap the edit icon on Usman's row. Add the second number 0321 7650000 and save.
+3. Type Kashif's number as Usman's second number and save.
+4. Open Sana's Edit customer and read "Other people". Tap × on Ali.
+5. Tap Usman's row itself.
+
+Expect:
+
+- Step 1: the same number is refused under the field; the new number saves.
+- Step 2: the edit icon opens Edit customer; the second number is saved.
+- Step 3: "This is a staff number. Use the customer's own number." under the field; nothing is saved.
+- Step 4: the row "Ali" with "0301 2345678 · Added by Kashif" and his last answer; × removes him at once with the toast "Ali removed".
+- Step 5: the row still starts a new order.
+- No code or UUID appears.
+
+Spec: ADR-24; API_CONTRACT §11.7; UX_MOBILE §7.3 (S8, S8b, S15b)
+
+Note: Batch 2026-12-08, change 7. The shop's way to fix a wrong main number is Edit customer, also reached from the order card's "Fix it".
+
 ## ORD · Order lifecycle
 
-Placing, reading, cancelling and delivering orders, their stages and allowed actions, the order screens, the office board, and the switch-over checks. 21 cases: P1 6 · P2 14 · P3 1.
+Placing, reading, cancelling and delivering orders, their stages and allowed actions, the order screens, the office board, and the switch-over checks. 22 cases: P1 7 · P2 14 · P3 1.
 
 ### ORD-001 · Place order X1 (2 × 11.8 kg + 1 × 45.4 kg for Sana): it waits for a driver and keeps its own copy of the cost
 
@@ -5584,9 +6036,32 @@ Spec: UX_MOBILE S9 (step 2); UX_PRINCIPLES §2 (rule 10)
 
 Note: The lead's decision of 2026-10-23: never prefill silently, so no wrong order goes out by accident. The chip reads the customer's newest order in the cached first pages of Active and Done.
 
+### ORD-023 · An order is Delivered at its own door while its trip goes on
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), DISTRIBUTOR (DA), SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. confirmation.enabled on. X1 (Sana, 2 × 11.8 kg + 1 × 45.4 kg, seq 1) and Y1 (Usman, 1 × 11.8 kg, seq 2) on DR1's trip T1.
+
+Steps:
+
+1. As DR1, LOAD AG-C0001 and AG-C0002. As DA, GET /orders/\<X1> and GET /orders/\<Y1>.
+2. As DR1, load the rest and tap "Done loading". Hand over X1's three cylinders at Sana's and finish her visit.
+3. As DA, GET /orders/\<X1>, GET /orders/\<Y1> and GET /orders/board. As DR1, GET /trips/\<T1>.
+
+Expect:
+
+- Step 1: X1's load is { done: 2, total: 3 } and Y1's { done: 0, total: 1 }: each order shows its own share of the trip's load, in visit order.
+- Step 3: X1 is DELIVERED with deliveredAt set and allowedActions [], and its confirmation is issued, while T1 is IN_PROGRESS and Y1 is still on the way.
+- Step 3: the board counts X1 as done today; Y1 is not done.
+- No ledger row is written by the delivery.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §9.8, §9.13 (OrderDto.load) · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts`
+
+Note: Batch 2026-12-08, change 1. An order is complete at its customer's door (Finish visit); it never waits for the unload or the trip's finish.
+
 ## ASG · Assignment and trips
 
-Manual assignment from the distributor's store, changing the driver, trip steps in Inc 1, and races between office users. 12 cases: P1 8 · P2 4 · P3 0.
+Manual assignment from the distributor's store, one trip carrying many orders (an order joins the driver's trip until "Done loading"), changing the driver, trip steps in Inc 1, and races between office users. 17 cases: P1 10 · P2 7 · P3 0.
 
 ### ASG-001 · With automatic assignment off (the default), a new order waits for the office and nothing assigns it
 
@@ -5806,9 +6281,9 @@ Expect:
 - Step 7: 409 TRIP_INVALID_TRANSITION.
 - Step 8: 200 with X-Already-Applied: true; no second trip.abort row.
 
-Spec: API_CONTRACT §7.7 (PATCH /trips/:id/status, stops arrive and depart), §8.3, §1.4, §9.3, §9.5 (a new order joins the driver's PLANNED trip), §9.10 (depart is Done loading) · Test file: `apps/api/test/inc2/scan/assign-and-steps-inc2.e2e-spec.ts`
+Spec: API_CONTRACT §7.7 (PATCH /trips/:id/status, stops arrive and depart), §8.3, §1.4, §9.3, §9.5 (a new order joins the driver's trip while its loading isn't done), §9.10 (depart is Done loading), §11.1 · Test file: `apps/api/test/inc2/scan/assign-and-steps-inc2.e2e-spec.ts`
 
-Note: Its Inc 2 form: the tests are named "ASG-009 (Inc 2) …". The Inc 1 form (a depart with nothing loaded, a finish with an order open, and two PLANNED trips for one driver) was retired at Inc 2.
+Note: Its Inc 2 form: the tests are named "ASG-009 (Inc 2) …". The Inc 1 form (a depart with nothing loaded, a finish with an order open, and two PLANNED trips for one driver) was retired at Inc 2. Since 2026-12-08 a new order joins the driver's open trip from the store while its loading isn't done; in step 6 T1 is finished, so O2 gets a new trip T2.
 
 ### ASG-010 · Cancelling an order cancels its stop; the trip is aborted only if nothing was loaded
 
@@ -5869,7 +6344,7 @@ Steps:
 2. As SA1, POST /orders/\<X1>/assign-driver { driverId: DR2 }.
 3. Place another order and assign DR2; as DA, scan in DR2's leftover empty at the store; DA cancels the order.
 4. Place a third order and assign DR1; DR1 loads AG-C0001 and hands it over at the customer. As SA1, GET the order, then try assign-driver to DR2.
-5. Place a fourth order and assign a driver; before loading anything, the driver takes back a cylinder the customer kept from an earlier delivery. As SA1, GET the order, then try assign-driver to the other driver.
+5. Place a fourth order and assign a driver; before loading anything, the driver takes back, for this order, a cylinder the customer kept from an earlier delivery. As SA1, GET the order, then try assign-driver to the other driver.
 
 Expect:
 
@@ -5879,13 +6354,130 @@ Expect:
 - Step 4: REASSIGN is not offered (MANUAL_DELIVERY is), and assign-driver gives 409 ASSIGN_ORDER_LOADED; the order keeps its trip.
 - Step 5: loadStartedAt is still null, REASSIGN is not offered, and assign-driver gives 409 ASSIGN_ORDER_LOADED: REASSIGN is offered exactly when rule 4 accepts the change.
 
-Spec: ADR-12; API_CONTRACT §1.6 (REASSIGN), §7.6 (assign-driver rule 4, cancel step 6), §7.7 (PATCH /trips/:id/status ABORTED), §9.4 (store receive), §9.10 (the 0.1.0 SCAN_IN); DATA_MODEL §3.6 · Test file: `apps/api/test/inc2/scan/assign-and-steps-inc2.e2e-spec.ts, apps/api/test/review/contract-compat/reassign-after-unload.e2e-spec.ts`
+Spec: ADR-12; API_CONTRACT §1.6 (REASSIGN, per order), §7.6 (assign-driver rule 4, cancel step 6), §7.7 (PATCH /trips/:id/status ABORTED), §9.4 (store receive), §9.10 (the 0.1.0 SCAN_IN); DATA_MODEL §3.6, §11.1 · Test file: `apps/api/test/inc2/scan/assign-and-steps-inc2.e2e-spec.ts, apps/api/test/review/contract-compat/reassign-after-unload.e2e-spec.ts`
 
-Note: Regression case for review finding contract-compat-02 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV contract-compat-02 …". Before the fix any cylinder event blocked a driver change, and the 409 said cylinders were loaded when none were. From Inc 2 the hand-back is the store's receive, and a hand-over needs a load on the trip (no IN, no OUT), so step 4 hands over a loaded cylinder: the test "ASG-012 (Inc 2) …". The Inc 1 step 4 (a hand-over with no load on the trip) was retired at Inc 2.
+Note: Regression case for review finding contract-compat-02 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV contract-compat-02 …". Before the fix any cylinder event blocked a driver change, and the 409 said cylinders were loaded when none were. From Inc 2 the hand-back is the store's receive, and a hand-over needs a load on the trip (no IN, no OUT), so step 4 hands over a loaded cylinder: the test "ASG-012 (Inc 2) …". The Inc 1 step 4 (a hand-over with no load on the trip) was retired at Inc 2. Since 2026-12-08 the rule is per order: a hand-over or a take-back for this order blocks its change of driver, while loads and moves for the other orders of a shared trip don't (ASG-014).
+
+### ASG-013 · Two assignments to one driver at the same moment make one trip
+
+**P1** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1, SA2)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. DR1 Kashif has no open trip. X1 (Sana) and Y1 (1 × 11.8 kg for Usman) are placed by DA and need a driver.
+
+Steps:
+
+1. At the same moment, as SA1 POST /orders/\<X1>/assign-driver { driverId: DR1 } and as SA2 POST /orders/\<Y1>/assign-driver { driverId: DR1 }.
+2. Read DR1's open trips, their stops and the order.assign audit rows.
+3. Repeat steps 1 and 2 for 20 rounds, each on two new orders and a driver with no open trip.
+
+Expect:
+
+- Step 1: both answer 200 with the same tripId; exactly one of them has appendedToExistingTrip true.
+- Step 2: DR1 has exactly one open trip, with one STORE_PICKUP stop at Ahmed Gas Store and two DELIVERY stops with seq 1 and 2; one order.assign row per order.
+- Step 3: every round ends the same way: never two open trips from one store for one driver, never CONFLICT_STALE_STATE.
+- No money moves: DA's balance is unchanged by the assignments.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §7.6 (assign-driver), §9.5 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts`
+
+Note: Batch 2026-12-08, change 1. Assignments to one driver are serial (an advisory lock per driver), and the trips are locked in id order. Each round ends with both orders cancelled (refunded: nothing was loaded) and the trip aborted. The unit test checks which open trip an order joins: IN_PROGRESS before PLANNED, the latest started, the earliest planned, then the lowest id.
+
+### ASG-014 · An order that joined a loading trip can change driver until the next load scan
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1), DRIVER (DR1 Kashif)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. X1 on DR1's trip T1 with AG-C0001 and AG-C0002 loaded, so X1 has loadStartedAt. Y1 (1 × 11.8 kg for Usman, Rs 400) is placed and needs a driver.
+
+Steps:
+
+1. As SA1, assign Y1 to DR1, then GET /orders/\<Y1> and GET /orders/\<X1>.
+2. As SA1, POST /orders/\<Y1>/assign-driver { driverId: DR2, reason: 'Imran is closer to Usman' }. Read T1, its store stop and the order.reassign audit row.
+3. As SA1, try to assign X1 to DR2 ('Imran is closer to Sana').
+
+Expect:
+
+- Step 1: Y1 joins T1; Y1's allowedActions include REASSIGN although T1 already has loads, and X1's don't (its own loading has begun).
+- Step 2: 200 { driverId: DR2, reassignedFromTripId: T1, appendedToExistingTrip: false }; T1's visit for Y1 is CANCELLED, T1 stays IN_PROGRESS and its load needs X1's 3 only; the audit row has fromTripId T1, the new toTripId, appended false and joinedWhileLoading false.
+- Step 3: 409 ASSIGN_ORDER_LOADED { plateNo: 'LEA-101' } with its catalogue message; X1 keeps T1.
+- No money moves: the wallet check is clean.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §1.6 (REASSIGN), §7.6 (assign-driver rule 4) · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts, apps/api/test/orders/fee-policy.spec.ts`
+
+Note: Batch 2026-12-08, change 1. The reassign guard is per order and gross: its own load scan, or a cylinder given to or taken back from its customer for it (even undone), hides REASSIGN (the unit tests). FEE-031 shows the next load scan stamping a joiner.
+
+### ASG-015 · Cancelling, failing or moving one order of a shared trip closes only its visit
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA), DRIVER (DR1 Kashif), SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. In each part, X1 (Sana, seq 1) and Y1 (Usman, 1 × 11.8 kg, seq 2) on DR1's trip T1: AG-C0001, AG-C0002, AG-C0031 and AG-C0003 loaded and "Done loading" finished.
+
+Steps:
+
+1. Part A: as DA, cancel Y1 (POST /orders/\<Y1>/cancel { reasonCode: 'CUSTOMER_CANCELLED' }). Read both visits, T1 and X1.
+2. Then, as DR1, hand over X1's three cylinders at Sana's and finish her visit; GET /trips/\<T1>.
+3. As DA, receive AG-C0003 at the store; as DR1, finish T1.
+4. Part B: as DR1, POST /orders/\<Y1>/fail { reasonCode: 'CUSTOMER_NOT_HOME' }; read both visits and GET /trips/\<T1>.
+
+Expect:
+
+- Step 1: 200 with refundedPaisa '0' (its delivery had started); only Usman's visit is CANCELLED; Sana's stays PENDING, X1 IN_TRANSIT and T1 IN_PROGRESS.
+- Step 2: the van has only AG-C0003 on it (11.8 kg, Full), as SPARE with outForDelivery false: it is no one's delivery any more.
+- Step 3: the receive answers 201 and "Finish trip" 200.
+- Step 4: 200; only Usman's visit is FAILED; T1 stays IN_PROGRESS; AG-C0003 is NOT_DELIVERED with outForDelivery false (coming back), while Sana's three are NOT_DELIVERED with outForDelivery true (still owed to her open visit).
+- No money moves besides each order's cost taken when it was placed: the wallet check is clean.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §7.6 (cancel step 6, fail), §9.8, §9.13 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 1. A trip left with no open order is aborted only if nothing was ever loaded or handed over on it. Moving one order to another driver closes only its visit too (ASG-014).
+
+### ASG-016 · An assignment racing "Done loading": the order joins and "Done loading" waits for it, or it gets a new trip
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1), DRIVER (DR1 Kashif)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. X1 on DR1's trip T1 with AG-C0001 loaded, "Done loading" not tapped yet. Y1 and Y2 (1 × 11.8 kg each, for Usman) are placed. The race rounds use a one-cylinder order for Sana, loaded.
+
+Steps:
+
+1. At the same moment, as SA1 assign Y1 to DR1 and as DR1 finish T1's store stop ("Done loading").
+2. Read Y1, T1 and T1's store stop. Repeat steps 1 and 2 for 20 rounds on fresh trips.
+3. On a fresh trip: assign Y1 to DR1 while loading (it joins), then "Done loading" before Y1's cylinder is loaded; load it and tap "Done loading" again.
+4. Then assign Y2 to DR1 and read the order.assign audit rows.
+
+Expect:
+
+- Steps 1 and 2: each round ends one of two ways: Y1 on T1 and "Done loading" 409 LOAD_INCOMPLETE { total: 2, done: 1 } with the store stop still ARRIVED, or "Done loading" 200 (store stop DONE) and Y1 on a new trip (appendedToExistingTrip false).
+- Never Y1 ASSIGNED on T1 while T1's store stop is DONE.
+- Step 3: the join answers { tripId: T1, appendedToExistingTrip: true } and T1 gets stops 0 (store), 1 (X1) and 2 (Y1); "Done loading" answers 409 LOAD_INCOMPLETE { total: 4, done: 3 } until Y1's cylinder is loaded, then 200; X1 and Y1 are IN_TRANSIT.
+- Step 4: Y2 gets a new trip (appendedToExistingTrip false). Y1's order.assign row has appended true and joinedWhileLoading true; X1's and Y2's have both false.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §7.6 (assign-driver), §9.5 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 1. A join can turn an earlier complete load into LOAD_INCOMPLETE; the driver app refreshes the trip on it.
+
+### ASG-017 · Two crossing driver changes never deadlock and leave each order on one trip
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1, SA2)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. O1 on DR1's trip and O2 on DR2's trip, from Ahmed Gas Store, nothing loaded on either.
+
+Steps:
+
+1. At the same moment, as SA1 assign O1 to DR2 and as SA2 assign O2 to DR1.
+2. Read both orders and every open trip of DR1 and DR2.
+3. Repeat steps 1 and 2 for 20 rounds.
+
+Expect:
+
+- Step 1: both answer 200; never CONFLICT_STALE_STATE and never a database deadlock error.
+- Step 2: each order is on exactly one open trip of its new driver; no trip is left with a stop for an order that moved away.
+- Step 3: every round ends the same way. No money moves.
+
+Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §7.6 (assign-driver), §9.5 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 1. The old trip and the join candidates are locked in id order, so two crossing changes can't wait on each other.
 
 ## EXP · Expenses
 
-Expense types, recording, editing and voiding expenses, receipts, filters and totals, the drivers' fuel logs, and proof that expenses never touch a wallet. 18 cases: P1 3 · P2 15 · P3 0.
+Expense types, recording, editing and voiding expenses, receipts, filters and totals, the drivers' fuel logs, and proof that expenses never touch a wallet. 19 cases: P1 3 · P2 16 · P3 0.
 
 ### EXP-001 · The six seeded expense types are there, in order, with fixed codes
 
@@ -6318,9 +6910,33 @@ Spec: ADR-04; ADR-14; API_CONTRACT §3.4, §6 (features.fuelRefills), §7.2 (/fu
 
 Note: The fuel-log routes and bodies are today's (fuel-refills.controller.ts). The switch gates only the driver's own routes; the office reads always answer (API_CONTRACT §7.2). The driver menu hides Fuel refill in Inc 1 whatever the switch says (UX_MOBILE §5).
 
+### EXP-019 · A receipt can be added to an expense later, changed or removed; a removed expense can't change
+
+**P2** · AUTO-API · Inc 1 · Role: SUPER_ADMIN (SA1)
+
+Before: Standard test data on the batch's build. Two receipt pictures R1 (JPG) and R2 (PNG), uploaded by SA1 with the purpose EXPENSE_RECEIPT.
+
+Steps:
+
+1. As SA1, POST /expenses with no receipt (Rs 900, Repairs, 'Tyre fixed').
+2. PATCH /expenses/\<E> { receiptFileId: R1 }.
+3. PATCH it { receiptFileId: R2 }, then { receiptFileId: null }. Read the expense.update audit rows.
+4. Void E ('Typed twice by mistake'); then PATCH it { receiptFileId: R1 }.
+
+Expect:
+
+- Step 1: 201 with receiptFileId null and receiptUrl null.
+- Step 2: 200 with receiptFileId R1 and receiptUrl a signed link to R1's key.
+- Step 3: 200 each: the receipt becomes R2, then receiptFileId and receiptUrl are null. Three expense.update rows, each with the receipt before and after (null → R1, R1 → R2, R2 → null); both files stay on record.
+- Step 4: 409 EXPENSE_ALREADY_VOIDED; the receipt stays empty.
+
+Spec: ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.12, §7.10 · Test file: `apps/api/test/expenses/expenses-receipts.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 9. Every attachment can be added later: the expense receipt, the driver photo and the day-end sheet already could; the top-up screenshot now can.
+
 ## OFF · Office website
 
-The office website: sign-in, Today, distributors and drivers, settings, the activity log and the legacy screens. 23 cases: P1 4 · P2 18 · P3 1.
+The office website: sign-in, Today, distributors and drivers, settings, the activity log and the legacy screens. 27 cases: P1 4 · P2 20 · P3 3.
 
 ### OFF-001 · Website sign-in page: plain form, office staff only, clear errors
 
@@ -6361,11 +6977,12 @@ Expect:
 - orders.needsDriver = 2 (X2 and O3), and oldestNeedsDriverAt is X2's placed time (09:00).
 - orders.placedToday = 3 and orders.deliveredToday = 0.
 - orders.costTakenTodayPaisa = "80000": deductions Rs 250 + Rs 400 + Rs 400, minus the Rs 250 returned.
-- topups.toCheck = 1.
+- topups.toCheck = 1, with waitingForProof 0 and oldestReadyAt its time (the waiting request has its screenshot).
 - prices.missing is exactly Ahmed Gas (zones 1) and Bilal Gas (zones 2), sorted by name; City Gas (waiting to start, no prices) is not listed.
 - distributors.waitingToStart = [City Gas]; drivers = { onDuty: 1, total: 2 }.
+- From Inc 2, problems.open counts the open problems of every kind (customer answers, "Customer had none" and "Not confirmed").
 
-Spec: API_CONTRACT §7.13 (GET /admin/summary); UX_ADMIN §2.1; ADR-21 (business day) · Test file: `apps/api/test/inc2/gate/clients-and-summary.e2e-spec.ts, apps/api/test/orders/office.e2e-spec.ts`
+Spec: API_CONTRACT §7.13 (GET /admin/summary); UX_ADMIN §2.1; ADR-21 (business day); API_CONTRACT §11.9 · Test file: `apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts, apps/api/test/inc2/gate/clients-and-summary.e2e-spec.ts, apps/api/test/orders/office.e2e-spec.ts`
 
 Note: The ledger side of costTakenToday is asserted in the money cases.
 
@@ -6903,9 +7520,105 @@ Spec: API_CONTRACT §6 (when to raise the minimum), §8.5 step 10; UX_ADMIN §2.
 
 Note: Follow-up of the Inc 2/3 review fixes (CHANGELOG, "Inc 2/3 follow-ups, 2026-10-25"). It replaces opening Help on every phone. Its server part is automated (OFF-020); it waits for the pilot phones, like the rest of the over-the-air switch-over.
 
+### OFF-024 · Assign dialog: "loading here", "Add to Kashif's trip", the toast and "Same trip"
+
+**P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website)
+
+Before: Office website on the batch's build. Kashif's trip from Ahmed Gas Store is still loading: AG-0001 (Sana), one cylinder loaded. AG-0002 (Usman) and AG-0003 need a driver.
+
+Steps:
+
+1. Open Orders, Needs a driver, then AG-0002. Click "Assign driver" and read the driver list.
+2. Pick Kashif and read the main button. Click it.
+3. Open AG-0001 and read the Driver section of the drawer.
+4. After Kashif taps "Done loading", assign AG-0003 to Kashif.
+
+Expect:
+
+- Step 1: Kashif is listed first, with "Van LEA-101 · loading here".
+- Step 2: the main button reads "Add to Kashif's trip"; then the toast "AG-0002 added to Kashif's trip".
+- Step 3: "Same trip: Sana, Usman".
+- Step 4: no "loading here" line; the button reads "Assign to Kashif" and the toast "AG-0003 assigned to Kashif": it starts a new trip.
+- No code, UUID or money appears.
+
+Spec: ADR-12; API_CONTRACT §11.1, §9.5; UX_ADMIN §2.5, §3.2
+
+Note: Batch 2026-12-08, change 1. The toast follows the answer's appendedToExistingTrip.
+
+### OFF-025 · Order drawer and board show a short delivery and the take-back reason
+
+**P3** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website)
+
+Before: Office website on the batch's build. AG-0001 (Sana, 3 × 11.8 kg, 3 expected back) was delivered 2 of 3 with "Customer didn't need them" and 2 taken back. AG-0002 (Usman, 3 expected back) was delivered in full with 1 taken back and "Customer had none".
+
+Steps:
+
+1. Open Orders, Done today. Read the Cylinders cell of AG-0001 and AG-0002.
+2. Open AG-0001's drawer and read the visit lines.
+3. Open AG-0002's drawer and read the visit lines. Click "Open problem".
+
+Expect:
+
+- Step 1: AG-0001's cell has the second line "2 of 3 given"; AG-0002's has none.
+- Step 2: "2 of 3 given · Customer didn't need them"; no take-back line, because 2 were expected back after the short give (one per full given).
+- Step 3: "3 expected · Customer had none" with "Open problem", which opens Customer problems at its row (the chip "Customer had none", the details "Took back 1 of 3 · Kashif").
+- No code (CUSTOMER_DID_NOT_NEED, CUSTOMER_HAD_NONE) and no money line changes.
+
+Spec: ADR-26; API_CONTRACT §11.2, §11.3; UX_ADMIN §3.1, §3.2, §3.3
+
+Note: Batch 2026-12-08, change 2. Change 3 adds the take-back reason's problem. A short give lowers the expected take-back by the fulls not given, per size.
+
+### OFF-026 · Order drawer: second number, who answered, the send log, text replies and "Test text reply…"
+
+**P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Ops, website)
+
+Before: Office website on the test server (mock SMS company, not production). Usman has the second number 0321 7650000 (U2). AG-0002 for Usman was delivered; Kashif sent the link on WhatsApp to Usman and by text to the second number (the text shows as not sent: texts are off on the test server).
+
+Steps:
+
+1. Open AG-0002's drawer. Read the Customer block and the Customer answer section.
+2. Open "Sends (2)".
+3. Click "Test text reply…", pick "Second number", tap "4 Other problem" and type "Seal missing on one cylinder" after the 4; press "Send test reply".
+4. Read the Customer answer section again, then open "Text replies (1)".
+5. Open Customer problems.
+
+Expect:
+
+- Step 1: the Customer block shows the muted "Second number" with +92 321 7650000 as a call link. The section shows "Waiting for customer", the last send ("Text to Usman (+92 321 7650000) · by Kashif (driver) · \<time> · not sent: texts are off"), "Driver sent 1 of 5" (the skipped text doesn't count) and "Link open until …", with "Resend link…", "Make a new link…" and "Test text reply…".
+- Step 2: two rows, newest first, each starting with its time: "Text to Usman (+92 321 7650000) · by Kashif (driver) · not sent: texts are off" and "WhatsApp to Usman (+92 321 7654321) · by Kashif (driver)".
+- Step 4: the toast "Test reply: Saved as the answer"; the chip "Customer sent a note", the line "From the second number · text reply" and the note "“Seal missing on one cylinder”"; "Text replies (1)" lists "\<time> · +92 321 7650000 · “4 Seal missing on one cylinder”" with "Saved as the answer" and the muted "test" box.
+- Step 5: AG-0002's row with the chip "Customer sent a note", the Customer column's muted line "Second number" and the note in quotes.
+- No "Sent to" block and no "Copy customer link" button; no token, code or provider name anywhere.
+
+Spec: ADR-24; ADR-25; API_CONTRACT §11.5, §11.6, §11.7, §9.7; UX_ADMIN §3.2, §3.3
+
+Note: Batch 2026-12-08, change 7. Changes 5 and 6 add the text replies and the send log. "Test text reply…" shows only with the mock company on a server that isn't production.
+
+### OFF-027 · The Activity log says in plain words when a number on a customer link counts by the customer's numbers now
+
+**P3** · AUTO-UNIT · Inc 2 · Role: SUPER_ADMIN (website logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. The website's Activity sentences (features/activity) and confirmation.recipient_kind rows { no, recipientId, from, to, at }.
+
+Steps:
+
+1. Read the sentence of a row { no: 'AG-0142', from: MAIN, to: OTHER, at: ANSWER }, and of one { from: OTHER, to: SECOND, at: SEND }.
+2. Read a row without the order number ({ from: OTHER, to: MAIN }), and a row missing its roles.
+3. Read where the row leads and under which filter it sits.
+
+Expect:
+
+- Step 1: "The customer's numbers changed: on AG-0142, a number now counts as another person, not the customer's number"; "… counts as the customer's second number, not another person".
+- Step 2: "The customer's numbers changed: a number now counts as the customer's number"; a row missing its roles still reads in words, never a code.
+- Step 3: the row opens its order and sits under "Orders".
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT Appendix B, §11.7; UX_ADMIN §6.4, §2.9 · Test file: `apps/admin-web/src/features/activity/__tests__/b1208-review-activity.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-SRV-5 on the website (the gate's follow-up; CHANGELOG, B1208-REVIEW); its tests, in the website's own jest suite, are named "OFF-027 RV-SRV-5 …". Before it the log showed the bare action, "Confirmation recipient kind". CNF-060 writes the row.
+
 ## DRV · Driver app and runs
 
-The driver's runs: the Inc 1 stop-gaps, then load, deliver, take back, could not deliver, typed numbers, no signal and finishing a run (Inc 2). 56 cases: P1 28 · P2 24 · P3 4.
+The driver's runs: the Inc 1 stop-gaps, then load, deliver (also fewer than ordered, with a reason, and Undo), take back, could not deliver, typed serials, no signal and finishing a run (Inc 2). 71 cases: P1 32 · P2 34 · P3 5.
 
 ### DRV-001 · Legacy scan route accepts only drivers (no super-admin bypass)
 
@@ -7079,6 +7792,8 @@ Expect:
 
 Spec: ADR-07; API_CONTRACT §5.5 (handoverStarted), §7.6 (fail), §9.8 · Test file: `apps/api/test/inc2/scan/scan-handover.e2e-spec.ts`
 
+Note: Could not deliver is allowed again after every hand-over of the order is undone (DRV-070).
+
 ### DRV-009 · Could not deliver sheet in the driver app uses plain words and no money
 
 **P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif)
@@ -7222,7 +7937,7 @@ Expect:
 
 Spec: ADR-07; API_CONTRACT §5.5, §7.6 (cancel), §9.2 (LOAD), §9.11; DATA_MODEL §3.6 · Test file: `apps/api/test/inc2/scan/scan-load.e2e-spec.ts`
 
-Note: Reuses X3: a cancel after the first load scan returns nothing.
+Note: Reuses X3: a cancel after the first load scan returns nothing. An order that joins the trip later is stamped by the next load scan after it joined (FEE-031).
 
 ### DRV-015 · A cancel racing the first Load gives a refund or a load, never both
 
@@ -7266,6 +7981,8 @@ Expect:
 - Step 4: 200 with X-Already-Applied: true and { order: null, nextStopId }.
 
 Spec: API_CONTRACT §1.4 (OrderStage), §2.3 (LOAD_INCOMPLETE), §9.3 (stop finish), §9.8 · Test file: `apps/api/test/inc2/scan/scan-load.e2e-spec.ts`
+
+Note: LOAD_INCOMPLETE also comes when an order joined the trip since the app last read it; the driver app then refreshes the trip (DRV-061).
 
 ### DRV-017 · Load screen shows a tick and a counter for each good scan, and turns green when done
 
@@ -7360,7 +8077,7 @@ Expect:
 
 Spec: ADR-13; API_CONTRACT §4, §9.2 (row lock), §9.11 (Two parallel hand-overs) · Test file: `apps/api/test/inc2/scan/scan-handover.e2e-spec.ts`
 
-### DRV-021 · "Finish visit" is refused while any cylinder of the order isn't handed over
+### DRV-021 · Finish visit with fewer handed over needs a reason
 
 **P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
 
@@ -7369,14 +8086,20 @@ Before: Inc 2 build. Standard test data. X1 (balance Rs 4,750) on DR1's trip T1 
 Steps:
 
 1. As DR1, POST /trips/T1/stops/\<Sana's stop>/finish {}.
-2. As DA, GET /orders/X1.
+2. As DA, GET /orders/X1; read the stop.
+3. As DR1, finish again with { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } }.
+4. Read X1's give-short reason and DA's balance.
 
 Expect:
 
-- Step 1: 409 DELIVERY_SCANS_INCOMPLETE ("Scan every cylinder before you finish the visit."), details.missing [{ sizeLabel: "45.4 kg", needed: 1, given: 0 }].
+- Step 1: 409 GIVE_SHORT "You delivered 2 of 3. Say why to finish.", details { ordered: 3, given: 2 }.
 - Step 2: X1 is still IN_TRANSIT, not delivered; the stop is still ARRIVED.
+- Step 3: 200; X1 is DELIVERED (deliveryMethod SCANNED).
+- Step 4: giveShortReasonCode CUSTOMER_DID_NOT_NEED with no note; the balance stays Rs 4,750 (no refund, no alert).
 
-Spec: ADR-13; API_CONTRACT §9.3 (DELIVERY finish), §9.11 (A stop can't finish with scans short) · Test file: `apps/api/test/inc2/scan/stop-finish.e2e-spec.ts`
+Spec: ADR-13; ADR-26; API_CONTRACT §9.3 (DELIVERY finish), §9.11, §11.2 · Test file: `apps/api/test/inc2/scan/stop-finish.e2e-spec.ts`
+
+Note: Rewritten for the owner decision of 2026-12-08 (change 2). The 0.1.0 modes keep DELIVERY_SCANS_INCOMPLETE (DRV-073); nothing given is DELIVERY_NONE_GIVEN (DRV-065).
 
 ### DRV-022 · "Finish visit" with matching scans delivers the order once and moves no money
 
@@ -7443,7 +8166,7 @@ Spec: ADR-13; API_CONTRACT §9.2, §9.10, Appendix A · Test file: `apps/api/tes
 
 **P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif)
 
-Before: Inc 2 driver app (0.2.0) on a pilot phone, sound on. Kashif's trip has X1 for Sana (2 × 11.8 kg + 1 × 45.4 kg) and X2 for Usman (3 × 15 kg); all loaded. AG-C0005 is still in Ahmed Gas Store (never loaded).
+Before: Inc 2 driver app (0.2.0) with the batch's JS (0.1.2) on a pilot phone, sound on. Kashif's trip has X1 for Sana (2 × 11.8 kg + 1 × 45.4 kg) and X2 for Usman (3 × 15 kg); all loaded. AG-C0005 is still in Ahmed Gas Store (never loaded).
 
 Steps:
 
@@ -7454,11 +8177,12 @@ Steps:
 
 Expect:
 
-- Step 1: the lines "11.8 kg · 0 of 2" and "45.4 kg · 0 of 1", with a big "0 of 3" and "delivered".
+- Step 1: the lines "11.8 kg · 0 of 2" and "45.4 kg · 0 of 1", with a big "0 of 3" and "delivered"; the footer "Done delivering" is off with "3 more to deliver".
 - Step 2: a red strip "This is 15 kg. This order doesn't need it." with a double buzz and an error tone. The count stays at 0.
 - Step 3: a red strip "Not loaded on your van. Don't deliver it. Call office." with a "Call office" button.
 - Step 4: the red strip stays until the good scan of AG-C0001, which shows a green strip "AG-C0001 · 11.8 kg delivered" and "1 of 3" delivered.
 - No pop-up box, no code (such as SCAN_SIZE_NOT_IN_ORDER) and no HTTP number appears.
+- Step 4: the "Delivered · 1" list shows AG-C0001 with Undo; "Done delivering" turns on, and "Could not deliver" is locked with "Undo the delivered ones to use this."
 
 Spec: ADR-13; UX_MOBILE §3.2 (errorAction), §7.1 (feedback), §7.2 (R5 Visit phase 1), §7.4
 
@@ -7501,13 +8225,13 @@ Steps:
 Expect:
 
 - Step 1: 201.
-- Step 2: 409 SCAN_GIVEN_THIS_VISIT ("You just delivered this one. You can't take it back now.").
+- Step 2: 409 SCAN_GIVEN_THIS_VISIT ("You just delivered this one. Given by mistake? Tap Undo.").
 - Step 3: AG-C0001 is with Sana, state FULL; it is only in the given list; no TAKEN_BACK row.
 - Step 4: 201 on the later visit: the rule is per visit.
 
 Spec: ADR-13; API_CONTRACT §9.2 (TAKE_BACK), §9.11; DATA_MODEL §4.3 (unique trip stop + cylinder), §7 · Test file: `apps/api/test/inc2/scan/scan-take-back.e2e-spec.ts`
 
-Note: This closes the same-cylinder swap loophole the owner raised.
+Note: This closes the same-cylinder swap loophole the owner raised. The words changed on 2026-12-08: the Undo is DRV-067; the rule stays per visit (DRV-069).
 
 ### DRV-028 · Take back refuses a cylinder the records don't place with this customer
 
@@ -7584,7 +8308,7 @@ Spec: ADR-13; API_CONTRACT §9.3 (unlabelled-returns); DATA_MODEL §4.3 (StopUnl
 
 **P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif)
 
-Before: Inc 2 driver app (0.2.0) on a pilot phone. Kashif is at Sana's visit for order X1; all 3 cylinders are handed over. Sana has AG-C0011, AG-C0012 (11.8 kg) and AG-C0032 (45.4 kg) from an earlier delivery; the order expects 3 back.
+Before: Inc 2 driver app (0.2.0) on a pilot phone. Kashif is at Sana's visit for order X1; all 3 cylinders are handed over. Sana has AG-C0011, AG-C0012 (11.8 kg) and AG-C0032 (45.4 kg) from an earlier delivery; the order expects 3 back. Customer confirmation is off, so "Finish visit" ends on "Visit done".
 
 Steps:
 
@@ -7604,13 +8328,13 @@ Expect:
 
 Spec: ADR-13; UX_MOBILE §7.1 (stateSelector, scan copy), §7.2 (R5 phases 2 and 3); CUSTOMER_PAGE §10
 
-Note: If a fourth return is expected instead, the short-return sheet reads "Took back 3 of 4" with "Why?" above Customer kept them, Customer had none, Other.
+Note: If a fourth return is expected instead, the short-return sheet reads "Took back 3 of 4" with "Why?" above Customer kept them, Customer had none, Other. Since 2026-12-08 the Take back part shows "All 3 delivered" with Edit (back to Deliver, with Undo), and "Customer had none" opens a problem for the shop and the office (CAS-014).
 
-### DRV-032 · A typed cylinder number resolves only within the distributor and is audited
+### DRV-032 · A typed serial or old cylinder number resolves only within the distributor and is audited
 
 **P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), DISTRIBUTOR (DA)
 
-Before: Inc 2 build. Standard test data, custody.typedEntry.enabled = true. Trip T1 (X1) for DR1, nothing loaded. Fixture: DB owns BG-C0001, whose short number is also 1.
+Before: Inc 2 build. Standard test data, custody.typedEntry.enabled = true. Trip T1 (X1) for DR1, nothing loaded. Fixture: DB owns BG-C0001, whose short number is also 1. For step 7, fixture S1 (ALP 240225, BET 240225 and ALP 240226 in Ahmed Gas Store).
 
 Steps:
 
@@ -7620,6 +8344,7 @@ Steps:
 4. LOAD with { code: "0099", entryMethod: "TYPED" } (no such DA cylinder).
 5. As DA, POST /store/scans { scanId: \<new>, code: "0001", entryMethod: "TYPED" } to take AG-C0001 back off the van.
 6. Read the events of AG-C0001 and BG-C0001, and the audit log.
+7. On new trips of DR1, LOAD { code: 'ALP 240226', entryMethod: 'TYPED' }, then { code: '240226', entryMethod: 'TYPED' }.
 
 Expect:
 
@@ -7629,8 +8354,9 @@ Expect:
 - Step 4: 404 SCAN_CYLINDER_UNKNOWN ("We don't know this cylinder. Check the label."); no audit row.
 - Step 5: 201; AG-C0001 is back in Ahmed Gas Store; the event source is TYPED.
 - Two custody.typed_entry audit rows: one with actor DR1 (DRIVER), one with actor DA (DISTRIBUTOR), both for AG-C0001 and distributor DA (the repeats and refusals of steps 2-4 write none). BG-C0001 has no new event.
+- Step 7: both resolve ALP 240226 within Ahmed Gas (the label, then the bare serial, which resolves before the short old forms), and each writes a custody.typed_entry row whose shortCode is 'ALP 240226'.
 
-Spec: ADR-13; API_CONTRACT §1.1 (typed cylinder numbers), §9.2 (common steps 4-5), §9.4; Appendix B (custody.typed_entry); DATA_MODEL §4.1 (CylinderEventSource) · Test file: `apps/api/test/inc2/scan/scan-typed-and-repeats.e2e-spec.ts`
+Spec: ADR-13; API_CONTRACT §1.1 (typed cylinder numbers), §9.2 (common steps 4-5), §9.4; Appendix B (custody.typed_entry); DATA_MODEL §4.1 (CylinderEventSource); API_CONTRACT §11.8 · Test file: `apps/api/test/inc2/scan/scan-typed-and-repeats.e2e-spec.ts`
 
 ### DRV-033 · Typed entry can be switched off and on by the office
 
@@ -7656,7 +8382,9 @@ Expect:
 
 Spec: ADR-13; API_CONTRACT §2.3 (FEATURE_DISABLED), §5.2, §6 (custody.typedEntry.enabled, PublicAppConfig), §9.2 · Test file: `apps/api/test/inc2/scan/scan-typed-and-repeats.e2e-spec.ts`
 
-### DRV-034 · Driver can type a cylinder number when the label can't be read
+Note: The website names this setting "Typed serials" ("Drivers and shops can type the serial when a QR won't scan."); its key stays custody.typedEntry.enabled.
+
+### DRV-034 · Driver can type the serial when the QR can't be read
 
 **P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif)
 
@@ -7664,21 +8392,21 @@ Before: Inc 2 driver app (0.2.0) on a pilot phone. Typed numbers are on. Order X
 
 Steps:
 
-1. Open "Load at store". Tap "Type number".
-2. Type 0001 and tap "Load".
+1. Open "Load at store". Tap "Type serial".
+2. Type 1 (AG-C0001's old number) and tap "Load".
 3. In the phone settings, block the camera for the app. Open "Load at store" again.
 4. Ask the office to switch typed numbers off. Wait one minute and reopen the screen.
 
 Expect:
 
-- Step 1: a field "Cylinder number" opens under the camera with "e.g. 42" on the number keypad, and a send button "Load".
+- Step 1: a field "Serial · S.NO" opens under the camera with "e.g. 240225" on the number keypad, an ABC / 123 toggle, and a send button "Load".
 - Step 2: a green strip "AG-C0001 · 11.8 kg loaded"; the count moves to "1 of 3" loaded.
-- Step 3: "Camera blocked. Allow it in settings." with "Open settings" and "Type number instead".
-- Step 4: "Type number" is no longer shown; scanning a label still works.
+- Step 3: "Camera blocked. Allow it in settings." with "Open settings" and "Type serial instead".
+- Step 4: "Type serial" is no longer shown; scanning a QR still works.
 
-Spec: ADR-13; UX_MOBILE §7.1 (typed number, camera permission); API_CONTRACT §6 (PublicAppConfig.features.typedCylinderNumber)
+Spec: ADR-13; UX_MOBILE §7.1 (typed number, camera permission); API_CONTRACT §6 (PublicAppConfig.features.typedCylinderNumber); API_CONTRACT §11.8
 
-Note: The app caches /app/config for 5 minutes; reopen the app if the button is still shown after one minute.
+Note: The website calls the switch "Typed serials". The app caches /app/config for 5 minutes; reopen the app if the button is still shown after one minute.
 
 ### DRV-035 · Scan reducer ignores repeat reads, keeps unsent scans and never moves the counter on a refusal
 
@@ -7693,6 +8421,7 @@ Steps:
 3. Feed a new value while a request is still in flight.
 4. Make onScan reject with NETWORK_OFFLINE for one read; then call retry for it.
 5. Make onScan reject with a 409 SCAN_NOT_FULL for another read.
+6. Make onScan answer 409 CYLINDER_PICK_MAKER and pick a maker (makerId M); make that resend fail with NETWORK_OFFLINE, then retry it.
 
 Expect:
 
@@ -7701,10 +8430,11 @@ Expect:
 - Step 3: the new read waits; only one request is in flight at a time.
 - Step 4: the read goes to the "Not saved" list, done does not move; retry sends the same scanId as the first attempt.
 - Step 5: state shows the refusal with code SCAN_NOT_FULL; done does not move; re-arm happens after 1.2 s (0.6 s after a success).
+- Step 6: the pick re-reads at once (a deliberate read skips the 2.5 s rule); the retry sends makerId M with the same scanId.
 
 Spec: UX_MOBILE §3.1 (Idempotency), §7.1 (read loop, feedback) · Test file: `apps/mobile/src/ui/scan/__tests__/scanReducer.spec.ts`
 
-Note: The API's jest runs it from apps/mobile/src/ui/scan (apps/api/package.json jest.roots): 12 tests, which also cover a label left in front of the camera, typed numbers, a take-back's tapped state on a resend and the buzz patterns.
+Note: The API's jest runs it from apps/mobile/src/ui/scan (apps/api/package.json jest.roots): its tests also cover a label left in front of the camera, typed numbers, a take-back's tapped state on a resend and the buzz patterns.
 
 ### DRV-036 · A scan made with no signal is shown as not saved and can be sent again
 
@@ -7824,7 +8554,7 @@ Expect:
 
 Spec: ADR-13; API_CONTRACT §2.3, §7.2 (PATCH /drivers/:id/vehicle audited), §9.5; UX_ADMIN §3.7; Appendix B · Test file: `apps/api/test/inc2/scan/trip-finish.e2e-spec.ts`
 
-### DRV-041 · An order can't be moved to another driver once anything is loaded
+### DRV-041 · An order can't be moved to another driver once its own loading has begun
 
 **P1** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1)
 
@@ -7840,11 +8570,11 @@ Expect:
 
 - Step 1: 409 ASSIGN_ORDER_LOADED, details { plateNo: "LEA-101" }, message "Cylinders are already loaded on LEA-101, so this order can't change driver."
 - Step 2: X1 is still on T1 with DR1; T1 is not aborted; no order.reassign audit row.
-- Step 3: the receive is 201; the repeat is still 409 ASSIGN_ORDER_LOADED, because the rule refuses any trip with a load scan or loadStartedAt.
+- Step 3: the receive is 201; the repeat is still 409 ASSIGN_ORDER_LOADED, because X1's own loading began (its loadStartedAt is set); a store scan-in never undoes that.
 
-Spec: ADR-12; API_CONTRACT §2.3 (ASSIGN_ORDER_LOADED), §7.6 (assign-driver rule 4), §9.5 · Test file: `apps/api/test/inc2/scan/legacy-and-assign.e2e-spec.ts`
+Spec: ADR-12; API_CONTRACT §2.3 (ASSIGN_ORDER_LOADED), §7.6 (assign-driver rule 4), §9.5, §11.1 · Test file: `apps/api/test/inc2/scan/legacy-and-assign.e2e-spec.ts`
 
-Note: Step 3 follows §7.6 rule 4 and ADR-12: once anything was loaded, the order can't change driver, even after the store scans it back in.
+Note: Step 3 follows §7.6 rule 4 and ADR-12, per order since 2026-12-08: once this order's own loading has begun, or a cylinder was given to or taken back from its customer for it, it can't change driver, even after the store scans it back in. Loads made on its trip before it joined don't count (ASG-014).
 
 ### DRV-042 · Unload screen updates by itself as the shop scans, then allows "Finish trip"
 
@@ -7893,26 +8623,30 @@ Expect:
 
 Spec: ADR-21; API_CONTRACT §8.5 (cron timeZone), §9.9 (day-cutoff-van-check) · Test file: `apps/api/test/inc2/scan/trip-finish.e2e-spec.ts`
 
-### DRV-044 · A new order joins the driver's planned trip only while nothing is loaded
+### DRV-044 · A new order joins the driver's trip until loading is done
 
 **P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1), DRIVER (DR1 Kashif)
 
-Before: Inc 2 build. Standard test data. X1 on DR1's trip T1 (PLANNED, nothing loaded). X2 and Y1 (1 × 11.8 kg for Usman, Rs 400) placed; balance Rs 3,950.
+Before: Inc 2 build. Standard test data. X1 on DR1's trip T1 (PLANNED, nothing loaded). X2 and Y1 (1 × 11.8 kg for Usman, Rs 400) placed; balance Rs 3,950. Y2 (another 1 × 11.8 kg for Usman) is placed in step 5.
 
 Steps:
 
 1. As SA1, assign X2 to DR1.
 2. As DR1, LOAD AG-C0001 on T1.
 3. As SA1, assign Y1 to DR1.
-4. As DR1, LOAD AG-C0002 on T1, then LOAD AG-C0003 on T1.
+4. As DR1, tap "Done loading" (finish T1's store stop); then load the rest of X1's, X2's and Y1's cylinders and tap it again.
+5. As DA, place Y2; as SA1, assign it to DR1.
 
 Expect:
 
 - Step 1: 200 with tripId T1 and appendedToExistingTrip true; T1 now has the store stop, Sana's stop and Usman's stop for X2.
-- Step 3: 200 with a new tripId T2 (PLANNED, store stop at Ahmed Gas Store) and appendedToExistingTrip false; T1's stops are unchanged.
-- Step 4: AG-C0002 is 201; AG-C0003 is 409 SCAN_LOAD_NOT_NEEDED, because T1 needs only X1's two 11.8 kg (Y1 belongs to T2).
+- Step 3: 200 with tripId T1 and appendedToExistingTrip true, although AG-C0001 is already loaded: T1's loading isn't done. Y1's visit comes after T1's last stop, and T1's store stop now needs Y1's 11.8 kg too.
+- Step 4: the first "Done loading" answers 409 LOAD_INCOMPLETE; once every cylinder of X1, X2 and Y1 is loaded it answers 200.
+- Step 5: 200 with a new tripId T2 (PLANNED, store stop at Ahmed Gas Store) and appendedToExistingTrip false; T1's stops are unchanged.
 
-Spec: ADR-01; ADR-12; ADR-13; API_CONTRACT §9.2 (LOAD), §9.5 (assign-driver v2) · Test file: `apps/api/test/inc2/scan/legacy-and-assign.e2e-spec.ts`
+Spec: ADR-01; ADR-12; API_CONTRACT §9.2 (LOAD), §9.5 (assign-driver join rule), §11.1 · Test file: `apps/api/test/inc2/scan/legacy-and-assign.e2e-spec.ts`
+
+Note: Rewritten for the owner decision of 2026-12-08 (change 1). Its test stays in apps/api/test/inc2/scan/legacy-and-assign.e2e-spec.ts. ASG-016 races an assignment against "Done loading".
 
 ### DRV-045 · Today screen: van card, empty state, loading and error states
 
@@ -7959,7 +8693,7 @@ Steps:
 
 Expect:
 
-- Step 1: the trip's footer reads "Start trip". Each step then ends on one footer that names the next: "Deliver to Sana" after "Loading done", "Deliver to Usman" after Sana's "Visit done", "Unload at store" after Usman's "Not delivered", and "Finish trip" on Unload. Never "Next:", and one main button per screen.
+- Step 1: the trip's footer reads "Start trip". Each step then ends on one footer that names the next: "Deliver to Sana" after "Loading done"; on Sana's visit "Done delivering", then "Finish visit"; with customer confirmation on, the "Customer's OK" step's "Send on WhatsApp" until a link is sent, then "Deliver to Usman"; "Unload at store" after Usman's "Not delivered", and "Finish trip" on Unload. Never "Next:", and one main button per screen.
 - The steps show "To do", "Next", "In progress", "Done", "Not delivered" (red) or "Cancelled" (grey); Usman's visit shows "Not delivered" in red.
 - No screen shows a raw code (EMPTY, PART_FILLED, SCAN_OUT, IN_TRANSIT, FAILED), a long id, "Rs." or a money amount. Cylinders show as "AG-C0011", sizes as "11.8 kg".
 - No pop-up box appears at any point.
@@ -8199,9 +8933,381 @@ Spec: UX_MOBILE §7.2 (R2 Today); UX_PRINCIPLES §6 (word budgets), §7.2 · Tes
 
 Note: Follow-up of review23 ux-02 (DRV-059; CHANGELOG, "Inc 2/3 follow-ups, 2026-10-25"). With trips on Today the refill rows come after them and can fall below the fold of a 360×640 phone; the line under the van tells the driver at once. DRV-045 walks it on a phone.
 
+### DRV-061 · Load grows by itself when a customer joins: "Usman added to this trip"
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app)
+
+Before: Driver app on the batch's JS (0.1.2). Kashif's trip T1 for Sana (AG-0001, 3 cylinders) is loading: 1 of 3 loaded. The office is ready to assign Usman's order AG-0002 (1 × 11.8 kg) to Kashif.
+
+Steps:
+
+1. Keep the Load screen open. Ask the office to assign AG-0002 to Kashif. Wait up to 15 seconds without touching the phone.
+2. Read the count and the size lines.
+3. Load Sana's cylinders but not Usman's, and tap "Done loading".
+4. Load Usman's cylinder and tap "Done loading".
+
+Expect:
+
+- Step 1: within 15 seconds the strip "Usman added to this trip" shows, without a reload.
+- Step 2: the count reads "1 of 4" and the 11.8 kg line grows by one.
+- Step 3: "Load every cylinder first: 3 of 4 loaded so far." and the screen refreshes to show what is missing.
+- Step 4: loading is done and the trip shows both customers.
+- No code and no pop-up box appear.
+
+Spec: ADR-12; API_CONTRACT §11.1, §9.3; UX_MOBILE §7.2 (R4)
+
+Note: Batch 2026-12-08, change 1. The Load screen polls the trip every 15 seconds.
+
+### DRV-062 · Three customers on one trip, in any order; the footer follows the visit in progress
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app)
+
+Before: Driver app 0.1.2. Kashif's trip carries AG-0001 (Sana), AG-0002 (Usman) and AG-0003 (a third customer), all loaded and "Done loading" finished.
+
+Steps:
+
+1. Open the trip and read the footer.
+2. Tap Usman's row (the second visit) and tap "I've arrived". Go back to the trip and read the footer.
+3. Finish Usman's visit and read the footer. Then do Sana's visit and the third customer's.
+
+Expect:
+
+- Step 1: the footer names the first visit still to do: "Deliver to Sana".
+- Step 2: any visit opens by tapping its row; back on the trip the footer names the visit in progress, "Deliver to Usman".
+- Step 3: after Usman's visit the footer reads "Deliver to Sana"; after the last visit it reads "Unload at store". Each row shows its own step chip.
+- No "Next:" words and one main button per screen.
+
+Spec: ADR-12; API_CONTRACT §11.1; UX_MOBILE §7.2 (R3)
+
+Note: Batch 2026-12-08, change 1. The footer rule is also checked by a unit test in apps/api/test/unit/ui/mobile-b1208-driver.spec.ts (a manual case with an automated proof).
+
+### DRV-063 · Fulls still owed to an open visit are "out for delivery": Unload and the store's list show only what comes back
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Fixture F1 (Sana holds AG-C0011). X1 (Sana, 1 back expected, seq 1) and Y1 (Usman, 1 × 11.8 kg, seq 2) on DR1's trip T1: all loaded (Y1's full is AG-C0003), "Done loading" finished.
+
+Steps:
+
+1. As DR1, finish Sana's visit: hand over X1's three cylinders and take back AG-C0011 as Empty.
+2. As DR1, GET /trips/\<T1>.
+3. As DA, GET /store/incoming, then receive AG-C0011 (POST /store/scans).
+4. As DR1, hand over AG-C0003 at Usman's, finish his visit and finish T1.
+
+Expect:
+
+- Step 2: AG-C0011 is TAKEN_BACK with outForDelivery false; AG-C0003 is NOT_DELIVERED with outForDelivery true (still owed to Usman's open visit).
+- Step 3: the incoming list shows only AG-C0011; the receive answers 201.
+- Step 4: the hand-over works as usual and "Finish trip" answers 200.
+- No money moves.
+
+Spec: ADR-12; ADR-13; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §9.4 (GET /store/incoming), §9.13 (van outForDelivery) · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts, apps/api/test/unit/ui/mobile-b1208-driver.spec.ts`
+
+Note: Batch 2026-12-08, change 1. The driver's mid-trip Unload lists only what comes back (DRV-064).
+
+### DRV-064 · Unload before the last visit: "Keep 2 full for your customers."
+
+**P3** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app); DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Driver app 0.1.2. Kashif's trip: Sana's visit is done with 2 empties taken back; Usman's visit (2 × 11.8 kg) is still to do, so 2 fulls stay on the van for him.
+
+Steps:
+
+1. Open the trip and read the Unload row. Tap it.
+2. Hand the 2 empties to the shop to scan in.
+3. Read the screen and tap the footer.
+
+Expect:
+
+- Step 1: the Unload row reads "2 to unload". The screen lists only the 2 empties, with the warning strip "Keep 2 full for your customers." and no count bar.
+- Step 2: each empty leaves the list as the shop scans it, then "Nothing to unload now.".
+- Step 3: the footer reads "Back to trip", not "Finish trip"; Usman's visit is still to do.
+
+Spec: ADR-12; API_CONTRACT §11.1, §9.4; UX_MOBILE §7.2 (R7)
+
+Note: Batch 2026-12-08, change 1. Once every visit is closed, Unload shows today's screen and ends with "Finish trip".
+
+### DRV-065 · Nothing delivered can't finish a visit; "Could not deliver" is the way
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. An order for Sana of 3 × 11.8 kg on DR1's trip T1: AG-C0001 to AG-C0003 loaded and "Done loading" finished; DR1 is at her stop with nothing handed over.
+
+Steps:
+
+1. As DR1, GET /trips/\<T1>/stops/\<Sana's stop>.
+2. As DR1, POST /trips/\<T1>/stops/\<Sana's stop>/finish {}, then the same with { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } }.
+3. Hand over AG-C0001 and GET the stop again.
+4. Undo AG-C0001 (a scan), then POST /orders/\<order>/fail { reasonCode: 'CUSTOMER_REFUSED' }.
+
+Expect:
+
+- Step 1: the progress has canFinish false, blockers [{ code: 'DELIVERY_NONE_GIVEN', details: { ordered: 3 } }] and nothing in the given list.
+- Step 2: both answer 409 DELIVERY_NONE_GIVEN { ordered: 3 } "Nothing delivered yet. Deliver one, or use Could not deliver.": a reason never finishes a visit with nothing given. The order stays IN_TRANSIT.
+- Step 3: canFinish true and no blockers (finishing then asks why fewer).
+- Step 4: 200 FAILED; the balance is unchanged and the order has no ledger row besides its cost.
+
+Spec: ADR-26; owner decision 2026-12-08 (change 2); API_CONTRACT §11.2, §9.3 (DELIVERY finish), §2.3 (DELIVERY_NONE_GIVEN) · Test file: `apps/api/test/b1208/visit/partial-delivery.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2. Nothing given means "Could not deliver"; more than ordered is never possible.
+
+### DRV-066 · A short delivery moves no money, raises no alert, and expects back only the empties of what was given
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. DA Rs 4,750. In each part an order for Sana on DR1's trip T1, loaded and "Done loading" finished; Sana already has the empties named.
+
+Steps:
+
+1. Part A: the order is 3 × 11.8 kg, expecting 3 back; Sana holds AG-C0011 to AG-C0013. Hand over AG-C0001 and AG-C0002 and take back AG-C0011 and AG-C0012 as Empty; GET the stop.
+2. Finish the visit with {}, then with { giveShort: { reasonCode: 'OTHER' } } and no note, then with { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } }; repeat the last one.
+3. As DA and as SA1, GET /orders/\<order>; as DR1, GET it too. Read the order's columns, the stop's notes, the audit log, the alerts, the ledger and DA's balance.
+4. As DR1, POST /trips/\<T1>/finish; as DA, GET /store/incoming, receive the three cylinders, and finish T1.
+5. Part B: the order is 3 × 11.8 kg expecting 5 back. Hand over all three and finish with only a giveShort; then with a giveShort and { takeBackShort: { reasonCode: 'CUSTOMER_KEPT' } }.
+6. Part C: the order is 3 × 11.8 kg expecting 3 back. Hand over two, take back AG-C0011, finish with {}, then with { giveShort: { reasonCode: 'OTHER', note: 'Gate was locked' } }, then with that and { takeBackShort: { reasonCode: 'CUSTOMER_KEPT' } }.
+
+Expect:
+
+- Step 1: give 2 of 3 (not complete); takeBack expected 2, count 2: the expected take-back drops by the full not given.
+- Step 2: {} answers 409 GIVE_SHORT { ordered: 3, given: 2 } "You delivered 2 of 3. Say why to finish." (the order stays IN_TRANSIT, the stop ARRIVED); OTHER without a note answers 400 VALIDATION_FAILED; the reason alone finishes it (200, DELIVERED, SCANNED), with no take-back question; the repeat answers 200 X-Already-Applied.
+- Step 3: the shop and the office read visitResult { ordered: 3, given: 2, giveShort: { reasonCode: CUSTOMER_DID_NOT_NEED, note: null }, expected: 2, taken: 2, takeBackShort: null }; the driver's answer has no visitResult. The order stores giveShortReasonCode CUSTOMER_DID_NOT_NEED, the stop's notes { giveShort: { reasonCode, note: null, ordered: 3, given: 2 } }, and one order.delivered_short audit row by DR1 with lines [{ sizeLabel: '11.8 kg', ordered: 3, given: 2 }] and method SCANNED. No alert of any kind; the order's only ledger row is its DEBIT_ORDER, and the balance stays Rs 4,750 (no refund).
+- Step 4: 409 TRIP_VAN_NOT_EMPTY naming AG-C0003 as NOT_DELIVERED (Full); the store's list shows AG-C0003 NOT_DELIVERED and AG-C0011 and AG-C0012 TAKEN_BACK; after the receives the trip finishes and the wallet check is clean.
+- Step 5: with every full given, the give reason is ignored: 409 TAKE_BACK_SHORT { expected: 5, taken: 0 }, then 200 with takeBackShortReasonCode CUSTOMER_KEPT and no give reason, no order.delivered_short row, and visitResult { given: 3, giveShort: null, expected: 5, taken: 0, takeBackShort: { reasonCode: CUSTOMER_KEPT, note: null, problemOpen: false } }.
+- Step 6: GIVE_SHORT comes first, then 409 TAKE_BACK_SHORT { expected: 2, taken: 1 }, then 200; both reasons are kept (the notes keep takeBackShort first), with the note 'Gate was locked' on the order and its audit row.
+
+Spec: ADR-07; ADR-26; owner decision 2026-12-08 (change 2); API_CONTRACT §11.2, §9.3, §2.3 (GIVE_SHORT) · Test file: `apps/api/test/b1208/visit/partial-delivery.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2. Per size, the effective expected take-back is max(0, expected − max(0, ordered − given)). The full not given rides back as "Not delivered" (HLD-026).
+
+### DRV-067 · Undo (a scan or typed number of the cylinder) puts a just-delivered cylinder back on the van as Full, once
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. X1 on DR1's trip T1: AG-C0001, AG-C0002 and AG-C0031 loaded and "Done loading" finished; at Sana's stop AG-C0001 and AG-C0002 are handed over.
+
+Steps:
+
+1. As DR1, POST /trips/\<T1>/scans { scanId: S1, action: 'UNDO_HANDOVER', stopId: \<Sana's stop>, code: \<AG-C0002's QR value> }.
+2. Repeat it with the same scanId S1, then with a new scanId.
+3. Send two undos of AG-C0001 at the same moment.
+4. In 10 rounds, on a fresh 2 × 11.8 kg visit with both given: an undo of the second cylinder and "Finish visit" at the same moment.
+
+Expect:
+
+- Step 1: 201 RECORDED (UNDO_HANDOVER); AG-C0002 is Full on LEA-101; the visit's given list has only AG-C0001 (1 of 3); the store stop's loaded count stays 3.
+- Step 2: 200 with Idempotent-Replay: true, then 200 with X-Already-Applied: true, both ALREADY_RECORDED; one HANDOVER_UNDONE event and one order.handover_undo audit row in all.
+- Step 3: one 201 and one 200 X-Already-Applied; one HANDOVER_UNDONE event; nothing is left given; the balance stays Rs 4,750.
+- Step 4: either the undo wins (201; the finish answers 409 GIVE_SHORT and then finishes with a reason; the undone full rides back to the store) or the finish wins (200; the undo answers 409 SCAN_STOP_CLOSED): never both.
+
+Spec: ADR-13; ADR-26; owner decision 2026-12-08 (change 2b); API_CONTRACT §11.2, §9.2 (UNDO_HANDOVER) · Test file: `apps/api/test/b1208/visit/undo-handover.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2b. An undo is a real read: the scan (or a typed number) of a cylinder on the open visit's given list, so the holder rule doesn't change. A typed undo follows every typed rule (HLD-027).
+
+### DRV-068 · Undo is refused for a cylinder not given on this visit, after the visit, or by anyone else
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif, DR2 Imran); DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Sana holds AG-C0011. Her order (2 × 11.8 kg, 1 back, and 1 × 45.4 kg) is on DR1's trip T1 with AG-C0001, AG-C0002 and AG-C0031 loaded (the store stop still open); at her stop AG-C0001 is handed over and AG-C0011 taken back.
+
+Steps:
+
+1. As DR1, UNDO_HANDOVER AG-C0002 (never given) at Sana's stop, then AG-C0011 (taken back), then the code NO-SUCH-QR.
+2. As DR1, UNDO_HANDOVER AG-C0001 at the store stop.
+3. As DR2, as DA and as SA1, send the undo of AG-C0001 at Sana's stop.
+4. Hand over the rest, finish Sana's visit, then UNDO_HANDOVER AG-C0001 at her stop.
+5. On another visit delivered by a 0.1.0 driver's Delivered tap (the visit stays open for its returns), send an undo.
+6. On a trip with two visits for one customer, give a cylinder at her first visit and take it back at her second; then undo it at her first visit.
+
+Expect:
+
+- Step 1: 409 SCAN_NOT_GIVEN_THIS_VISIT "This cylinder wasn't delivered on this visit." with the visit's progress (1 given), for both; the unknown code 404 SCAN_CYLINDER_UNKNOWN.
+- Step 2: 403 SCAN_EVENT_NOT_ALLOWED.
+- Step 3: DR2 gets 404 NOT_FOUND; DA and SA1 get 403 PERMISSION_DENIED. AG-C0001 stays with Sana.
+- Step 4: 409 SCAN_STOP_CLOSED { currentStatus: 'DONE' }.
+- Step 5: 409 SCAN_STOP_CLOSED { currentStatus: 'DELIVERED' }.
+- Step 6: 409 SCAN_NOT_WITH_THIS_CUSTOMER with the first visit's progress; its given list stays as it was.
+- No refusal writes anything: no HANDOVER_UNDONE event and no order.handover_undo row.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.2, §9.2 (UNDO_HANDOVER), §2.3 · Test file: `apps/api/test/b1208/visit/undo-handover.e2e-spec.ts, apps/api/test/review23/holder-scans/same-customer-two-stops.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2b. Step 6 is the review23 rule (holder-scans-06): a cylinder given on a visit can't be taken back on that visit, and once it came back at a later visit its last move is no longer that hand-over. A typed undo while typed entry is off is refused before any lookup (HLD-027).
+
+### DRV-069 · After Undo the cylinder can be given again on the trip, never taken back on that visit
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Sana's order (1 × 11.8 kg, 1 back) and Y1 (Usman, 1 × 11.8 kg) on DR1's trip T1, AG-C0001 and AG-C0002 loaded (the store stop still open).
+
+Steps:
+
+1. At Sana's stop, HANDOVER AG-C0001, then TAKE_BACK AG-C0001 with returnState EMPTY.
+2. UNDO_HANDOVER AG-C0001 (a scan), then TAKE_BACK it again at Sana's stop; LOAD it again at the store stop.
+3. HANDOVER AG-C0001 again at Sana's stop; undo it; HANDOVER it at Usman's stop; give AG-C0002 to Sana.
+
+Expect:
+
+- Step 1: the take-back answers 409 SCAN_GIVEN_THIS_VISIT "You just delivered this one. Given by mistake? Tap Undo."
+- Step 2: the undo answers 201; the take-back now answers 409 SCAN_NOT_WITH_THIS_CUSTOMER (the cylinder is on the van, not with Sana); the LOAD answers 200 X-Already-Applied: it still counts as loaded on this trip.
+- Step 3: 201 each: a cylinder whose last move is this trip's undo can be given again, at the same visit or another; it ends with Usman, and AG-C0001 has five DELIVERED and HANDOVER_UNDONE events.
+- The rule stays per visit: a cylinder given on a visit is never taken back on that visit. No money moves.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.2, §9.2 (HANDOVER, TAKE_BACK) · Test file: `apps/api/test/b1208/visit/undo-handover.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2b. HANDOVER accepts a cylinder whose last move onto the van is a load or an undo on this trip.
+
+### DRV-070 · Undoing every hand-over brings back "Could not deliver" and the cancel terms
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. DA Rs 4,750. X1 on DR1's trip T1, loaded (loadStartedAt set); at Sana's stop AG-C0001 and AG-C0002 are handed over.
+
+Steps:
+
+1. As SA1, GET /orders/\<X1>. As DR1, POST /orders/\<X1>/fail { reasonCode: 'CUSTOMER_REFUSED' }.
+2. As DR1, UNDO_HANDOVER AG-C0001 and AG-C0002 (scans).
+3. As SA1, GET /orders/\<X1>. As DR1, POST /orders/\<X1>/fail { reasonCode: 'CUSTOMER_REFUSED' }.
+
+Expect:
+
+- Step 1: MARK_FAILED is not offered and the cancel isn't allowed; fail answers 409 ORDER_HANDOVER_STARTED.
+- Step 3: after the undos MARK_FAILED is offered again, REASSIGN stays hidden (an undone hand-over still blocks a change of driver), and cancel is { allowed: true, refundPaisa: '0', noRefundReason: 'DELIVERY_STARTED' }; fail answers 200 FAILED.
+- The balance stays Rs 4,750: the order has no ledger row besides its cost.
+
+Spec: ADR-07; ADR-26; API_CONTRACT §11.2, §5.5 (handoverStarted), §7.6 (fail, cancel) · Test file: `apps/api/test/b1208/visit/undo-handover.e2e-spec.ts, apps/api/test/orders/fee-policy.spec.ts`
+
+Note: Batch 2026-12-08, change 2b. handoverStarted is net of undos (the unit test: one hand-over undone of two is still started); the reassign guard is gross.
+
+### DRV-071 · Visit screen: deliver fewer, say why, see "Delivered 2 of 3"
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app); DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Driver app 0.1.2 (features.partialDelivery on). Kashif is at Sana's for AG-0001 (2 × 11.8 kg + 1 × 45.4 kg), all loaded.
+
+Steps:
+
+1. Before scanning anything, read the footer and the "Could not deliver" line.
+2. Scan AG-C0001 and AG-C0031. Read the list and the footer.
+3. Tap "Done delivering" and read the sheet.
+4. Tap "Other" and try to go on without a note. Then tap "Customer didn't need them".
+5. Take back as usual and tap "Finish visit".
+6. Shop phone: open AG-0001.
+
+Expect:
+
+- Step 1: "Done delivering" is off with "3 more to deliver"; "Could not deliver" is offered.
+- Step 2: the "Delivered · 2" list shows both cylinders, each with Undo; "Done delivering" is on.
+- Step 3: the sheet "Delivered 2 of 3 · Why?" with the chips "Customer didn't need them" and "Other".
+- Step 4: "Other" asks for a note. "Customer didn't need them" closes the sheet and the visit moves to Take back with the notice "Delivered 2 of 3".
+- Step 5: "Visit done"; no second question about the give (the reason was kept on the phone).
+- Step 6: "2 of 3 given · Customer didn't need them".
+- No code (GIVE_SHORT, CUSTOMER_DID_NOT_NEED) and no pop-up box appear.
+
+Spec: ADR-26; API_CONTRACT §11.2; UX_MOBILE §7.2 (R5), §7.3 (S14)
+
+Note: Batch 2026-12-08, change 2. "Finish visit" asks the give question first, then the take-back one, never a sheet on a sheet.
+
+### DRV-072 · Visit screen: Undo from the Delivered list (scan the cylinder to confirm), Edit, and Undo on the take-back refusal
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app)
+
+Before: Driver app 0.1.2. Kashif is at Sana's for AG-0001: AG-C0001 and AG-C0002 delivered; AG-C0003 (for Usman) is still on the van. Sana has AG-C0011 to give back.
+
+Steps:
+
+1. Tap Undo on AG-C0001's row in the Delivered list. Read the strip.
+2. Tap Cancel. Tap Undo again and scan AG-C0003.
+3. Scan AG-C0001.
+4. Deliver AG-C0001 again and move to Take back. Tap Edit.
+5. In Take back, scan AG-C0002 (given on this visit). Tap the strip's Undo.
+
+Expect:
+
+- Step 1: no confirm sheet: the step goes into undo mode with the strip "Scan AG-C0001 to put it back on the van." and a ghost Cancel; the camera and "Type serial" stay.
+- Step 2: Cancel ends undo mode with nothing sent. Scanning AG-C0003 shows "This cylinder wasn't delivered on this visit." and undo mode stays until Cancel.
+- Step 3: the toast "AG-C0001 back on the van"; the Delivered list shows only AG-C0002.
+- Step 4: Edit brings back the Deliver step with the Delivered list and its Undo buttons.
+- Step 5: the red strip "You just delivered this one. Given by mistake? Tap Undo." with an Undo button; tapping it sends that read as an undo: the toast "AG-C0002 back on the van".
+- No confirm sheet, code or pop-up box anywhere.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.2; UX_MOBILE §7.2 (R5), §7.4
+
+Note: Batch 2026-12-08, change 2b. The undo is the scan of the cylinder in the driver's hand: the read is the confirmation (UX_PRINCIPLES rule 7).
+
+### DRV-073 · Old driver apps keep the full-delivery rule, and their short returns open no problem
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif, the 0.1.0 JS)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Calls as the 0.1.0 JS sends them (no X-App-\* headers). Sana holds AG-C0011. Her order of 3 × 11.8 kg, expecting 3 back, on DR1's trip T1, loaded; at her stop 2 of 3 are handed over.
+
+Steps:
+
+1. As the 0.1.0 app, tap Delivered (PATCH /orders/\<order>/status DELIVERED), then "Done" (PATCH /trips/stops/\<visit>/depart).
+2. Hand over the third cylinder, take back AG-C0011 (1 of the 3 expected), and depart with the short return.
+3. Read the order, the stop's notes and the alerts.
+
+Expect:
+
+- Step 1: both answer 409 DELIVERY_SCANS_INCOMPLETE; the tap's details are missing [{ sizeLabel: '11.8 kg', needed: 3, given: 2 }]: the old app keeps the full-delivery rule.
+- Step 2: 200; the order is DELIVERED.
+- Step 3: the stop's notes are { takeBackShort: { reasonCode: OTHER, note: null, expected: 3, taken: 1, oldApp: true } }, the order's take-back reason OTHER and no give reason; no alert of any kind is opened (no CUSTOMER_HAD_NONE).
+
+Spec: ADR-26; API_CONTRACT §11.2, §9.10, Appendix A · Test file: `apps/api/test/b1208/visit/partial-delivery.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2. The 0.1.1 driver app finishes only full deliveries, so it never meets GIVE_SHORT (API_CONTRACT Appendix A, the old builds).
+
+### DRV-074 · "Done delivering", Edit and the last Undo ask first while the visit has scans not saved
+
+**P2** · AUTO-UNIT · Inc 2 · Role: DRIVER (driver app logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. The driver app's VisitScreen, ScanPanel and visit rules (visitModel), and the scan loop's count of scans not saved (pendingReads); a visit with scans "Not saved", waiting or being sent.
+
+Steps:
+
+1. Count the scans a step change would drop: two "Not saved", one waiting and one being sent; then a "Not saved" one sent again.
+2. With such scans on Deliver, tap "Done delivering".
+3. On Take back, tap Edit.
+4. On Take back, tap the R14 Undo when it would leave none given; then when one or more stay given.
+5. Leave the screen while a scan is being sent.
+
+Expect:
+
+- Step 1: 4 (the one being sent counts), and a "Not saved" scan sent again counts once.
+- Step 2: "1 scan not saved" ("2 scans not saved" …) · "Leave now and it's lost." · Leave / Stay and retry, before anything else: before the Undo, the step change and the give-short sheet. The camera waits, and after the answer the screen reads the visit again.
+- Step 3: the same question, then Deliver.
+- Step 4: the Undo that leaves none given asks first ("Stay and retry" keeps the red strip and its Undo), then Deliver replaces Take back; with one or more still given it stays on Take back and asks nothing.
+- Step 5: the leave question counts the scan being sent too, on every scan screen.
+
+Spec: ADR-26; owner decision 2026-12-08 (changes 2 and 2b); UX_MOBILE §7.1 (ScanPanel), §7.2 (R5); UX_PRINCIPLES §2 (rule 7) · Test file: `apps/api/test/unit/ui/mobile-b1208-review.spec.ts, apps/mobile/src/ui/scan/__tests__/scanReducer.review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-1 (CHANGELOG, B1208-REVIEW); its tests are named "DRV-074 RV-MOB-1 …". Before the fix these step changes removed the step's scan panel and dropped its unsaved scans without a word. "Finish visit" with take-back scans not saved still doesn't ask (a follow-up).
+
+### DRV-075 · A "Not saved" scan is resent only for the same label, action and maker
+
+**P2** · AUTO-UNIT · Inc 2 · Role: DRIVER (driver app logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. The scan loop (scanReducer, createScanLoop) on a fake clock; ALP 240225 and FAS 240225 share the QR text 240225.
+
+Steps:
+
+1. An Undo read of a label ends "Not saved"; then the same label is read for a hand-over.
+2. A read with ALP picked ends "Not saved"; then FAS's cylinder, with the same QR text, is read; then ALP is picked again.
+3. A hand-over read ends "Not saved"; then the label is read in undo mode.
+4. A read ends "Not saved"; then the same label is read again for the same action.
+
+Expect:
+
+- Step 1: the hand-over goes as itself, with a new scan id; the Undo stays "Not saved" for Retry.
+- Step 2: FAS's read goes as a new read; picking ALP again resends the unsaved read with its first scan id.
+- Step 3: the Undo goes as itself, with a new scan id.
+- Step 4: it is resent with its first scan id (DRV-035's rule still applies).
+
+Spec: owner decision 2026-12-08 (changes 2b and 8); UX_MOBILE §3.1 (Idempotency), §7.1 (read loop) · Test file: `apps/mobile/src/ui/scan/__tests__/scanReducer.review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-3 (CHANGELOG, B1208-REVIEW); its tests are named "DRV-075 RV-MOB-3 …". Before the fix any later read of the same label resent the unsaved one, so a hand-over could go as an Undo, or ALP's cylinder as FAS's.
+
 ## HLD · One-holder rule
 
-Every cylinder has exactly one holder, and only a scan or a logged office manual delivery changes it. 25 cases: P1 14 · P2 8 · P3 3.
+Every cylinder has exactly one holder, and only a scan or a logged office manual delivery changes it. 29 cases: P1 16 · P2 9 · P3 4.
 
 ### HLD-001 · Every cylinder has exactly one holder at every step of a full day
 
@@ -8278,6 +9384,7 @@ Steps:
 1. As SA1, POST /orders/X1/manual-delivery { reason: "Not scanned IN at the store; driver's phone died", cylinders: [{ code: "AG-C0001" }, { code: "AG-C0002" }, { code: "AG-C0031" }], takenBack: [{ code: "AG-C0011", returnState: "EMPTY" }] }.
 2. Repeat step 1.
 3. Read X1, the three cylinders' last events, DA's wallet, the ledger and the audit log.
+4. ALP 240225, BET 240225 and ALP 240226 are on the trip's van for another order of Sana's: as SA1, manual-delivery naming '240225'; then naming 'ALP 240225' and '240226'.
 
 Expect:
 
@@ -8286,8 +9393,9 @@ Expect:
 - Step 2: 200 with header X-Already-Applied: true; no second set of events.
 - Balance still Rs 4,750; no ledger row for this step.
 - One order.manual_delivery audit row with the reason and the codes, and exactly four custody.manual_event rows, one per cylinder moved (three delivered, one taken back).
+- Step 4: 409 CYLINDER_PICK_MAKER { code, serial: '240225', makers: [ALP, BET] } and nothing moves; then 200 (DELIVERED, MANUAL), both cylinders with Sana, and the custody.manual_event rows name the labels 'ALP 240225' and 'ALP 240226'.
 
-Spec: ADR-13; API_CONTRACT §4 (pattern 3), §7.6 (manual-delivery), §9.2 (OFFICE_MANUAL_DELIVERY), §9.5; DATA_MODEL §4.4 (cylinder_events_reason_chk); Appendix B · Test file: `apps/api/test/inc2/gate/forgotten-in-run-end.e2e-spec.ts, apps/api/test/inc2/scan/manual-delivery.e2e-spec.ts`
+Spec: ADR-13; API_CONTRACT §4 (pattern 3), §7.6 (manual-delivery), §9.2 (OFFICE_MANUAL_DELIVERY), §9.5; DATA_MODEL §4.4 (cylinder_events_reason_chk); Appendix B; ADR-27; API_CONTRACT §11.8 · Test file: `apps/api/test/inc2/gate/forgotten-in-run-end.e2e-spec.ts, apps/api/test/inc2/scan/manual-delivery.e2e-spec.ts`
 
 ### HLD-005 · Manual delivery refuses cylinders that don't match the order exactly, and moves nothing
 
@@ -8307,13 +9415,13 @@ Steps:
 Expect:
 
 - Step 1: 400 VALIDATION_FAILED (the reason needs 10–300 characters).
-- Step 2: 409 MANUAL_DELIVERY_CYLINDERS_MISMATCH ("The cylinders don't match the order.") with problems [] and sizes including { sizeLabel: '11.8 kg', needed: 2, named: 1 }.
+- Step 2: 409 GIVE_SHORT { ordered: 3, given: 2 }: naming fewer than ordered needs a give reason, and with one it is accepted (HLD-028). More than ordered is never accepted.
 - Step 3: 409 MANUAL_DELIVERY_CYLINDERS_MISMATCH with problems [{ code: \<AG-C0021>, reason: 'WRONG_SIZE' }] and sizes with 45.4 kg needed 1, named 0.
 - Step 4: 409 MANUAL_DELIVERY_CYLINDERS_MISMATCH with problems [{ code: \<AG-C0014>, reason: 'NOT_AVAILABLE', holderType: 'CLIENT' }].
 - Step 5: 404 SCAN_CYLINDER_UNKNOWN with details.code \<AG-C0099>.
 - X1 is still not delivered. No cylinder moved: AG-C0014 is still with Usman, AG-C0021 still in the store. No order.manual_delivery row.
 
-Spec: ADR-13; API_CONTRACT §7.6 (manual-delivery reason 10–300), §9.2 (OFFICE_MANUAL_DELIVERY), §9.5; UX_ADMIN §3.4 (Errors) · Test file: `apps/api/test/inc2/scan/manual-delivery.e2e-spec.ts`
+Spec: ADR-13; API_CONTRACT §7.6 (manual-delivery reason 10–300), §9.2 (OFFICE_MANUAL_DELIVERY), §9.5; UX_ADMIN §3.4 (Errors), §11.2 · Test file: `apps/api/test/inc2/scan/manual-delivery.e2e-spec.ts`
 
 ### HLD-006 · Only the office can record a manual delivery
 
@@ -8339,7 +9447,7 @@ Spec: ADR-02; ADR-13; API_CONTRACT §3.1, §7.6 (manual-delivery: office), §9.5
 
 **P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (SA1)
 
-Before: Inc 2 office website. Order X1 for Sana is assigned to Kashif and shows "Loading". AG-C0001 and AG-C0031 are on his van; AG-C0002 was not scanned. AG-C0014 is with Usman.
+Before: Inc 2 office website. Order X1 for Sana is assigned to Kashif and shows "Loading". AG-C0001 and AG-C0031 are on his van; AG-C0002 was not scanned. AG-C0014 is with Usman. For step 7, the stamped cylinders ALP 240225 and BET 240225 (fixture S1) exist.
 
 Steps:
 
@@ -8349,17 +9457,19 @@ Steps:
 4. Remove the AG-C0001 chip and type 1. Remove it again and type C0001.
 5. Remove AG-C0014. Press "Mark delivered". Then type AG-C0002, then AG-C0031.
 6. Choose the reason "Not scanned at the store" and press "Mark delivered".
+7. On the dialog of another order, type 240225 and press Enter; pick Alpha Cylinders.
 
 Expect:
 
-- Step 2: the dialog "Mark \<X1 number> delivered?" says "Only when the driver can't scan. No money moves." "Mark delivered…" is a footer button, never in a More menu.
+- Step 2: the dialog "Mark \<X1 number> delivered?" says "Only when the driver can't scan. No money moves." "Mark delivered…" is a footer button, never in a More menu. The input's placeholder reads "For example FAS 240225, 240225 or AG-C0042".
 - Step 3: AG-C0001 shows as a chip "AG-C0001 · 11.8 kg" with a green tick. AG-C0014 shows an error chip "AG-C0014 · with another customer". The progress chip reads "11.8 kg · 1 of 2".
 - Step 4: both give the same chip "AG-C0001 · 11.8 kg": a typed short number is written out in full with the order's distributor code.
-- Step 5: pressing "Mark delivered" before every size is named turns "Still needed: …" red and sends nothing; with the right three numbers, every size's progress is complete.
+- Step 5: pressing "Mark delivered" before every size is named turns "Still needed: …" red, sends nothing and offers "Or deliver fewer · why?" (Customer didn't need them · Other, with a note); with the right three numbers, every size's progress is complete.
 - Step 6: the toast "\<X1 number> delivered · cylinders moved to the customer". The order shows "Delivered". No money line or rupee amount appears in the dialog.
 - Activity shows "Recorded delivery of \<X1 number> by office".
+- Step 7: the chip reads "240225 · pick the maker" with one button per maker; picking Alpha Cylinders stores "ALP 240225".
 
-Spec: ADR-13; UX_ADMIN §2.5 (Mark delivered…), §2.9, §3.4
+Spec: ADR-13; UX_ADMIN §2.5 (Mark delivered…), §2.9, §3.4; API_CONTRACT §11.2, §11.8
 
 Note: \<X1 number> is X1's order number, for example AG-0001 if it is DA's first order.
 
@@ -8535,7 +9645,7 @@ Expect:
 
 Spec: ADR-02; API_CONTRACT §3.2 (canSeeCylinder), §7.2 (custody history), §9.4 · Test file: `apps/api/test/inc2/scan/cylinder-history.e2e-spec.ts`
 
-### HLD-016 · Registering new cylinders gives them the store as their first holder and the next short numbers
+### HLD-016 · The legacy bulk-register gives test cylinders the store as their first holder and the next short numbers
 
 **P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1), DISTRIBUTOR (DA)
 
@@ -8556,6 +9666,8 @@ Expect:
 - Step 4: 11.8 kg Full in the store is 22. One cylinders.bulk_register audit row (actor SA1).
 
 Spec: ADR-13; ADR-22; API_CONTRACT §7.2 (bulk-register), §9.2 (REGISTER), §9.5; DATA_MODEL §4.2 (shortNo); Appendix B · Test file: `apps/api/test/inc2/scan/cylinder-history.e2e-spec.ts`
+
+Note: Since 2026-12-08 bulk-register is the legacy route for test data (old-style AG-C labels) and the pilot setup's count form; the website no longer calls it. New cylinders are registered by maker and serial (CYL-002).
 
 ### HLD-017 · Reserved custody settings can't be changed over the API
 
@@ -8648,7 +9760,7 @@ Note: Regression case for review23 finding holder-scans-01 (CHANGELOG, "Inc 2/3 
 
 **P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1), DISTRIBUTOR (DA)
 
-Before: Standard test data (TEST_CASES "Standard test data"): Ahmed Gas (DA) with its store, Kashif (DR1, van LEA-101), Imran (DR2, van LEB-202), the office user Owner (SA1), customers Sana (C1) and Usman (C2). Ahmed Gas placed Y1 for Sana; the office assigned it to Kashif (T1). While Kashif is still loading, the office assigns Usman's order (a second run T2 on LEA-101). AG-C0001 loaded on T1, AG-C0002 on T2, both "Done loading".
+Before: Standard test data (TEST_CASES "Standard test data"): Ahmed Gas (DA) with its store, Kashif (DR1, van LEA-101), Imran (DR2, van LEB-202), the office user Owner (SA1), customers Sana (C1) and Usman (C2). Ahmed Gas placed Y1 for Sana; the office assigned it to Kashif (T1). AG-C0001 is loaded on T1 and T1's "Done loading" is finished; then the office assigns Usman's order, which makes a second run T2 on LEA-101 (an order joins a trip only while its loading isn't done). AG-C0002 is loaded on T2 and its "Done loading" finished.
 
 Steps:
 
@@ -8666,7 +9778,7 @@ Expect:
 
 Spec: API_CONTRACT §9.3 (POST /trips/:tripId/finish, SPARE), §9.12, §9.13 (GET /trips/:tripId van) · Test file: `apps/api/test/review23/holder-scans/rev23-runs-fixes.e2e-spec.ts`
 
-Note: Regression case for review23 finding holder-scans-02 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 holder-scans-02 …". Before the fix the first run listed the second run's cylinder as its own SPARE, refused "Finish trip" and sent the driver to Unload. The driver app's next step follows van.cylinders (apps/api/test/unit/ui/mobile-rev23-trip.spec.ts). Confirming test: apps/api/test/review23/holder-scans/two-open-runs-one-van.e2e-spec.ts.
+Note: Regression case for review23 finding holder-scans-02 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 holder-scans-02 …". Before the fix the first run listed the second run's cylinder as its own SPARE, refused "Finish trip" and sent the driver to Unload. The driver app's next step follows van.cylinders (apps/api/test/unit/ui/mobile-rev23-trip.spec.ts). Confirming test: apps/api/test/review23/holder-scans/two-open-runs-one-van.e2e-spec.ts. Since 2026-12-08 an order assigned while T1 is still loading would join T1, so T1's "Done loading" comes first.
 
 ### HLD-022 · A day-end fix that keeps the holder never changes the responsible driver
 
@@ -8755,9 +9867,671 @@ Spec: API_CONTRACT §9.9 (day-cutoff-van-check), §10.5 · Test file: `apps/api/
 
 Note: Regression case for review23 finding robustness-jobs-03, the same problem as holder-scans-05 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 holder-scans-05 …". Before the fix the 03:00 check raised VAN_NOT_EMPTY every night for a cylinder nobody can bring back. Confirming test: apps/api/test/review23/robustness-jobs/lost-on-van.e2e-spec.ts.
 
+### HLD-026 · A delivered order's undelivered full rides back as "Not delivered"; an open load needs only what was given
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. X1 (2 × 11.8 kg + 1 × 45.4 kg) on DR1's trip T1: AG-C0001, AG-C0002 and AG-C0031 loaded; "Done loading" not tapped yet (visits don't wait for it).
+
+Steps:
+
+1. At Sana's stop, hand over AG-C0001 and AG-C0002 and finish with { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' } }.
+2. As DR1, GET /trips/\<T1>: the store stop's progress and the van.
+3. As DA, GET /store/incoming.
+4. As DR1, tap "Done loading", then POST /trips/\<T1>/finish.
+5. As DA, receive AG-C0031. As DR1, finish T1 again.
+
+Expect:
+
+- Step 1: 200; X1 is DELIVERED (SCANNED).
+- Step 2: the still-open load needs what the delivered order was given: 11.8 kg needed 2, done 2; 45.4 kg needed 0, done 1; complete. The van lists AG-C0031 (45.4 kg, Full) as NOT_DELIVERED with outForDelivery false: its order is closed, so it comes back.
+- Step 3: the incoming list shows AG-C0031 as NOT_DELIVERED.
+- Step 4: 409 TRIP_VAN_NOT_EMPTY naming AG-C0031 as NOT_DELIVERED (outForDelivery false).
+- Step 5: the receive answers 201 and the finish 200; the wallet check is clean.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.1, §11.2, §9.3 (store-stop progress), §9.12, §9.13 · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts`
+
+Note: Batch 2026-12-08, change 1. Change 2 makes a short delivery possible; change 1 decides how its leftover full is labelled on a shared van.
+
+### HLD-027 · An undo is one logged move, with the read's own source (scan or typed): holder, state, last move, responsible driver and history
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. custody.typedEntry.enabled true. X1 on DR1's trip T1, loaded; at Sana's stop AG-C0001, AG-C0002 and AG-C0031 are handed over.
+
+Steps:
+
+1. As DR1, UNDO_HANDOVER AG-C0002 by its QR.
+2. Read AG-C0002, its events, the visit's given list, the order.handover_undo audit row and the inventory lots. As SA1, GET /cylinders/\<AG-C0002's QR>/history.
+3. As DR1, UNDO_HANDOVER AG-C0031 typed as "0031" (entryMethod TYPED); read its event and the audit log.
+4. Turn custody.typedEntry.enabled off; as DR1, send typed undos of "0001" and "9999".
+
+Expect:
+
+- Step 1: 201; AG-C0002 is on LEA-101 (VEHICLE), Full.
+- Step 2: its last event is HANDOVER_UNDONE with source SCAN, from Sana (CLIENT) to LEA-101, Full to Full, actor DR1, with the trip, stop and order; the GIVEN row is gone and the DELIVERED event stays. One order.handover_undo row by DR1 for the order with diff { no, cylinder: 'AG-C0002', size: '11.8 kg', eventId, undoneEventId, tripId, stopId, entryMethod: 'QR' }. The inventory lots: one 11.8 kg Full on the van, one with Sana. The history ends DELIVERED, HANDOVER_UNDONE, and the holder is LEA-101 with Kashif responsible.
+- Step 3: 201 for AG-C0031; its event's source is TYPED; one custody.typed_entry row { typed: '0031', shortCode: 'AG-C0031', action: 'UNDO_HANDOVER', eventId, tripId }; the order.handover_undo row has entryMethod TYPED.
+- Step 4: 403 FEATURE_DISABLED for both, before any lookup; AG-C0001 stays with Sana. The balance stays Rs 4,750.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.2, §9.2 (UNDO_HANDOVER), §9.4 (history), Appendix B · Test file: `apps/admin-web/src/features/cylinders/__tests__/b1208-cylinders.spec.ts, apps/api/test/b1208/visit/undo-handover.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2b. The holder rule doesn't change: the undo is a QR scan or a logged typed number.
+
+### HLD-028 · "Mark delivered…" can name fewer than ordered with a reason, never more
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. An order for Sana of 3 × 11.8 kg on DR1's trip, AG-C0001 to AG-C0003 loaded; Kashif (on the 0.1.1 app, which can't finish short) handed over AG-C0001 and AG-C0002. A second order, 1 × 11.8 kg for Usman, is assigned to DR2 with nothing given.
+
+Steps:
+
+1. As SA1, POST /orders/\<Sana's order>/manual-delivery with a reason, naming AG-C0003 and AG-C0004.
+2. The same with cylinders [] and no giveShort.
+3. The same with cylinders [] and giveShort { reasonCode: 'CUSTOMER_DID_NOT_NEED' }. Read the stop, AG-C0003, the audit log and the cylinder events.
+4. On Usman's order, send cylinders [] with the same giveShort.
+
+Expect:
+
+- Step 1: 409 MANUAL_DELIVERY_CYLINDERS_MISMATCH with sizes [{ sizeLabel: '11.8 kg', needed: 3, named: 4 }]: more than ordered is never accepted.
+- Step 2: 409 GIVE_SHORT { ordered: 3, given: 2 }: the driver's hand-overs count.
+- Step 3: 200; DELIVERED (MANUAL) with visitResult { ordered: 3, given: 2, giveShort: { reasonCode: CUSTOMER_DID_NOT_NEED, note: null } }; the stop is DONE; AG-C0003 stays Full on the van; one order.delivered_short row by SA1 with method MANUAL and lines [{ sizeLabel: '11.8 kg', ordered: 3, given: 2 }]; no MANUAL cylinder event.
+- Step 4: 409 DELIVERY_NONE_GIVEN { ordered: 1 }; the order stays ASSIGNED.
+- No money moves: the wallet check is clean.
+
+Spec: ADR-13; ADR-26; API_CONTRACT §11.2, §9.5 (manual delivery), §2.3 (GIVE_SHORT) · Test file: `apps/admin-web/src/features/orders/__tests__/b1208-manual.spec.ts, apps/api/test/b1208/visit/partial-delivery.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2. The website's "Mark delivered…" offers "Or deliver fewer · why?" (HLD-007); its own unit tests check the body it sends.
+
+### HLD-029 · The day's delivered count leaves out undone hand-overs
+
+**P3** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. X1 on DR1's trip T1, loaded, at Sana's stop, on today's business date. dayEnd.enabled on for step 4.
+
+Steps:
+
+1. Hand over AG-C0001, AG-C0002 and AG-C0031; read today's delivered count for Ahmed Gas.
+2. Undo AG-C0002 (a scan); read the count.
+3. Hand AG-C0002 over again; read the count, the order's DELIVERED events and the day's summary.
+4. As DA, GET /day-end/\<today>; then undo AG-C0031 and GET it again.
+
+Expect:
+
+- Step 1: 3.
+- Step 2: 2: the undone hand-over is left out.
+- Step 3: 3, out of 4 DELIVERED events recorded; the summary reads deliveredToday 3 and withCustomers 3.
+- Step 4: the shop's day-end summary reads deliveredToday 3 and withCustomers 3, then 2 and 2 after the undo.
+
+Spec: ADR-17; ADR-26; API_CONTRACT §11.2, §10.2 · Test file: `apps/api/test/b1208/visit/undo-handover.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2b. The day-end summary nets the undos (day-end-summary.ts).
+
+## CYL · Cylinder identity
+
+Makers and stamped serials, the QR that holds the serial, the label shown everywhere ("ALP 240225"), adding cylinders in the shop app and on the website, adding stamps to old AG-C labels, and the which-maker question. 21 cases: P1 8 · P2 10 · P3 3.
+
+### CYL-001 · The office adds, renames, archives and restores makers; names unique; a shop code refused, and a new shop code can't take a maker's short name; short name locked once used
+
+**P1** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1, SA2); DISTRIBUTOR (DA, DB); DRIVER (DR1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". No cylinder uses a maker yet. Distributor codes AG and BG.
+
+Steps:
+
+1. As SA1, POST /cylinder-makers { name: ' Fast Gas ', shortName: 'fas' }, then { name: 'Fast Gas', shortName: 'FAS' } again. Then { name: 'fast-GAS', shortName: 'FGX' }, { name: 'Faster Gas', shortName: 'FAS' }, { name: 'Ag Industries', shortName: 'ag' }, { name: 'Gas One', shortName: '1GO' } and { name: '--', shortName: 'DSH' }.
+2. As SA1, PATCH /cylinder-makers/\<FAS> { name: 'Fast Gas Co' }, then { shortName: 'fgc' }, then all three fields unchanged; then { name: 'alpha cylinders' }, { shortName: 'BET' } and { shortName: 'BG' }.
+3. As SA1, PATCH it { isActive: false }; GET /cylinder-makers as SA1 (with and without includeArchived) and as DA; then PATCH { isActive: true }.
+4. With one cylinder stamped ALP, as SA1 PATCH ALP { shortName: 'ALX' }, then { name: 'Alpha Cylinders Ltd' }. PATCH an unknown id, a malformed id, and FGC with {}.
+5. With Ahmed Gas holding 2 BET and 1 ALP cylinders and Bilal Gas 3 of a new maker "Cherry Gas" (CHE): GET /cylinder-makers as DA, DB, DR1 and SA2. Archive CHE and GET it as DB again.
+6. As SA1, POST /distributors with the code 'ALP', then (BET archived) 'BET'; add "Alpha Lahore Petroleum" with no code; PATCH its code to ALP, BET, then ALQ; then POST a maker with the short name 'ALQ'.
+7. In 3 rounds, at the same moment, POST /cylinder-makers with the short name 'XY\<n>' and POST /distributors with the code 'XY\<n>'.
+
+Expect:
+
+- Step 1: 201 { name: 'Fast Gas', shortName: 'FAS', isActive: true, cylinders: 0, shortNameLocked: false } and one cylinder_maker.create row; the repeat answers 200 X-Already-Applied with the same id and no row; then 409 CYLINDER_MAKER_NAME_TAKEN { name: 'Fast Gas' } "There's already a maker called Fast Gas.", 409 CYLINDER_MAKER_SHORT_TAKEN for FAS and for AG (a shop's code), and 400 INVALID_FORMAT on the short name '1GO' and on the name '--'.
+- Step 2: 200 each, with one cylinder_maker.update row per change naming only the changed field, before and after; the unchanged PATCH answers 200 X-Already-Applied with no row; then 409 CYLINDER_MAKER_NAME_TAKEN { name: 'Alpha Cylinders' } and 409 CYLINDER_MAKER_SHORT_TAKEN for BET and for BG.
+- Step 3: archived, FGC leaves every list but the office's with includeArchived (the shop never sees it); restored, with an update row each way.
+- Step 4: 409 CYLINDER_MAKER_SHORT_LOCKED { shortName: 'ALP' } "ALP is on cylinders already, so it stays."; the rename works (cylinders 1, shortNameLocked true); 404 NOT_FOUND for the unknown and the malformed id; 400 REQUIRED on the name for {}.
+- Step 5: DA gets the active makers, its own most-used first (BET, ALP, CHE); DB gets CHE first; DR1 gets them by name; SA2 gets every maker with its cylinder count and shortNameLocked. Archived, CHE leaves Bilal Gas's list and its 3 cylinders keep it.
+- Step 6: 409 DISTRIBUTOR_CODE_IN_USE { code } "Another shop already uses the code ALP." for ALP and the archived BET; the default code skips the short name (ALP2); its code can't become ALP or BET but becomes ALQ; then the maker answers 409 CYLINDER_MAKER_SHORT_TAKEN { shortName: 'ALQ' }.
+- Step 7: each round exactly one of the two gets the code (one shared lock); the other answers 409.
+- No money moves.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §7.3 (distributors) · Test file: `apps/api/test/b1208/cylinders/cylinder-makers.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. A maker short name is never a shop code, in both directions.
+
+### CYL-002 · The shop registers a cylinder by QR and one typed: label "ALP 240225", into its store, audited, no money
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". cylinders.shopRegistration.enabled on. DA Rs 5,000. Bilal Gas is suspended for step 4.
+
+Steps:
+
+1. As DA, POST /cylinders/register { makerId: \<ALP>, cylinderTypeId: \<11.8 kg>, testDate: '2025-12', state: 'FULL', cylinders: [{ serial: '240225', tareKg: 13.5, entryMethod: 'QR' }, { serial: 's.no: 240226', tareKg: 13.6, testDate: '2026-01', entryMethod: 'TYPED' }] }.
+2. Read the cylinders rows, their events, the 11.8 kg Full lot, GET /store/stock and the audit log.
+3. As DA, GET /cylinders/\<code>/history with 'ALP 240225', 'alp-240225' and '240225'.
+4. As SA1, register { makerId: \<BET>, serial: '300001', tareKg: 14, state: 'EMPTY', distributorId: \<DB> }.
+
+Expect:
+
+- Step 1: 201 with two items in order, 'ALP 240225' and 'ALP 240226': 11.8 kg, FULL, stamps { maker: ALP (Alpha Cylinders), serial, testDate '2025-12' or '2026-01', tareKg 13.5 or 13.6, needsStamps: false, oldLabel: null }, alreadyRegistered false.
+- Step 2: each row has maker + serial, T.D as the month's first day and T.W, no old number (qr_code and short_no NULL), Full in Ahmed Gas Store; one REGISTERED event each, source SCAN and TYPED, by the shop user. The lot grew by 2 and the store's stock counts them. One cylinders.bulk_register row by DA { count: 2, state: FULL, distributor: 'Ahmed Gas', maker: 'Alpha Cylinders', testDate: '2025-12', labels: ['ALP 240225', 'ALP 240226'], … }.
+- Step 3: each finds the cylinder: shortCode 'ALP 240225', code '240225', no short number.
+- Step 4: 201 with 'BET 300001', EMPTY, in Bilal Gas's store, its event TYPED by SA1: the office registers for any shop it names, whatever its status.
+- No ledger row is written; the balance stays Rs 5,000.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §9.2 (REGISTER), Appendix B · Test file: `apps/api/test/b1208/cylinders/cylinder-register.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. The QR on a cylinder carries its stamped serial; a new cylinder is found by maker + serial and shown as "ALP 240225".
+
+### CYL-003 · Registration refuses a bad serial, month, tare, an archived maker, an unknown size, the wrong caller
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA); DRIVER (DR1); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". cylinders.shopRegistration.enabled on. BET is archived before step 3.
+
+Steps:
+
+1. As DA, register one batch (maker ALP, test date two years ahead) with the serials 'https://maker.example/q/240225', '250001' (its own test date 1969-12), '250002', '25-00-02' and 'AB'.
+2. As DA, register with a tare of 13.25; with the test date '12.25'; with no cylinders.
+3. As DA, register with an unknown maker, with an unknown size, and with the archived BET.
+4. As DA, register naming a distributorId; as Ahmed Gas while PENDING and while SUSPENDED; as DR1; as SA1 without a distributorId and with an unknown one.
+5. Count the cylinders and audit rows.
+
+Expect:
+
+- Step 1: 400 VALIDATION_FAILED naming every problem at once: testDate INVALID_TEST_DATE, cylinders.0.serial INVALID_SERIAL ("Type the S.NO serial from the stamp."), cylinders.1.testDate INVALID_TEST_DATE, cylinders.3.serial DUPLICATE_ITEM (the same serial as row 3) and cylinders.4.serial INVALID_SERIAL.
+- Step 2: 400 with INVALID_TARE on the tare, INVALID_TEST_DATE on the month, and TOO_FEW_ITEMS on cylinders.
+- Step 3: 404 NOT_FOUND { field: 'makerId' } and { field: 'cylinderTypeId' }; 409 CYLINDER_MAKER_ARCHIVED { name: 'Beta Cylinders' } "Beta Cylinders is archived. Pick another maker."
+- Step 4: 400 NOT_ALLOWED on distributorId; 403 DISTRIBUTOR_NOT_ACTIVE for both; 403 PERMISSION_DENIED; 400 REQUIRED on distributorId; 404 NOT_FOUND { field: 'distributorId' }.
+- Step 5: nothing was written: no cylinder and no cylinders.bulk_register row (only the maker's archive is audited).
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §2.3 · Test file: `apps/api/test/b1208/cylinders/cylinder-register.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. All five stamps are required: maker, serial, size, test date (T.D) and tare weight (T.W).
+
+### CYL-004 · The same cylinder again is "already"; other stamps, another shop's or an old label are refused; two phones make one
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA, DB)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". cylinders.shopRegistration.enabled on.
+
+Steps:
+
+1. As DA, register ALP 240225 by QR (T.D 12.25, T.W 13.5); then the same stamps typed as ' 24 02 25 '; then a batch of 240225 and 240226.
+2. As DA, register ALP 240225 with T.W 14.
+3. As DB, register a batch of ALP 260001 and ALP 240225.
+4. As DA, then as DB, register an item whose serial is AG-C0001's QR value.
+5. In 5 rounds, two phones of DA register the same new BET cylinder (serials 900000 to 900004) at the same moment.
+
+Expect:
+
+- Step 1: 201; then 200 X-Already-Applied with the same id and alreadyRegistered true, nothing written twice; the batch answers 201 with its items in body order, ALP 240225 already there and ALP 240226 new.
+- Step 2: 409 CYLINDER_ALREADY_REGISTERED "ALP 240225 is already added." { label: 'ALP 240225', items: [{ index: 0, serial: '240225', label: 'ALP 240225', mine: true, needsStamps: false, cylinderId }] }.
+- Step 3: 409 CYLINDER_ALREADY_REGISTERED with items [{ index: 1, …, mine: false, needsStamps: false }] and no cylinderId: nothing about Ahmed Gas's cylinder leaks; nothing of the batch is written.
+- Step 4: 409 CYLINDER_ALREADY_REGISTERED { label: 'AG-C0001', items: [{ mine: true, needsStamps: true, cylinderId }] }: an old label gets its stamps instead (CYL-006); for DB mine false and no id.
+- Step 5: each round answers 201 and 200: one cylinder, one REGISTERED event, and both answers carry its id.
+- Nothing is written by a refusal.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §2.3 · Test file: `apps/api/test/b1208/cylinders/cylinder-register.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. Maker + serial is unique across all shops.
+
+### CYL-005 · One serial, two makers: every scan and lookup asks which maker; the maker or "BET 240225" resolves it
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1, DR2); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Fixture S1: ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25) in Ahmed Gas Store. X1 on DR1's trip T1. custody.typedEntry.enabled on.
+
+Steps:
+
+1. As DR1, LOAD '240225' (a QR read). Then read it again with makerId \<ALP> and a new scanId; resend that scan with and without the maker; send '240226' under the same scanId; send '240225' with a maker that has no such serial.
+2. As DR1, LOAD the typed label 'ALP 240226'; finish loading; at Sana's, hand over 'ALP 240225' and '240226' (a serial only one maker uses).
+3. As DA, store-receive '240225'; as the 0.1.0 app, POST /custody/scan with '240225'; as SA1, manual-delivery naming '240225', then with the maker.
+4. On DR2's refill, PICKUP '240225', then with makerId \<BET>; then the typed 'alp-240225'. As DA and SA1, GET /cylinders/240225/history, then with ?makerId=\<BET>, and 'BET 240225'.
+5. Old labels: hand over 'AG-C0001' typed, take back by an old QR value and by '5' typed; the store receives 'C0004' typed and an old QR value.
+6. With custody.typedEntry.enabled off, send a typed serial, and on the refill the typed 'BET 240225'.
+
+Expect:
+
+- Step 1: 409 CYLINDER_PICK_MAKER { serial: '240225', makers: [ALP, BET], progress } "More than one maker uses this serial. Pick the maker."; nothing is written. The read with the maker answers 201 with 'ALP 240225'; its resends replay (Idempotent-Replay) with or without the maker; another cylinder under that scan id is 409 SCAN_ID_REUSED; a maker with no such serial is 404 SCAN_CYLINDER_UNKNOWN.
+- Step 2: 201 each: a label never asks, nor does a serial only one maker uses; BET 240225 stays in the store.
+- Step 3: each asks which maker: the store and the 0.1.0 app with no progress, the manual delivery with { code, serial, makers } before any lock; with the maker the delivery answers 200.
+- Step 4: the refill scan asks with the refill's progress, then picks up BET 240225; the typed label never asks. The history asks the shop and the office { serial, makers }; with makerId or the label it answers BET 240225's history.
+- Step 5: old labels keep every form.
+- Step 6: 403 FEATURE_DISABLED before any lookup.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §9.2, §9.4 (history), §9.5, §10.1 · Test file: `apps/api/test/b1208/cylinders/cylinder-lookups.e2e-spec.ts, apps/api/test/b1208/trips/cylinder-scans.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. Resolution order: the old QR value, the full old label, the serial (bare or with a maker's short name), then the short old forms in context.
+
+### CYL-006 · Old AG-C labels keep working; adding stamps changes the label, and the old QR still finds it
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA); DRIVER (DR1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Old cylinders AG-C0001 to AG-C0035 (old labels, no stamps) in Ahmed Gas Store.
+
+Steps:
+
+1. As DA, GET /cylinders/AG-C0001/history.
+2. As DA, PATCH /cylinders/\<AG-C0001>/stamps { makerId: \<ALP>, serial: 'S.NO 770001', testDate: '2025-11', tareKg: 14.2 }; read the row and the cylinders.stamps audit row.
+3. As DA and SA1, GET the history by every old form (the old QR value, 'AG-C0001', '1'), by 'ALP 770001' and by '770001'.
+4. As DA, send the same stamps again.
+5. Add stamps (BET 770002) to an old cylinder that is out on a van; as SA2, add stamps (BET 770003) to another old cylinder, without a reason.
+
+Expect:
+
+- Step 1: shortCode 'AG-C0001', its QR value and short number 1; stamps { maker: null, serial: null, testDate: null, tareKg: null, needsStamps: true, oldLabel: 'AG-C0001' }.
+- Step 2: 200 with the label 'ALP 770001'; the row keeps its qr_code and short_no and has serial 770001 and maker ALP; one cylinders.stamps row by DA, no reason, with the stamps before and after.
+- Step 3: every form finds it, titled 'ALP 770001'.
+- Step 4: 200 X-Already-Applied, no write and no audit row.
+- Step 5: 200 each; stamps never move a cylinder (its holder and last move stay), and the office needs no reason when nothing was set yet.
+- No money moves.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §1.1 · Test file: `apps/api/test/b1208/cylinders/cylinder-stamps.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. Old cylinders are untouched by the migration; adding stamps changes only the label.
+
+### CYL-007 · The shop fixes stamps only before the first move; the office fixes them with a reason; audited
+
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA); DRIVER (DR1); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Fixture S1: ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25) in Ahmed Gas Store. cylinders.shopRegistration.enabled on.
+
+Steps:
+
+1. As DA, register ALP 240225 and fix its tare to 13.6 right away. As DA, change ALP 240226's size to 15 kg (in the store, never moved).
+2. Move ALP 240225 onto a van; as DA, PATCH its stamps { tareKg: 13.7 }.
+3. As SA1, PATCH it without a reason, then with { testDate: '2025-10', tareKg: 13.7, reason: 'T.D was misread' }; then with cylinderTypeId \<15 kg> and a reason.
+4. As DA, give BET 240225 the maker ALP and the serial '240-225'. Archive BET; give ALP 240226 the maker BET; fix BET 240225's tare with its own maker BET.
+5. As DB, as DR1, and with an unknown id, PATCH stamps; as DA, send the serial 'x' and the tare 13.95.
+6. Give two cylinders the same maker + serial at the same moment.
+
+Expect:
+
+- Step 1: 200 each: the shop fixes stamps until the first move; the size change moves the inventory lots from 11.8 kg to 15 kg, audited.
+- Step 2: 409 CYLINDER_STAMPS_LOCKED "This cylinder has moved. Ask the office to fix it."
+- Step 3: 400 REQUIRED on reason; then 200 with an audit row holding the reason 'T.D was misread', before and after; the size change off the store's shelf answers 400 on cylinderTypeId.
+- Step 4: 409 CYLINDER_ALREADY_REGISTERED (that maker + serial belongs to ALP 240225); 409 CYLINDER_MAKER_ARCHIVED; a cylinder of the archived maker keeps it when its other stamps are fixed (200).
+- Step 5: 404 NOT_FOUND for another shop's cylinder and for the unknown one; 403 PERMISSION_DENIED for the driver; 400 INVALID_SERIAL and INVALID_TARE.
+- Step 6: one gets it; the other answers 409 CYLINDER_ALREADY_REGISTERED naming the cylinder that has it.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, Appendix B · Test file: `apps/api/test/b1208/cylinders/cylinder-stamps.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. The shop may fix stamps until the cylinder first moves; the office may fix them any time, with a reason.
+
+### CYL-008 · The label shows in every answer: scans, visit, van, incoming, refills, history, day-end, typed-entry audit
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1, DR2); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Fixture S1: ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25) in Ahmed Gas Store. custody.typedEntry.enabled on. X1 on DR1's trip T1. Fixture F1 (Sana holds AG-C0011).
+
+Steps:
+
+1. As DR1, LOAD ALP 240225, BET 240225 and AG-C0031; hand over ALP 240225 and AG-C0031 at Sana's and take back AG-C0011. Read every scan answer, GET /trips/\<T1>, the stop's progress, GET /orders/\<X1> and GET /inventory/my-vehicle.
+2. As DR1, try "Finish trip" with BET 240225 still on the van; as DA, GET /store/incoming and receive it.
+3. As DR1, LOAD BET 240225 typed on a new trip; read the custody.typed_entry audit row.
+4. On DR2's refill, pick up and fill ALP 240226; read the refill lines. As SA1, read its history and a day-end difference that names it.
+
+Expect:
+
+- Step 1: every cylinder shows by its label: the strips ('ALP 240225 · 11.8 kg'), the give and take-back lists (with AG-C0011 as itself), OrderDto.visit and the van.
+- Step 2: TRIP_VAN_NOT_EMPTY and the incoming list name 'BET 240225'.
+- Step 3: the audit row's shortCode is 'BET 240225'.
+- Step 4: the refill lines, the history title and the day-end difference read 'ALP 240226'.
+- Old cylinders keep 'AG-C0011' everywhere.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §9.13, §10.1, §10.2 · Test file: `apps/api/test/b1208/cylinders/cylinder-lookups.e2e-spec.ts, apps/api/test/b1208/trips/cylinder-scans.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. Every cylinder's shortCode field carries its label: "ALP 240225" with stamps, else the old "AG-C0042".
+
+### CYL-009 · Shop app Cylinders and Add cylinders: batch taps, scan, T.W, Save, already added, old label → Add stamps, Fix
+
+**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Shop app 0.1.2 with "Shops add cylinders" on. Makers ALP and BET exist. At hand: two new cylinders whose QR stickers carry their serials 240301 and 240302, and the old cylinder AG-C0010.
+
+Steps:
+
+1. On Home, tap the Cylinders tile and read the screen.
+2. Tap "Add cylinders". Tap "Start scanning" without picking anything. Then pick Alpha Cylinders, 11.8 kg, the test date (Year 2025, Month Dec) and Full, and tap "Start scanning".
+3. Scan 240301, type 13.5 as the tare weight and tap Save.
+4. Scan 240301 again.
+5. Scan AG-C0010's label. Type its serial 240399 and the tare 14.0, and tap "Add stamps".
+6. Tap Fix on 240301's row, change the tare to 13.6 and save.
+7. Scan 240302 and press Back before saving; tap Stay, save it, then tap Done.
+
+Expect:
+
+- Step 1: "In your store" with one line per size (for example "11.8 kg · 20 full"), "35 with old labels" with "Scan them to add stamps.", and the main button "Add cylinders".
+- Step 2: "Pick the maker." under the empty field; then the batch line "Alpha Cylinders · 11.8 kg · T.D 12.25 · Full" with Change.
+- Step 3: the card "Serial 240301" with "Tare weight · T.W" on a decimal pad; after Save the green strip "ALP 240301 · 11.8 kg added" and "Added 1".
+- Step 4: the grey strip "Already added · ALP 240301".
+- Step 5: the card "Old label AG-C0010 · 11.8 kg" with "Type its S.NO serial to add stamps."; then "ALP 240399 · stamps added".
+- Step 6: the sheet "Fix ALP 240301", filled in; the toast "Saved".
+- Step 7: the sheet "Not saved" with "This cylinder isn't saved yet.", Leave and Stay; Done shows the toast with the number of cylinders added, and the store lines grow.
+- No code, UUID or "Rs." appears.
+
+Spec: ADR-27; API_CONTRACT §11.8; UX_MOBILE §7.3 (S21, S22, S22b)
+
+Note: Batch 2026-12-08, change 8. The shop never types a maker: it picks one from the office's list.
+
+### CYL-010 · Driver app "Which maker?" and "Type serial" with ABC / 123
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app)
+
+Before: Driver app 0.1.2. ALP 240225 and BET 240225 (both 11.8 kg, their QRs carry 240225) are in Ahmed Gas Store. Kashif's trip needs 2 × 11.8 kg and typed serials are on.
+
+Steps:
+
+1. On Load, scan ALP 240225's QR.
+2. Tap "Alpha Cylinders · ALP".
+3. Tap "Type serial", type 240225 on the number pad and send it. Tap "Not now".
+4. Tap "ABC", type BET 240225 and send it.
+
+Expect:
+
+- Step 1: the camera pauses and the sheet "Which maker?" opens with "Serial 240225 · check the name on it.", one big button per maker, "Call office" and "Not now".
+- Step 2: the green strip "ALP 240225 · 11.8 kg loaded" and the count moves.
+- Step 3: the field "Serial · S.NO" with "e.g. 240225"; the same question; "Not now" leaves the red strip with "More than one maker uses this serial. Pick the maker."
+- Step 4: "ABC" switches the keyboard to letters; BET 240225 loads with no question.
+- No code and no pop-up box appear.
+
+Spec: ADR-27; API_CONTRACT §11.8; UX_MOBILE §7.1 (ScanPanel)
+
+Note: Batch 2026-12-08, change 8. The shop's Receive uses the same ScanPanel, so it asks the same question.
+
+### CYL-011 · Office Add cylinders: batch, rows, paste from Excel, row errors and "Print stickers for these"
+
+**P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website)
+
+Before: Office website. Makers ALP and BET; ALP 240225 is already in Ahmed Gas Store. A spreadsheet with 12 rows of serial and tare (240401 to 240412, 13.5 kg).
+
+Steps:
+
+1. Open Cylinders & labels, then Add cylinders. Pick Ahmed Gas, the maker Alpha Cylinders, 11.8 kg, the test date 12.25 and Full.
+2. Copy the 12 rows from the spreadsheet and paste them into the first Serial cell.
+3. Change one row's tare to 0.5 and another row's serial to 240225. Click the main button.
+4. Fix both rows and click it again.
+5. Click "Print stickers for these".
+
+Expect:
+
+- Step 1: "They start in Ahmed Gas Store."
+- Step 2: 12 rows are filled (serial and tare) and the count reads "12 cylinders"; the button reads "Add 12 cylinders".
+- Step 3: the errors show under their rows ("Already added (ALP 240225)" and the tare words); nothing is added while any row is red.
+- Step 4: the toast "12 cylinders added to Ahmed Gas's store" and a result card listing the labels.
+- Step 5: the Stickers tab opens with those 12 selected.
+
+Spec: ADR-27; API_CONTRACT §11.8; UX_ADMIN §2.11
+
+Note: Batch 2026-12-08, change 8. The website registers through the same route as the shop app, with distributorId and typed serials.
+
+### CYL-012 · Office Stickers: filters and print; the printed QR reads back as the serial in the driver app
+
+**P3** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website); DRIVER (Kashif, driver app)
+
+Before: Office website and a printer. Three cylinders were added today by typed serial (ALP 240401 to 240403) and one yesterday; the 35 old cylinders have no stamps.
+
+Steps:
+
+1. Open Cylinders & labels, then Stickers. Pick Ahmed Gas and read the filters and the list.
+2. Switch Added to "Last 7 days", then turn "Typed in only" off.
+3. Select the three of today and click "Print 3 stickers". Print them.
+4. Stick one on ALP 240401 and scan it with the driver app's Load.
+
+Expect:
+
+- Step 1: Added "Today" and "Typed in only" are on; the list shows today's three.
+- Step 2: yesterday's joins the list; old cylinders without stamps are never listed (they have their labels).
+- Step 3: each sticker shows the QR, the label in bold ("ALP 240401"), the size and the distributor.
+- Step 4: the QR reads back as the serial and loads "ALP 240401 · 11.8 kg loaded".
+
+Spec: ADR-27; API_CONTRACT §11.8; UX_ADMIN §2.11
+
+Note: Batch 2026-12-08, change 8. The printed QR carries the serial only.
+
+### CYL-013 · Office Find cylinder: the label as title, Stamps, Add / Fix stamps (Why?), Print sticker, which-maker chooser
+
+**P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website)
+
+Before: Office website. ALP 240225 and BET 240225 in Ahmed Gas Store; the old cylinder AG-C0010 has no stamps.
+
+Steps:
+
+1. Use Find cylinder for "ALP 240225" and read the page.
+2. Find AG-C0010. Click "Add stamps…", fill the maker, serial, test date and tare, and save.
+3. On ALP 240225, click "Fix stamps…", change the tare and save without "Why?"; then with a reason.
+4. Find "240225".
+5. Find "999999". Then click "Print sticker" on ALP 240225.
+
+Expect:
+
+- Step 1: the title "ALP 240225 · 11.8 kg" and a Stamps section: Maker "Alpha Cylinders (ALP)", Serial (S.NO) "240225", Test date (T.D) "12.25", Tare weight (T.W) "13.5 kg".
+- Step 2: "No stamps yet · Old label AG-C0010" before; the toast "Stamps saved." and the new label as the title after.
+- Step 3: "Why?" is required when fixing; with it the stamps save and Activity names the fix.
+- Step 4: "More than one cylinder has serial 240225." with one button per maker; each opens that cylinder's page.
+- Step 5: the not-found hint "Type the serial, like 240225, or FAS 240225."; one sticker prints.
+
+Spec: ADR-27; API_CONTRACT §11.8, §9.4 (history); UX_ADMIN §3.5
+
+Note: Batch 2026-12-08, change 8. The hint's "FAS 240225" is the doc's example label.
+
+### CYL-014 · Office Makers page: add (suggested short name), edit, locked short name, archive and restore
+
+**P3** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (Owner, website)
+
+Before: Office website. Makers ALP (on cylinders) and BET.
+
+Steps:
+
+1. Open Cylinders & labels, then Makers. Click "Add maker", type the name "Fast Gas" and read the short name. Save.
+2. Edit Fast Gas's name and save.
+3. Edit Alpha Cylinders and read the short name field.
+4. Click "Archive…" on Fast Gas; turn on "Show archived"; click Restore.
+5. Add a maker called "Alpha Cylinders" again.
+
+Expect:
+
+- Step 1: the short name "FAS" is suggested as the name is typed, with the hint "2–6 capitals, shown on labels: FAS 240225"; the maker is listed after saving.
+- Step 2: the new name is listed.
+- Step 3: the short name is read-only with "Used on cylinders: it stays."
+- Step 4: no confirm; the toast "Fast Gas archived."; it is listed under "Show archived" and Restore brings it back.
+- Step 5: "There's already a maker called Alpha Cylinders." under the field.
+
+Spec: ADR-27; API_CONTRACT §11.8; UX_ADMIN §2.11
+
+Note: Batch 2026-12-08, change 8. Archive and restore never touch cylinders.
+
+### CYL-015 · "Shops add cylinders" off hides the shop's button and refuses the shop; the office still registers
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1); DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Fixture S1: ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25) in Ahmed Gas Store.
+
+Steps:
+
+1. As SA1, PATCH /settings/cylinders.shopRegistration.enabled { value: false, reason: 'Testing the shop registration switch' }.
+2. As DA, GET /app/config.
+3. As DA, POST /cylinders/register (a valid batch) and PATCH /cylinders/\<AG-C0001>/stamps.
+4. As SA1, POST /cylinders/register { distributorId: \<DA>, … } and PATCH the same stamps.
+5. As SA1, switch it back on with a reason; GET /app/config; as DA, register again.
+
+Expect:
+
+- Step 2: features.addCylinders is false, so the shop app hides "Add cylinders" (CYL-009).
+- Step 3: 403 FEATURE_DISABLED with X-Feature-Disabled: addCylinders, for both; nothing is written.
+- Step 4: 201 and 200: the office isn't behind the shops' switch.
+- Step 5: features.addCylinders is true again and the shop's register answers 201.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §6 (settings, features), §3.4 · Test file: `apps/api/test/b1208/cylinders/cylinder-register.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. The switch is "Shops add cylinders" on the website's Settings.
+
+### CYL-016 · Access: the new cylinder and maker routes refuse drivers, other shops and the shop where office-only
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1); DISTRIBUTOR (DA, DB); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP "Alpha Cylinders" and BET "Beta Cylinders". Fixture S1: ALP 240225, BET 240225 and ALP 240226 (11.8 kg, Full, T.D 12.25) in Ahmed Gas Store.
+
+Steps:
+
+1. As DR1: GET /cylinder-makers; POST /cylinder-makers, PATCH /cylinder-makers/\<ALP>, POST /cylinders/register, PATCH /cylinders/\<ALP 240225>/stamps, GET /admin/cylinders and GET /cylinders/ALP%20240225/history.
+2. As DA: GET /cylinder-makers; POST /cylinder-makers, PATCH /cylinder-makers/\<ALP> { isActive: false } and GET /admin/cylinders.
+3. As DB: PATCH /cylinders/\<ALP 240225>/stamps; GET the history by its label, by its serial 240226 and with the maker; POST /cylinders/register naming Ahmed Gas.
+4. Signed out: call each new route.
+5. As SA2: GET /admin/cylinders?distributorId=\<DA> and the history of ALP 240225.
+
+Expect:
+
+- Step 1: the makers list answers 200; every other call 403 PERMISSION_DENIED.
+- Step 2: the makers list answers 200; the rest 403 PERMISSION_DENIED: makers and the office list are office-only.
+- Step 3: 404 NOT_FOUND for the stamps and every history read: another shop's cylinder doesn't exist for DB; naming a distributor answers 400 VALIDATION_FAILED.
+- Step 4: 401 for each.
+- Step 5: 200 each.
+- No refusal writes anything: no maker, cylinder or audit row.
+
+Spec: ADR-02; ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §3.2, §7.2 · Test file: `apps/api/test/b1208/cylinders/cylinder-access.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. GET /cylinder-makers stays open to drivers and shops (names only).
+
+### CYL-017 · Two-shop leak: another shop's serial is "wrong owner"; a which-maker question shows maker names only
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1); DISTRIBUTOR (DA, DB); SUPER_ADMIN (SA1)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data with the makers ALP and BET. Fixture S1: ALP 240225, BET 240225 and ALP 240226 in Ahmed Gas Store. Bilal Gas has its own stamped cylinders: 777777 (one maker), 888888 (two makers), BET 240226, 990001, and GAM 240225 of a third maker "Gamma Gas". X1 on DR1's trip T1; an Ahmed Gas refill on DR2.
+
+Steps:
+
+1. As DR1, LOAD Bilal Gas's 777777 and 888888.
+2. As DR1, LOAD '240226'; read the question; then pick BET, then ALP.
+3. As DA, store-receive one of Bilal Gas's cylinders.
+4. On the refill, PICKUP '990001'; then '240225' (ALP, BET and Bilal Gas's GAM); pick GAM; then the typed 'GAM 240225'.
+5. As DB, GET /cylinders/240225/history with the maker GAM, with ALP, as 'ALP 240225', and bare.
+6. Read every answer body for the other shop's name, code or labels.
+
+Expect:
+
+- Step 1: 409 SCAN_WRONG_OWNER "This cylinder belongs to another shop." for each; their cylinders stay in Bilal Gas's store.
+- Step 2: 409 CYLINDER_PICK_MAKER whose makers are [ALP, BET], names and short names only; picking BET (Bilal Gas's) is 409 SCAN_WRONG_OWNER, and picking ALP loads ALP 240226.
+- Step 3: 409 SCAN_WRONG_OWNER.
+- Step 4: 409 SCAN_WRONG_OWNER with the refill's progress (0 picked); the question lists ALP, BET and GAM and no shop; GAM and the typed label are wrong owner; nothing is picked up.
+- Step 5: Bilal Gas finds its own cylinder with GAM; with ALP and by 'ALP 240225' it gets 404 NOT_FOUND; bare it is asked which maker, with no word of Ahmed Gas.
+- Step 6: no answer names Bilal Gas or Ahmed Gas, a BG- or AG- label of the other shop, or 990001. Nothing is written.
+
+Spec: ADR-02; ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §3.2 · Test file: `apps/api/test/b1208/cylinders/cylinder-lookups.e2e-spec.ts, apps/api/test/b1208/trips/cylinder-scans.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. When none of the matches is the caller's, there is no question: the owner check answers.
+
+### CYL-018 · A serial that reads as an old label is refused ("Type the S.NO without the dash"); a cylinder saved with one before stays findable, also on the day-end sheet
+
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA), SUPER_ADMIN (SA1); the pilot setup file
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard test data with the makers ALP and BET and the old cylinders AG-C0001 to AG-C0035 (no stamps).
+
+Steps:
+
+1. As DA, POST /cylinders/register (maker ALP) with the serials "LPG-C12345", "1-C12345" (its label "ALP 1-C12345" reads as an old number) and "250010". As SA1, register "lpg-c12345" (maker BET) for Bilal Gas.
+2. As DA, register "LPGC12345" and "1C12345" (no dash); look up "LPGC12345" by its QR.
+3. As DA, PATCH /cylinders/\<AG-C0001>/stamps with the serial "LPG-C12345", then "1-C12345"; as SA1, with "LPG-C12345" and the test date 1969-12; then as DA with "LPGC12345".
+4. Read the pilot setup file with a listed cylinder whose serial is "LPG-C12345" or "1-C12345", then "LPGC12345".
+5. A cylinder stored before the fix with maker ALP and serial "LPG-C12345": resolve it by its QR value, typed, and by its label "ALP LPG-C12345" (with the shop's context and with none), and GET /cylinders/:code/history as DA and SA1.
+6. DA downloads the day-end sheet of a day that lists that cylinder, uploads it unchanged and sends the day.
+
+Expect:
+
+- Step 1: 400 VALIDATION_FAILED with INVALID_SERIAL at cylinders.0.serial and cylinders.1.serial, each "This looks like an old label. Type the S.NO without the dash."; nothing is written. The office's batch is refused the same way.
+- Step 2: 201 with the labels "ALP LPGC12345" and "ALP 1C12345"; the QR finds the first.
+- Step 3: 400 INVALID_SERIAL with the same words for both; the office's call lists INVALID_SERIAL and INVALID_TEST_DATE at once; the cylinder still has no maker. Without the dash: 200 with the label "ALP LPGC12345", and both that label and AG-C0001 find it.
+- Step 4: the file is refused at that cylinder's serial with the same words; without the dash it passes.
+- Step 5: every lookup finds that cylinder; an old label of the shop is still found first by its number, and another shop's old number with no match stays unknown.
+- Step 6: the sheet's Cylinder cell reads "ALP LPG-C12345"; the upload is accepted (200) with that cylinder's line, and the day is sent.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8, §10.2, §10.3 · Test file: `apps/api/test/b1208/review/dayend-serial.e2e-spec.ts, apps/api/test/b1208/review/review-units.spec.ts, apps/api/test/b1208/review/serial-shapes.e2e-spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review findings RV-SRV-4 and RV-SRV-X1 (CHANGELOG, B1208-REVIEW); its tests are named "CYL-018 RV-SRV-4 …" and "CYL-018 RV-SRV-X1 …". Before the fix such a serial was accepted but could never be found by its QR or its label, and it made the shop's own day-end sheet unreadable. The unit tests check the old-number reading, the setup file and the day-end cell. Step 6 needs Inc 3 (day-end).
+
+### CYL-019 · A stamp racing the office's archive of its maker is refused, never saved on the archived maker
+
+**P3** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA), SUPER_ADMIN (SA1)
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard test data; the makers "Gamma Gas" (GAM) and "Zed Gas" (ZED), on no cylinder yet; old cylinders without stamps. The test keeps a transaction open at its audit write to order two calls.
+
+Steps:
+
+1. SA1 archives GAM (PATCH /cylinder-makers/\<GAM> { isActive: false }); while it is paused, DA stamps an old cylinder with GAM (PATCH /cylinders/\<id>/stamps). Release the archive.
+2. The same with SA1's PATCH { isActive: false, shortName: 'GMX' } first.
+3. SA1 changes GAM's short name to GMX; while it is paused, DA stamps a cylinder with GAM. Release. Then DA stamps another cylinder with ZED; while it is paused, SA1 changes ZED's short name to ZEX. Release.
+
+Expect:
+
+- Step 1: the stamp waits for the archive, then answers 409 CYLINDER_MAKER_ARCHIVED; the cylinder still has no maker and no cylinders.stamps audit row is written.
+- Step 2: 409 CYLINDER_MAKER_ARCHIVED too; no cylinder is on GAM.
+- Step 3: the stamp waits and gets the new label "GMX 880001". With the stamp first, the rename waits; the stamp's label is "ZED 880002", and the rename is refused with 409 CYLINDER_MAKER_SHORT_LOCKED (ZED stays).
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §11.8 · Test file: `apps/api/test/b1208/review/maker-lock.e2e-spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-SRV-3 (refuted, then hardened; CHANGELOG, B1208-REVIEW); its tests are named "CYL-019 RV-SRV-3 …". A stamps change now reads its maker FOR SHARE, as a registration does.
+
+### CYL-020 · "Which maker?" never asks twice for the cylinder still in front of the camera
+
+**P2** · AUTO-UNIT · Inc 2 · Role: DRIVER (driver app logic); DISTRIBUTOR (the shop's Receive)
+
+Before: Batch 2026-12-08 build with the review's fixes. The scan loop (scanReducer, createScanLoop) on a fake clock, with a camera that keeps reading the label in view; ALP 240225 and BET 240225 share the QR text 240225. The app's ScanPanel, PickMakerSheet and VisitScreen.
+
+Steps:
+
+1. A camera read of 240225 gets "Which maker?"; tap ALP while the label stays in view for 5 s or more.
+2. As step 1, with the panel stopping the camera while the sheet is open and a camera that takes 1.5 s to start again.
+3. Give the order's last cylinder through "Which maker?", so Take back comes with the label still in view. The other way: the R14 Undo of the last one given brings Deliver back with the label in view.
+4. Close "Which maker?" with "Not now" (also Back and "Call office") while the label is in view. Then show another label. Then take the label out of view while the camera is stopped, and show it again once the camera has started.
+5. Type a serial, and tap a maker, while the camera ignores a label.
+
+Expect:
+
+- Step 1: the pick reads the cylinder again with the maker, once; then the camera ignores the label: it is never read again without the maker.
+- Step 2: the label is still ignored when the camera is back (2 s for the camera to start, plus 0.8 s).
+- Step 3: Take back's new panel, sharing the visit's memory of the label, ignores the label just given (a panel on its own would read it at once); Deliver's new panel doesn't hand over the label in view again, and another cylinder is read at once.
+- Step 4: nothing is read or sent and the red strip stays; another label is read at once, and then the first is no longer ignored; a label out of view during the stop reads again once the camera has had time to start.
+- Step 5: the typed serial and the pick go at once: a tap is never ignored.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); UX_MOBILE §7.1 (ScanPanel), §7.2 (R5) · Test file: `apps/api/test/unit/ui/mobile-b1208-review.spec.ts, apps/mobile/src/ui/scan/__tests__/scanReducer.review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review findings RV-MOB-2 and RV-MOB-X1 (CHANGELOG, B1208-REVIEW); its tests are named "CYL-020 RV-MOB-2 …" and "CYL-020 RV-MOB-X1 …". Before the fix the label still in view was read again without the maker, so "Which maker?" opened a second time, and "Not now" brought it back at once. The shop's Receive uses the same panel. CYL-010 walks the question on a phone.
+
+### CYL-021 · Office Add cylinders: rows never share an id, old red rows clear, the count is what was added, the lists refresh and the form survives a tab switch
+
+**P2** · AUTO-UNIT · Inc 2 · Role: SUPER_ADMIN (website logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. The website's Add cylinders page (cylinders/AddCylindersPage), its form rules (addForm, addDraft) and its register call (useRegisterCylinders), with a stubbed server.
+
+Steps:
+
+1. Add a batch, then "Add more"; add rows with "Add row" and by pasting 7 lines; type a 6th cylinder, fix a pasted row's tare, and remove the 6th row.
+2. After a 409 that marks rows red, change the distributor, the maker, the size, the month or year, or Full · Empty; then pick the same value again.
+3. After the server marks row 2 "Already added", remove it with its X and press again.
+4. Add three cylinders when two were already there; then press again after a lost answer, when all three were.
+5. Add cylinders, then open Stickers 20 s later through "Print stickers for these".
+6. Type a batch and rows, click "Manage makers" (or an old label's "Open AG-C0042"), and come back; then sign out.
+
+Expect:
+
+- Step 1: every row has an id of its own: typing or removing the 6th row leaves row 2 alone, and the body keeps row 2 as typed.
+- Step 2: each change clears the server's red rows and "Fix the red rows. Nothing was added.", and the next press sends; the same value again keeps them.
+- Step 3: the removed row takes its server problem with it; the next press sends the other rows.
+- Step 4: the toast "1 cylinder added to Ahmed Gas's store · 2 were already there" and the result card "1 cylinder added · 2 were already there"; with all three already there it still reads "3 cylinders added".
+- Step 5: the add refreshes every cylinder list (Stickers, the makers' counts, Find cylinder) and the old stock counts, and nothing else; the new cylinders can be printed.
+- Step 6: the batch, every row and its red words are as they were left; a sign-out starts a new form.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); UX_ADMIN §6.4, §6.1 · Test file: `apps/admin-web/src/features/cylinders/__tests__/b1208-add-form.spec.ts, apps/admin-web/src/features/cylinders/__tests__/b1208-add-page.spec.ts, apps/admin-web/src/features/cylinders/__tests__/b1208-register-refresh.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review findings RV-WEB-X2, RV-WEB-1, RV-WEB-X1, RV-WEB-4, RV-WEB-3 and RV-WEB-5 (CHANGELOG, B1208-REVIEW); its tests, in the website's own jest suite, are named "CYL-021 RV-WEB-…". Before the fix the rows after "Add more" shared ids, so one edit changed two rows and a wrong tare could be saved. CYL-011 walks the page by hand.
+
 ## STR · Store receive
 
-The shop scans in what drivers bring back, into its own store. 13 cases: P1 7 · P2 5 · P3 1.
+The shop scans in what drivers bring back, into its own store. 15 cases: P1 7 · P2 6 · P3 2.
 
 ### STR-001 · The store scans in a taken-back cylinder from the driver's van
 
@@ -8770,14 +10544,16 @@ Steps:
 1. As DA, POST /store/scans { scanId: \<new>, code: \<AG-C0011 QR>, entryMethod: "QR" }.
 2. As DA, GET /store/stock and GET /store/incoming.
 3. Read AG-C0011's newest event.
+4. A cylinder registered as ALP 240225 is loaded by '240225' for an order that is then cancelled, so it rides back as a spare. As DA, GET /store/incoming, receive it by '240225', and GET /store/stock.
 
 Expect:
 
 - Step 1: 201, result RECORDED; holder { type: STORE, label: "Ahmed Gas Store" }; state EMPTY (unchanged); fromVan { plateNo: "LEA-101", driver: { name: "Kashif" } }; receivedToday { count: 1, bySize: 11.8 kg 1 }.
 - Step 2: stock shows one more 11.8 kg Empty than before; incoming no longer lists AG-C0011.
 - Step 3: event SCAN_IN, actor DA (DISTRIBUTOR), from LEA-101 to Ahmed Gas Store, source SCAN. Balance still Rs 4,750.
+- Step 4: the load and the receive find it by its serial (shortCode 'ALP 240225', no short number); the incoming list shows it as SPARE by its label; one SCAN_IN event; the stock counts 36, with the 35 old labels still needing their stamps.
 
-Spec: ADR-13; API_CONTRACT §9.2 (STORE_RECEIVE), §9.4 (POST /store/scans, GET /store/stock, GET /store/incoming) · Test file: `apps/api/test/inc2/scan/store-receive.e2e-spec.ts`
+Spec: ADR-13; API_CONTRACT §9.2 (STORE_RECEIVE), §9.4 (POST /store/scans, GET /store/stock, GET /store/incoming); ADR-27; API_CONTRACT §11.8 · Test file: `apps/api/test/inc2/scan/store-receive.e2e-spec.ts`
 
 ### STR-002 · Receiving keeps the state the driver tapped: Part-filled and Empty never become Full
 
@@ -9010,13 +10786,14 @@ Spec: UX_MOBILE §2.2 (QueryBoundary, OfflineBanner), §7.1 (feedback), §7.3 (S
 
 **P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN (SA1)
 
-Before: Inc 2 office website. AG-C0001 was loaded by Kashif onto LEA-101 at Ahmed Gas Store and handed to Sana on order X1. Later Imran took it back from Sana as Empty, and Ahmed Gas scanned it into the store.
+Before: Inc 2 office website. AG-C0001 was loaded by Kashif onto LEA-101 at Ahmed Gas Store and handed to Sana on order X1. Later Imran took it back from Sana as Empty, and Ahmed Gas scanned it into the store. The stamped cylinder ALP 240225 (fixture S1) is in Ahmed Gas Store.
 
 Steps:
 
 1. Right after the delivery to Sana, open "Find cylinder" at the top of the menu and search AG-C0001.
 2. After the store scan-in, search AG-C0001 again and read the history.
 3. Read every line on the page.
+4. Search ALP 240225 and read the page; read AG-C0001's Stamps section.
 
 Expect:
 
@@ -9024,8 +10801,9 @@ Expect:
 - Step 2: the page reads "Responsible driver: none".
 - Step 2: the history reads, in order: "Added to Ahmed Gas Store as a new cylinder · Full", "Loaded onto van LEA-101 at Ahmed Gas Store", "Delivered to Sana · \<X1 number>", "Taken back from Sana · Empty", "Unloaded at Ahmed Gas Store". Each line shows who and when.
 - No raw code (SCAN_OUT, DELIVERED, PICKED_UP_EMPTY, SCAN_IN, VEHICLE), no raw source word (SCAN, TYPED, MANUAL), no "Older record", "Handed", "Scanned into" or "pilot", no long id and no "Rs." appears.
+- Step 4: the title "ALP 240225 · 11.8 kg" and a Stamps section: Maker "Alpha Cylinders (ALP)", Serial (S.NO) "240225", Test date (T.D) "12.25", Tare weight (T.W) "13.5 kg"; AG-C0001 reads "No stamps yet · Old label AG-C0001".
 
-Spec: ADR-13; UX_ADMIN §3.5 (Find cylinder), §2.12 (no system words); API_CONTRACT §9.4 (history)
+Spec: ADR-13; UX_ADMIN §3.5 (Find cylinder), §2.12 (no system words); API_CONTRACT §9.4 (history), §11.8
 
 Note: The shop app has no history screen in the docs, so this runs on the office website. \<X1 number> is X1's order number.
 
@@ -9048,9 +10826,59 @@ Expect:
 
 Spec: ADR-07; ADR-13; UX_MOBILE §7.3 (S14 Order detail additions)
 
+Note: A short delivery's "2 of 3 given" and the take-back reason are STR-015.
+
+### STR-014 · The store can receive a shared trip's returns before the last visit, never a full still out for delivery
+
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Fixture F1. X1 (Sana, seq 1) and Y1 (Usman, seq 2, its full is AG-C0003) on DR1's trip T1, all loaded. Sana's visit is done with AG-C0011 taken back Empty; Usman's visit is still open.
+
+Steps:
+
+1. As DA, GET /store/incoming.
+2. As DA, POST /store/scans for AG-C0011, then GET /store/incoming again.
+3. As DR1, hand over AG-C0003 at Usman's, finish his visit, then finish T1.
+
+Expect:
+
+- Step 1: only AG-C0011 (TAKEN_BACK) is listed; AG-C0003, still out for delivery, is never listed as coming back.
+- Step 2: 201; AG-C0011 is in Ahmed Gas Store before the trip's last visit, and nothing more is coming back.
+- Step 3: the visit and "Finish trip" answer 200.
+- No money moves.
+
+Spec: ADR-13; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §9.4 (GET /store/incoming, POST /store/scans) · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 1. Unloading is one trip-level step: the store receives whatever the van brings back, at any time.
+
+### STR-015 · Shop order detail shows "2 of 3 given" with its reason, and the take-back reason
+
+**P3** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR (Ahmed Gas, shop app)
+
+Before: Shop app 0.1.2. AG-0001 (Sana) was delivered 2 of 3 with "Customer didn't need them". AG-0002 (Usman, 3 expected back) was delivered in full with 1 taken back and "Customer had none"; its problem is open.
+
+Steps:
+
+1. Open My orders, Done. Read both rows.
+2. Open AG-0001 and read the visit lines.
+3. Open AG-0002 and read the visit lines.
+4. After the office sorts AG-0002's problem, reopen it.
+
+Expect:
+
+- Step 1: AG-0001's row has the neutral chip "2 of 3 given" before its answer chip.
+- Step 2: "2 of 3 given · Customer didn't need them".
+- Step 3: "3 expected · Customer had none" and "The office will look into it."
+- Step 4: "The office will look into it." is gone; the other lines stay.
+- No code, and no money line besides the cost line.
+
+Spec: ADR-26; API_CONTRACT §11.2, §11.3; UX_MOBILE §7.3 (S10, S14)
+
+Note: Batch 2026-12-08, change 2. Change 3 adds the take-back reason's problem.
+
 ## CNF · Customer confirmation page
 
-The one-time customer link: issuing it, the page and its states, answers, security, and proof that no answer moves money (Inc 2, behind confirmation.enabled). 50 cases: P1 13 · P2 33 · P3 4.
+The one-time customer link: issuing it, the page and its states, each recipient's own links and who answered, answers, security, and proof that no answer moves money (Inc 2, behind confirmation.enabled). 63 cases: P1 18 · P2 41 · P3 4.
 
 ### CNF-001 · Setting off: finishing a visit makes no link and no message
 
@@ -9067,20 +10895,21 @@ Steps:
 
 Expect:
 
-- Step 1 answers 200 with { order, nextStopId }: the order is DELIVERED with deliveryMethod 'SCANNED' and the stop is DONE.
+- Step 1 answers 200 with { order, nextStopId, confirm: null }: the order is DELIVERED with deliveryMethod 'SCANNED' and the stop is DONE.
 - No delivery_confirmations row and no outbound_messages row exist for the order.
 - MessagingProvider.send was never called.
 - DA balance is still Rs 4,750 ('475000' paisa); the finish wrote no ledger row.
 - The finish response contains no '/c/' link.
 - In GET /orders?tab=done the order's confirmation field is null.
+- With confirm null, the driver app goes straight to "Visit done": no "Customer's OK" step.
 
-Spec: ADR-07, ADR-15; CUSTOMER_PAGE intro, §1, §11; API_CONTRACT §6, §9.3, §9.7 · Test file: `apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
+Spec: ADR-07, ADR-15; CUSTOMER_PAGE intro, §1, §11; API_CONTRACT §6, §9.3, §9.7, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
 
 Note: The setting is off by default, so this is the path the pilot uses until the owner switches confirmation on. The docs don't fix 200 vs 201 for the finish route.
 
 ### CNF-002 · Setting off: the confirmation routes answer "switched off"
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; SUPER_ADMIN SA1 (API)
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; SUPER_ADMIN SA1; DRIVER DR1 (API)
 
 Before: confirmation.enabled = false. Order D1 (X1 for C1 Sana) was delivered while the setting was off. Order D2 (another X1 for Sana) was delivered earlier while the setting was on: its link T2 is PENDING.
 
@@ -9089,7 +10918,7 @@ Steps:
 1. As DA, GET /api/v1/orders/{D1}/confirmation.
 2. As DA, POST /api/v1/orders/{D1}/confirmation/share { via: 'WHATSAPP' }.
 3. As DA, POST /api/v1/orders/{D1}/confirmation/new-link {}.
-4. As SA1, GET /api/v1/orders/{D1}/confirmation.
+4. As SA1, GET /api/v1/orders/{D1}/confirmation. As DR1 (the trip's driver), POST /api/v1/orders/{D1}/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } } and POST /api/v1/orders/{D1}/confirmation/no-answer {}.
 5. Without signing in, GET /api/v1/app/config.
 6. Without signing in, GET /c/T2, then POST /c/T2 answer=YES.
 7. As SA1, switch confirmation.enabled on with a reason. As DA, GET /api/v1/orders/{D1}/confirmation and GET /api/v1/orders/{D1}. Then GET /c/T2.
@@ -9102,19 +10931,21 @@ Expect:
 - Step 6: both 410 with the page "This link is closed"; nothing is recorded (T2 stays PENDING, no audit row).
 - Step 7: GET /orders/{D1}/confirmation answers 404 NOT_FOUND and D1's confirmation is null (switching on never back-fills); GET /c/T2 answers 200 with its main page.
 
-Spec: ADR-15; API_CONTRACT §2.3, §3.4, §6, §9.7; CUSTOMER_PAGE §10, §11 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: ADR-15; API_CONTRACT §2.3, §3.4, §6, §9.7; CUSTOMER_PAGE §10, §11, §11.4, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
 ### CNF-003 · Setting on: finishing the visit issues one pending link
 
 **P2** · AUTO-API · Inc 2 · Role: DRIVER DR1 Kashif (API)
 
-Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has NOT finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written).
+Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms = true (the automatic text at delivery; off by default); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has NOT finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written).
 
 Steps:
 
 1. As DR1, POST /api/v1/trips/:tripId/stops/:stopId/finish {} for Sana's stop.
 2. Read the delivery_confirmations row for D1.
 3. Read the outbound_messages rows for D1.
+4. Repeat steps 1 to 3 on a second such order with confirmation.autoSms off (the default).
+5. With confirmation.autoSms on, finish the visit of an order whose customer's main number is a staff login's (a driver's phone the shop typed); read its confirmation, messages and recipients.
 
 Expect:
 
@@ -9123,8 +10954,10 @@ Expect:
 - snapshot = { v: 1, shop: { name: 'Ahmed Gas', phoneE164: DA's login phone }, orderNo: 'AG-0001', deliveredAt, delivered: [{ size '11.8 kg', count 2 }, { size '45.4 kg', count 1 }], takenBack: [{ size '11.8 kg', state 'EMPTY', count 1, unlabelled true }, { size '11.8 kg', state 'PART_FILLED', count 1, unlabelled true }] }.
 - Exactly one outbound_messages row: channel SMS, provider 'mock', templateKey 'sms.deliveryConfirm.v1', locale 'en', toPhoneE164 '+923001234567', idempotencyKey 'confirm:\<orderId>:v1:sms', confirmationId and orderId set.
 - That row was written QUEUED in the finish transaction and ends SKIPPED with errorCode NOT_A_TEST_PHONE after the after-commit send (the defaults: test mode on, empty allowlist); it is never left QUEUED.
+- Step 4: the confirmation row is written as in step 2, but no outbound_messages row; the finish answer carries confirm and still no link or token.
+- Step 5: the link is issued (PENDING, tokenVersion 1, the staff number as its phone), but no outbound_messages row and no recipient row are written and nothing is sent: a staff number never gets an automatic text.
 
-Spec: ADR-15; CUSTOMER_PAGE §1, §2, §3, §8; API_CONTRACT §9.3, §9.7; DATA_MODEL §4.3, §4.5 · Test file: `apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
+Spec: ADR-15; CUSTOMER_PAGE §1, §2, §3, §8; API_CONTRACT §9.3, §9.7; DATA_MODEL §4.3, §4.5, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
 
 Note: Take back 0 keeps finishing the visit simple; the two unlabelled rows are still recorded and must appear in the snapshot.
 
@@ -9132,7 +10965,7 @@ Note: Take back 0 keeps finishing the visit simple; the two unlabelled rows are 
 
 **P2** · AUTO-API · Inc 2 · Role: DRIVER DR1 Kashif (API); Developer
 
-Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). After the finish there is one PENDING confirmation and one SMS outbound_messages row.
+Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms = true (the automatic text at delivery; off by default); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). After the finish there is one PENDING confirmation and one SMS outbound_messages row.
 
 Steps:
 
@@ -9155,7 +10988,7 @@ Note: The replay answer follows API_CONTRACT §4 rule 3 (repeat of a finished ac
 
 **P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 Owner (API)
 
-Before: confirmation.enabled = true. X1 placed by DA for C1 Sana (take back 0); Rs 250 deducted, DA balance Rs 4,750. Assigned to DR1 Kashif; AG-C0001, AG-C0002 and AG-C0031 loaded on van LEA-101. The driver could not scan at the door.
+Before: confirmation.enabled = true and confirmation.autoSms = true (the automatic text at delivery; off by default). X1 placed by DA for C1 Sana (take back 0); Rs 250 deducted, DA balance Rs 4,750. Assigned to DR1 Kashif; AG-C0001, AG-C0002 and AG-C0031 loaded on van LEA-101. The driver could not scan at the door.
 
 Steps:
 
@@ -9174,23 +11007,24 @@ Spec: ADR-15; CUSTOMER_PAGE §1, §3, §6; API_CONTRACT §9.5, §9.8 · Test fil
 
 ### CNF-006 · Before delivery the confirmation routes say "not delivered yet"
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA and SUPER_ADMIN SA1 (API)
 
 Before: confirmation.enabled = true. Order X1 (DA for C1 Sana) is assigned to DR1 but not delivered (status ASSIGNED). Order X2 (DA for C2 Usman, 3 × 15 kg, Rs 400) was loaded and then marked could-not-deliver (status FAILED).
 
 Steps:
 
 1. As DA, GET /api/v1/orders/{X1}/confirmation.
-2. As DA, POST /api/v1/orders/{X1}/confirmation/share { via: 'COPY' }.
-3. As DA, POST /api/v1/orders/{X1}/confirmation/new-link {}.
-4. Repeat steps 1-3 for X2.
+2. As SA1, POST /api/v1/orders/{X1}/confirmation/share { via: 'COPY' }.
+3. As SA1, POST /api/v1/orders/{X1}/confirmation/new-link {}.
+4. As SA1, POST /api/v1/orders/{X1}/confirmation/send { channel: 'COPY' }.
+5. Repeat steps 1-4 for X2.
 
 Expect:
 
 - Every call returns 409 with code CONFIRM_NOT_READY and message "This order isn't delivered yet."
 - No delivery_confirmations or outbound_messages row exists for X1 or X2.
 
-Spec: CUSTOMER_PAGE §10; API_CONTRACT §2.3, §9.7 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §10; API_CONTRACT §2.3, §9.7, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
 ### CNF-007 · Main page shows the shop, the order number and the summary table
 
@@ -9308,7 +11142,7 @@ Steps:
 
 Expect:
 
-- No body contains 'Sana', '+923001234567', '03001234567', '0300 1234567', 'House 14', 'Rs ' (with a space), '480' or 'paisa'.
+- No body contains 'Sana', '+923001234567', '03001234567', '0300 1234567', 'House 14', 'Rs ' (with a space), '480', '250' or 'paisa': '250' is X1's flat cost (it also catches '25000' paisa), and '480' was its cost under the old per-size rule.
 - No body matches the cylinder-number pattern [A-Z][A-Z0-9]{1,5}-C[0-9]{4,}, so AG-C0001, AG-C0002 and AG-C0031 are all checked: the lists show only sizes and counts.
 - og:title is exactly 'Confirm your delivery from Ahmed Gas' and og:description exactly 'Tap to tell us what you received.'; there is no og:image.
 - No response sets a cookie.
@@ -9558,28 +11392,28 @@ Note: An "expired" link is made by moving delivered_at back together with expire
 
 ### CNF-022 · A new link stops the old one and keeps the same deadline
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API); Customer
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 (API); DISTRIBUTOR DA; Customer
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING with link L1 (tokenVersion 1) and expiresAt E. A second delivered order D2 is PENDING for the race step.
 
 Steps:
 
-1. As DA, POST /api/v1/orders/{D1}/confirmation/new-link {}.
-2. As DA, POST /api/v1/orders/{D1}/confirmation/share { via: 'COPY' }; call the returned url L2.
+1. As SA1, POST /api/v1/orders/{D1}/confirmation/new-link {}. Then as DA, the same.
+2. As SA1, POST /api/v1/orders/{D1}/confirmation/share { via: 'COPY' }; call the returned url L2.
 3. GET L1; POST L1 answer=YES.
 4. GET L2.
 5. Read audit_logs for D1.
-6. Race: on D2, send new-link and POST \<D2 old link> answer=YES at the same moment.
+6. Race: on D2, as SA1 send new-link and POST \<D2 old link> answer=YES at the same moment.
 
 Expect:
 
-- Step 1: 200 with a ConfirmationView; in the DB tokenVersion is 2, token_hash changed, expiresAt still E; no SMS row (no send asked); the view has reach 'NOT_SENT' and lastMessage null.
+- Step 1: SA1's call answers 200 with a ConfirmationView; in the DB tokenVersion is 2, token_hash changed, expiresAt still E; no SMS row (no send asked); the view has reach 'NOT_SENT' and lastMessage null. DA's answers 403 PERMISSION_DENIED and changes nothing.
 - L1: GET and POST both give 404 "We can't find this link"; nothing is recorded.
 - L2: GET 200 with D1's main page.
-- One confirmation.new_link audit row with actor DA's user.
+- One confirmation.new_link audit row with actor SA1's user.
 - Race: either the answer is recorded and the new link is refused with 409 CONFIRM_CLOSED, or the old link gives 404 and nothing is recorded; never an answer through a dead link.
 
-Spec: CUSTOMER_PAGE §2, §10; API_CONTRACT §9.7, Appendix B · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §2, §10; API_CONTRACT §9.7, Appendix B, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
 ### CNF-023 · Unknown or broken links show a not-found page that leaks nothing
 
@@ -9639,6 +11473,7 @@ Steps:
 3. Derive (X, version 1) with a different secret.
 4. Derive tokens for 100,000 random ids at version 1.
 5. After one real issue, list every column of delivery_confirmations.
+6. Derive the recipient tokens for (X, version 1, recipient R, the text class) twice; then for the WhatsApp class, another recipient and version 2; then 100,000 recipient tokens.
 
 Expect:
 
@@ -9647,8 +11482,9 @@ Expect:
 - tokenHash is the sha256 hex of the token (64 characters).
 - Step 4: 100,000 distinct tokens.
 - Step 5: no column holds the raw token; only token_hash.
+- Step 6: stable for the same (id, version, recipient, class) and 26 characters of the same alphabet; another class, recipient or version gives another token; the 100,000 are distinct and differ from the order's own tokens; only their sha256 is stored.
 
-Spec: CUSTOMER_PAGE §2, §12, §13; DATA_MODEL §4.3 · Test file: `apps/api/test/inc2/confirm/confirm-units.spec.ts, apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §2, §12, §13; DATA_MODEL §4.3; API_CONTRACT §11.5, §11.7 · Test file: `apps/api/test/inc2/confirm/confirm-units.spec.ts, apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
 
 Note: The token rules are also unit-tested in apps/api/test/inc2/db/inc2-contracts.spec.ts (the describe "confirmation link tokens (CUSTOMER_PAGE §2)").
 
@@ -9708,22 +11544,22 @@ Spec: CUSTOMER_PAGE §4, §5, §12 · Test file: `apps/api/test/inc2/confirm/con
 
 **P1** · AUTO-API · Inc 2 · Role: Developer (API test)
 
-Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has not finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). Capture stdout logs, global-filter error bodies, Sentry events (test transport) and mock-provider log lines.
+Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms on (so the finish texts the link) and messaging.allowlist ['+923001234567'] (Sana); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has not finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). Capture stdout logs, global-filter error bodies, Sentry events (test transport) and mock-provider log lines.
 
 Steps:
 
-1. Finish D1's visit as DR1. As DA, share with via WHATSAPP, SMS, SHARE_SHEET and COPY, then POST new-link { send: 'SMS' }.
-2. GET and POST the page; GET a broken token; force one 500 on POST /c/\<token>.
-3. Search everything captured, plus outbound_messages.body_redacted, for the tokens and for the pattern /c/[0-9a-z]{26}.
+1. Finish D1's visit as DR1. As SA1, share with via WHATSAPP, SMS, SHARE_SHEET and COPY, then POST new-link { send: 'SMS' }. As DR1, POST /orders/\<D1>/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }; as SA1, send { channel: 'SMS', recipient: { kind: 'MAIN' } }. Open Sana's WhatsApp link and text link.
+2. GET and POST the page; GET a broken token and the API path /api/v1/c/\<token>; force one 500 on POST /c/\<token>.
+3. Search everything captured, plus outbound_messages.body_redacted, for every token (the order's links and both of Sana's recipient links) and for the pattern /c/[0-9a-z]{26}.
 
 Expect:
 
 - No captured text matches /c/[0-9a-z]{26} and no raw token string appears anywhere.
-- The global filter's path and Sentry's request.url and breadcrumbs show '/c/[token]'.
+- The global filter's path and Sentry's request.url and breadcrumbs show '/c/[token]'; Sentry's request headers keep only harmless ones (no Authorization, no webhook secret).
 - Every body_redacted contains '[link]'.
 - The mock-provider log lines contain no 'http'.
 
-Spec: CUSTOMER_PAGE §5 (redaction), §8, §12, §13; API_CONTRACT §2.1 · Test file: `apps/api/test/inc2/confirm/redaction.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §5 (redaction), §8, §12, §13; API_CONTRACT §2.1, §11.6, §11.7 · Test file: `apps/api/test/inc2/confirm/redaction.e2e-spec.ts`
 
 Note: The test checks Sentry through initSentry's beforeSend and beforeBreadcrumb hooks.
 
@@ -9759,14 +11595,16 @@ Steps:
 1. NODE_ENV=staging with CONFIRM_LINK_SECRET missing; then 31 characters; then 32 characters.
 2. NODE_ENV=production with PUBLIC_LINK_BASE_URL 'http://smartfleetpk.com'; then 'https://smartfleetpk.com'.
 3. MESSAGING_PROVIDER 'whatsapp' (unknown); then unset; then 'mock'.
+4. MESSAGING_PROVIDER 'http' without MESSAGING_HTTP_URL, then with an http:// URL, bad headers JSON and a body template without {{to}}; MESSAGING_INBOUND_SECRET shorter than 32 characters; MESSAGING_SMS_TWO_WAY 'true' without a secret; then a complete http set-up.
 
 Expect:
 
 - Missing or 31-character secret: exit code 1 with a one-line reason naming CONFIRM_LINK_SECRET. 32 characters: boots.
 - http base URL: exit code 1 with a one-line reason naming PUBLIC_LINK_BASE_URL. https: boots.
 - 'whatsapp': refuses to boot with a one-line reason. Unset or 'mock': boots with MockMessagingProvider.
+- Step 4: each refuses to boot with a one-line reason naming its variable; the complete http set-up boots.
 
-Spec: ADR-20; CUSTOMER_PAGE §2, §8, §11; API_CONTRACT §3.7, §6 · Test file: `apps/api/test/inc2/confirm/confirm-units.spec.ts`
+Spec: ADR-20; CUSTOMER_PAGE §2, §8, §11; API_CONTRACT §3.7, §6; API_CONTRACT §11.5 · Test file: `apps/api/test/inc2/confirm/confirm-units.spec.ts`
 
 Note: "Unset means mock" follows the default in CUSTOMER_PAGE §11.
 
@@ -9918,18 +11756,19 @@ Expect:
 
 Spec: CUSTOMER_PAGE §3 (the link can be forwarded), §4, §6
 
-### CNF-037 · No answer, share, new link or expiry moves any money
+### CNF-037 · No answer, send, new link, text reply or expiry moves any money
 
-**P1** · AUTO-API · Inc 2 · Role: Customer; DISTRIBUTOR DA; System
+**P1** · AUTO-API · Inc 2 · Role: Customer; SUPER_ADMIN SA1; DRIVER DR1; System
 
-Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up, but caseOnAnswers [NO, OTHER, PARTLY]. From the opening Rs 5,000, DA placed five X1 orders for C1 (5 × Rs 250 = Rs 1,250), so the balance is Rs 3,750; all five are delivered (D1 to D5). Note DA's ledger row count N.
+Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up, but caseOnAnswers [NO, OTHER, PARTLY]. From the opening Rs 5,000, DA placed five X1 orders for C1 (5 × Rs 250 = Rs 1,250), so the balance is Rs 3,750; all five are delivered (D1 to D5). Note DA's ledger row count N. D5's trip is still open.
 
 Steps:
 
 1. Answer D1 YES, D2 PARTLY, D3 NO, D4 OTHER ('Leak at valve').
-2. Share D5 four times (each via), then POST new-link { send: 'SMS' } twice on D5.
-3. Move D5's expires_at into the past and run the confirmation-expiry job.
-4. Run the wallet check (WalletService.verify for DA).
+2. As SA1, share D5 four times (each via), then POST new-link { send: 'SMS' } twice on D5.
+3. As DR1, send D5's link on WhatsApp and by text, then tap "Finish without answer" on it.
+4. Move D5's expires_at into the past and run the confirmation-expiry job. As SA1, play a text reply "1" for D5 with "Test text reply".
+5. Run the wallet check (WalletService.verify for DA).
 
 Expect:
 
@@ -9939,7 +11778,7 @@ Expect:
 - GET /wallet/statement as DA is unchanged.
 - The wallet check reports ok: true.
 
-Spec: ADR-05, ADR-06, ADR-07, ADR-15; CUSTOMER_PAGE §7, §13; API_CONTRACT §5.5, §5.9, §9.8, §9.11 · Test file: `apps/api/test/inc2/confirm/confirmation-records.e2e-spec.ts`
+Spec: ADR-05, ADR-06, ADR-07, ADR-15; CUSTOMER_PAGE §7, §13; API_CONTRACT §5.5, §5.9, §9.8, §9.11, §11.4, §11.5, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-records.e2e-spec.ts`
 
 ### CNF-038 · Confirmation and messaging code cannot reach the wallet
 
@@ -9974,17 +11813,17 @@ Steps:
 
 Expect:
 
-- Exactly one row: action 'confirmation.answer', actor { kind 'CUSTOMER', label 'link:AG-0001' } with actor_user_id NULL, resourceType 'Order', resourceId D1's id, distributorId DA, diff { response: 'NO' }.
+- Exactly one row: action 'confirmation.answer', actor { kind 'CUSTOMER', label 'link:AG-0001' } with actor_user_id NULL, resourceType 'Order', resourceId D1's id, distributorId DA, diff { response: 'NO', no: 'AG-0001', source: 'LINK', by: null } (the order's own link): never the note, a name or a number. The confirmation has answer_source LINK and no answered recipient.
 - ip and user_agent are NULL; request_id is set.
 - Step 4 leaves no audit row (it is written in the same transaction as the answer).
 
-Spec: CUSTOMER_PAGE §7, §12; API_CONTRACT §5.3, Appendix B; DATA_MODEL §3.2, §3.4 · Test file: `apps/api/test/inc2/confirm/confirmation-records.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §7, §12; API_CONTRACT §5.3, Appendix B; DATA_MODEL §3.2, §3.4; API_CONTRACT §11.5, §11.7 · Test file: `apps/api/test/inc2/confirm/confirmation-records.e2e-spec.ts`
 
 Note: The website's Activity sentence for this row ("Customer answered “Not received” for AG-0001", Who "Customer") is checked in CAS-011. Step 4 makes the answer's update fail with a temporary database trigger.
 
-### CNF-040 · The driver never gets the link
+### CNF-040 · The driver reads only his own trip's confirmation, without the customer's note; a link only comes back in his own WhatsApp send
 
-**P1** · AUTO-API · Inc 2 · Role: DRIVER DR1 Kashif (API)
+**P1** · AUTO-API · Inc 2 · Role: DRIVER DR1 Kashif, DRIVER DR2 Imran (API); Customer
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has not finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written).
 
@@ -9993,14 +11832,20 @@ Steps:
 1. As DR1, finish the visit and keep the response body.
 2. As DR1: GET /api/v1/orders/{D1}/confirmation; POST /api/v1/orders/{D1}/confirmation/share { via: 'WHATSAPP' }; POST /api/v1/orders/{D1}/confirmation/new-link {}.
 3. As DR1: GET /trips/:tripId, GET /trips/:tripId/stops/:stopId, GET /orders/{D1}, GET /driver/home.
+4. Sana answers NO with the comment 'Nothing came'. As DR1, GET the confirmation again; as DR2, GET it.
+5. On a second such order, as DR1 POST /api/v1/orders/{D2}/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }.
 
 Expect:
 
-- Step 2: each returns 404 NOT_FOUND "We couldn't find this. It may have been removed."
-- No body from steps 1 and 3 contains '/c/', the token, a confirmation url field or the SMS text.
-- No share row was written and tokenVersion is still 1.
+- Step 2: the GET answers 200 with comment null, sends null and replies null, and no url, token or tokenHash; share and new-link answer 403 PERMISSION_DENIED (office-only).
+- No body from steps 1 to 4 contains '/c/', the token, a confirmation url field or the SMS text.
+- Step 4: DR1's view shows the answer but comment null; DR2 gets 404 NOT_FOUND.
+- Step 5: only this answer carries a link: whatsappUrl with Sana's WhatsApp link.
+- Steps 2 to 4 write no share row, and D1's tokenVersion is still 1.
 
-Spec: ADR-02, ADR-15; CUSTOMER_PAGE §10; API_CONTRACT §3.2, §9.3, §9.7, §9.11 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts, apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
+Spec: ADR-02, ADR-15; CUSTOMER_PAGE §10; API_CONTRACT §3.2, §9.3, §9.7, §9.11, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts, apps/api/test/inc2/confirm/confirmation-issue.e2e-spec.ts`
+
+Note: Since 2026-12-08 the trip's driver sends the link at the door (MSG-035); he never gets the customer's note or the send log, and the link comes back only in his own WhatsApp send's answer.
 
 ### CNF-041 · Another distributor gets 404 on DA's confirmation
 
@@ -10011,19 +11856,20 @@ Before: Fresh test DB with the standard data. Settings: confirmation.enabled = t
 Steps:
 
 1. As DB: GET /api/v1/orders/{D1}/confirmation.
-2. As DB: POST /api/v1/orders/{D1}/confirmation/share { via: 'COPY' }.
+2. As DB: POST /api/v1/orders/{D1}/confirmation/share { via: 'COPY' } and POST /api/v1/orders/{D1}/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }.
 3. As DB: POST /api/v1/orders/{D1}/confirmation/new-link { send: 'SMS' }.
 
 Expect:
 
-- Each returns 404 NOT_FOUND (not 403), with no order number or shop name in the body.
+- Step 1: 404 NOT_FOUND (not 403), with no order number or shop name in the body.
+- Steps 2 and 3: 403 PERMISSION_DENIED: a shop can't send, share or make a new link, whoever's order it is.
 - D1's tokenVersion is still 1; no share or SMS row was written.
 
-Spec: ADR-02; API_CONTRACT §3.2, §9.7; CUSTOMER_PAGE §10 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.2, §9.7; CUSTOMER_PAGE §10, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
-### CNF-042 · The confirmation view for the shop and the office
+### CNF-042 · The confirmation view for the shop, the office and the driver
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; SUPER_ADMIN SA1 (API)
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; SUPER_ADMIN SA1; DRIVER DR1 (API)
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). messaging.allowlist ['+923001234567'], so the SMS row is SKIPPED with MOCK_PROVIDER. Nobody has shared yet.
 
@@ -10031,17 +11877,18 @@ Steps:
 
 1. As DA, GET /api/v1/orders/{D1}/confirmation.
 2. As SA1, the same.
+3. As DR1 (the trip's driver, trip open), the same.
 
 Expect:
 
-- 200 for both with orderShortCode 'AG-0001', status 'PENDING', response null, comment null, respondedAt null, expiresAt = deliveredAt + 72 h.
+- 200 for each with orderShortCode 'AG-0001', status 'PENDING', response null, comment null, respondedAt null, expiresAt = deliveredAt + 72 h.
 - reach 'NOT_SENT'; lastMessage { channel 'SMS', status 'SKIPPED', errorCode 'MOCK_PROVIDER', byName null, via null }.
 - customer { name 'Sana', phoneDisplay '0300 1234567', phoneValid true }.
 - delivered [{ size '11.8 kg', count 2 }, { size '45.4 kg', count 1 }]; takenBack has the two unlabelled 11.8 kg rows (EMPTY, PART_FILLED).
-- caseOpen false; allowedActions ['SHARE', 'NEW_LINK'].
+- allowedActions: the shop [], the office ['SEND', 'NEW_LINK', 'SHARE'] (plus TEST_REPLY on a test server with the mock company), the driver ['SEND', 'NO_ANSWER']; caseOpen false. The driver's view also has comment, sends and replies null.
 - No token, url, tokenHash or money field in the body.
 
-Spec: CUSTOMER_PAGE §10; API_CONTRACT §3.5, §9.7 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §10; API_CONTRACT §3.5, §9.7, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
 ### CNF-043 · The office sees each answer in plain words, and the cost line does not change
 
@@ -10071,7 +11918,7 @@ Note: The answer tones follow settled point G07-23, which the lead kept on 2026-
 
 **P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
 
-Before: Customer confirmation is on. A delivered order like D1 for Sana; Sana answered "Not received" with the note "Nothing came". Note the Home balance before Sana answered. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
+Before: Customer confirmation is on. A delivered order like D1 for Sana; Sana answered "Not received" with the note "Nothing came", on the WhatsApp link Kashif sent to her number. Note the Home balance before Sana answered. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
 
 Steps:
 
@@ -10081,12 +11928,12 @@ Steps:
 
 Expect:
 
-- Step 2: the card shows the red chip "Customer: not received" with the answer time, the note in quotes "Nothing came", and "The office will look into it." while the problem is open.
-- No send buttons, no "Make a new link" and no money line in the card.
+- Step 2: in this order: the red chip "Customer: not received" with the answer time; "Customer's number · 0300 1234567" with the muted caption "WhatsApp link"; the note in quotes "Nothing came"; and "The office will look into it." while the problem is open.
+- The card is view-only: no send buttons, no "Make a new link", no sheet and no money line.
 - Step 3: the order row shows the chip "Customer: not received" under "Delivered".
 - The Home balance is unchanged; the order still says "Delivery cost Rs 250 · paid when the order was placed".
 
-Spec: ADR-07, ADR-15; CUSTOMER_PAGE §10; UX_MOBILE §3.4, §7.3
+Spec: ADR-07, ADR-15; CUSTOMER_PAGE §10; UX_MOBILE §3.4, §7.3; API_CONTRACT §11.6, §11.7
 
 ### CNF-045 · Customer messages settings on the website
 
@@ -10109,12 +11956,13 @@ Expect:
 - Step 1: "Answers that open a problem" shows the toggle chips "Not received" and "Other problem" on and "Partly received" off.
 - Step 1: "How long the link works" reads 72 with "hours" after the box.
 - Step 1: "Test mode" is on by default with "Send real texts only to the team phones.", and "Team phones" is empty with "+ Add phone".
+- Step 1: the new rows "Driver sends per order" (5), "Text the link at delivery" (off, "Texts the main number when a visit ends."), "Text replies" (on, "Customers can answer a text with 1 to 4.") and "Not confirmed at trip end" (off, "When a trip ends, customers who haven't answered become a problem.").
 - Step 2: the phone field shows "300 1234567" after the fixed "+92"; the typed leading 0 is dropped.
 - Step 3: the save review lists each change (the phone as "+92 300 1234567") and won't save without a reason; then the toast "Settings saved. Apps update within 5 minutes."
 - Step 4: Activity lists each change with its reason in plain words, for example "Changed How long the link works from 72 to 48", with no "true"/"false" and no key names.
 - Step 5: 200 is refused at the field ("This value isn't allowed here.") and nothing is saved.
 
-Spec: ADR-15; UX_ADMIN §2.8, §2.9, §3.6; API_CONTRACT §6, §7.13; CUSTOMER_PAGE §11
+Spec: ADR-15; UX_ADMIN §2.8, §2.9, §3.6; API_CONTRACT §6, §7.13; CUSTOMER_PAGE §11; API_CONTRACT §11.4, §11.5, §11.6
 
 Note: The Activity sentences use the setting labels of UX_ADMIN §3.6 (§2.9). The shop app caches settings for up to 5 minutes, so the shop card may appear a few minutes after switching on.
 
@@ -10185,7 +12033,7 @@ Note: Regression case for review23 finding security-04 (CHANGELOG, "Inc 2/3 revi
 
 **P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1, 0.1.0 JS), DISTRIBUTOR (DA)
 
-Before: Standard test data (TEST_CASES "Standard test data"): Ahmed Gas (DA) with its store, Kashif (DR1, van LEA-101), Imran (DR2, van LEB-202), the office user Owner (SA1), customers Sana (C1) and Usman (C2). support.phone set and confirmation.enabled on. Sana has AG-C0011 from an earlier delivery; her order expects 1 back. Calls as the 0.1.0 JS sends them.
+Before: Standard test data (TEST_CASES "Standard test data"): Ahmed Gas (DA) with its store, Kashif (DR1, van LEA-101), Imran (DR2, van LEB-202), the office user Owner (SA1), customers Sana (C1) and Usman (C2). support.phone set, confirmation.enabled on and confirmation.autoSms on (the automatic text at delivery). Sana has AG-C0011 from an earlier delivery; her order expects 1 back. Calls as the 0.1.0 JS sends them.
 
 Steps:
 
@@ -10225,9 +12073,312 @@ Spec: CUSTOMER_PAGE §4, §5 (Wiring: the filter) · Test file: `apps/api/test/r
 
 Note: Regression case for review23 finding robustness-jobs-09 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 robustness-jobs-09 …". Before the fix the body parser and URI decoder refusals ran before the page filter, so the customer got the API's JSON. The filter's unit test is apps/api/test/unit/error-filter.spec.ts.
 
+### CNF-051 · The recipient options: main, second number and saved other people, with wrong and staff numbers blocked
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1, DR2); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana) is delivered on DR1's open trip T1, with a fresh link.
+
+Steps:
+
+1. As DR1, GET /orders/\<D1>/confirmation and read recipientOptions and defaultRecipientKey.
+2. Give Sana a second number; as DR1 pick "Someone else: Ali, 0301 2345678" and as SA1 "Someone else: Guard, +92 333 1112223"; save a person whose number is the second number, and one whose number is now a staff login's. GET the view as DR1, DA and SA1.
+3. Set, in the database, D1's main number to the landline 042 35551234, and on D2 to a staff login's number; GET their views.
+4. As DR1 and SA1, POST /orders/\<D1>/confirmation/recipients { kind: 'MAIN' }; as DA; as DR2; as DR1 after T1 is finished, and as SA1 then; after the customer answers; with confirmation off; as one office user 31 times in 10 minutes.
+
+Expect:
+
+- Step 1: the main number only (Sana · 0300 1234567), and it is the default.
+- Step 2: MAIN, SECOND and the saved people (a person whose number is the second number is listed as SECOND only); the staff one is blocked STAFF with smsOk false; the last person picked for this order is the default. The shop's view has no list and no default; the office's has the same rows as the driver's.
+- Step 3: the landline's MAIN row is blocked INVALID_NUMBER (phoneE164 null, phoneDisplay '042 35551234'); the default falls to SECOND, then to none; a staff login's main number is blocked STAFF.
+- Step 4: 200 for DR1 and SA1; DA 403 PERMISSION_DENIED; DR2 404 NOT_FOUND; after the trip DR1 409 SCAN_TRIP_CLOSED while SA1 still picks; answered: 409 CONFIRM_CLOSED for everyone; switched off: 403 FEATURE_DISABLED; the 31st pick 429 RATE_LIMITED with Retry-After.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7 · Test file: `apps/api/test/b1208/confirm/recipients.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The picker's rows travel in the confirmation view (recipientOptions, defaultRecipientKey); there is no GET recipients route.
+
+### CNF-052 · Picking or adding a recipient saves an "other person" once; at most 10 per customer
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana, second number 0321 7777777) delivered on DR1's open trip T1; Sana has no saved other people.
+
+Steps:
+
+1. As DR1, POST /orders/\<D1>/confirmation/recipients { kind: 'MAIN' } and { kind: 'SECOND' }; then { kind: 'NEW', name: 'Ali', phone: '0301 2345678' }, { kind: 'NEW', name: 'Ali Khan', phone: '+923012345678' } and { kind: 'OTHER', contactId: \<Ali> }.
+2. POST { kind: 'NEW', name: 'Me', phone: '0300 1234567' } and { kind: 'NEW', name: 'Me again', phone: '03217777777' }. Read the recipients, client_contacts, the audit log and the messages.
+3. As SA1, add 10 more people for Sana, one by one; then pick Ali by his contactId.
+4. Type Ali's number again as { kind: 'NEW', name: 'Ali Raza' }.
+5. Pick SECOND for a customer with no second number, and another customer's person; add a landline and a person with no name.
+
+Expect:
+
+- Step 1: MAIN { name: 'Sana', phoneE164: '+923001234567', blocked: null } and SECOND (+923217777777, no name); Ali is { kind: 'OTHER', name: 'Ali', phoneE164: '+923012345678', contactId } with key = contactId; the second call and the OTHER pick answer the same person (the name stays 'Ali').
+- Step 2: the customer's own numbers typed as someone else resolve to MAIN and SECOND and save no person; one client_contacts row and one client.contact_add row by DR1 { contact: 'Ali', revived: false, orderId, no }; each recipient row has its own text and WhatsApp tokens; a pick sends nothing.
+- Step 3: never more than 10 active people: the least recently used (Ali) is archived; picking him from the stale list answers 409 CONFLICT_STALE_STATE.
+- Step 4: Ali comes back with the new name (client.contact_add with revived true), still 10 active.
+- Step 5: 409 CONFLICT_STALE_STATE for both stale picks; 400 CLIENT_PHONE_INVALID { field: 'phone' }; 400 on the name. No money moves.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7 · Test file: `apps/api/test/b1208/confirm/recipients.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The server decides who a number is: main, second, a saved person, or a new other person.
+
+### CNF-053 · A staff number is refused as any recipient, the main number included
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana) delivered on DR1's open trip T1. Staff numbers are the sign-in phones of the standard data; a driver's login is suspended for this case. A person saved on Sana has a number that has since become a staff login's.
+
+Steps:
+
+1. As DR1, POST /orders/\<D1>/confirmation/recipients { kind: 'NEW', name: 'Someone', phone: \<the suspended driver's number> }; send to it on WhatsApp.
+2. GET the view as DR1; pick the saved person whose number is now staff, and as SA1 text them.
+3. As DR1, pick a customer login's number as "Someone else".
+4. Make Sana's second number and her main number staff numbers; pick SECOND and MAIN as DR1, and text MAIN as SA1.
+5. Count the client_contacts, confirmation_recipients and outbound_messages rows.
+
+Expect:
+
+- Step 1: 409 CLIENT_PHONE_IS_STAFF { field: 'phone' } "This is a staff number. Use the customer's own number." for both: a suspended login's number is refused too.
+- Step 2: the saved person is listed blocked STAFF with smsOk false; both calls answer 409 CLIENT_PHONE_IS_STAFF.
+- Step 3: 200: a customer login's number is not staff.
+- Step 4: 409 CLIENT_PHONE_IS_STAFF for each, for the driver and the office alike.
+- Step 5: only step 3 wrote a person and a recipient row; no message was sent.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7 · Test file: `apps/api/test/b1208/confirm/recipients.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The staff block covers every login whose role isn't CLIENT, whatever its status. It isn't applied when the shop saves the main number, only when sending.
+
+### CNF-054 · Each recipient's text and WhatsApp links open the page and record who answered
+
+**P1** · AUTO-API · Inc 2 · Role: Customer (public link); DRIVER (DR1 Kashif)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). Y1 for Usman (second number U2) delivered on DR1's open trip. The test derives each recipient's text link and WhatsApp link with the token helper.
+
+Steps:
+
+1. As DR1, send Y1's link by text to SECOND and on WhatsApp to MAIN.
+2. Without signing in, GET each recipient's text link and WhatsApp link.
+3. POST the second number's text link with answer=PARTLY and a note.
+4. Read the confirmation and its recipients; GET the other links again.
+
+Expect:
+
+- Step 2: each link shows the order's main page, like the order's own link.
+- Step 3: the answer is recorded once with answer_source 'LINK_SMS' and answered_recipient_id = the SECOND recipient; the view's answeredBy is { kind: 'SECOND', source: 'LINK_SMS' }.
+- Step 4: the other links show the answered page; the per-link POST limit counts recipient links like the primary one.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7; CUSTOMER_PAGE §2, §7 · Test file: `apps/api/test/b1208/confirm/recipient-links.e2e-spec.ts, apps/api/test/inc2/confirm/confirm-page.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. Each recipient has two links (text and WhatsApp); only their sha256 is stored. The order's own link stays the unaddressed primary link.
+
+### CNF-055 · No answer of any route ever carries a text-only link
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana) delivered on DR1's open trip.
+
+Steps:
+
+1. As DR1, send D1's link by text and on WhatsApp; as SA1, resend it by text.
+2. Collect every answer the driver, the shop and the office get about D1: the trip and stop, the order, the confirmation view, the send answers and the problem lists.
+3. Read the WhatsApp send's answer.
+
+Expect:
+
+- Step 2: no body contains a text-only (SMS-class) token or its URL.
+- Step 3: whatsappUrl carries Sana's WhatsApp (SHARE-class) link, never the text one.
+- Only the server's text carries a text link, straight to the customer's SIM.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7; CUSTOMER_PAGE §2, §12 · Test file: `apps/api/test/b1208/confirm/recipient-links.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. So a phone never gets a text link: the driver can't open the link a text sent.
+
+### CNF-056 · A link made before the change still answers
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (public link)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). A confirmation issued before the batch: no recipient rows, its link is the order's own token.
+
+Steps:
+
+1. GET /c/\<token>.
+2. POST /c/\<token> answer=NO with the note 'Nothing came'.
+3. Read the confirmation row and its recipients; GET the view as SA1; read the problem it opened.
+
+Expect:
+
+- Step 1: 200 with the main page.
+- Step 2: the answer is recorded.
+- Step 3: answer_source 'LINK', answered_recipient_id NULL and no recipient rows; the view's answeredBy and the problem's context are { kind: null, name: null, phoneE164: null, source: 'LINK' }: the office reads "On the order's own link". Nothing else changes.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7; CUSTOMER_PAGE §2; Appendix B · Test file: `apps/api/test/b1208/confirm/recipient-links.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. Links sent before the release keep working (API_CONTRACT Appendix A, the old builds).
+
+### CNF-057 · A new link re-makes every recipient's links, and the old ones stop
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1); Customer (public link)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana) PENDING; DR1 texted it to her main number and sent it on WhatsApp to "Someone else: Neighbour, 0301 2345678"; every recipient link opens.
+
+Steps:
+
+1. As SA1, POST /orders/\<D1>/confirmation/new-link {}.
+2. GET each old recipient link and the order's old link, then each new one (derived for token version 2) and the order's new link.
+3. A text reply "1" comes from Sana's main number (POST /admin/messaging/sms-replies/simulate).
+
+Expect:
+
+- Step 1: 200; both recipient rows are at token version 2, with new text and WhatsApp tokens.
+- Step 2: the old links answer "We can't find this link"; the new ones open the page.
+- Step 3: the reply still matches D1 (it matches by number, not by link): RECORDED, answer YES, answer_source SMS_REPLY from the main number's recipient.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7; CUSTOMER_PAGE §2 · Test file: `apps/api/test/b1208/confirm/recipient-links.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. A new link is office-only (change 6).
+
+### CNF-058 · Another person's answer is saved on them and shown as "confirmed by other person"
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1); Customer (other person); DISTRIBUTOR (DA); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 and D2 (Sana) delivered on DR1's open trip.
+
+Steps:
+
+1. As DR1, send D1's link on WhatsApp to "Someone else: Ali, 0301 2345678". On Ali's link, answer NO with the note 'Nothing came'.
+2. As DA, SA1 and DR1, GET D1's view; as DA, GET /orders/\<D1>. Read Ali's client_contacts row and the problem the answer opened.
+3. As DR1, GET D2's view. Sana answers YES on D2's own link; as DA, GET /orders/\<D2>.
+
+Expect:
+
+- Step 1: recorded with answer_source 'LINK_SHARED' and answered_recipient_id = Ali's recipient.
+- Step 2: answeredBy { kind: 'OTHER', name: 'Ali', phoneE164: '+923012345678', source: 'LINK_SHARED' } for all three; the order's confirmation summary is { response: NO, byOther: true, caseOpen: true }; Ali's row has his last answer NO, its order and time; the problem's context has the answer, the note and answeredBy (Ali).
+- Step 3: the next order offers Ali with his last answer NO; Sana's own answer reads byOther false.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7, §9.6 · Test file: `apps/api/test/b1208/confirm/recipient-links.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The apps label it "Confirmed by other person: Ali, 0301 2345678".
+
+### CNF-059 · The customer page shows "2 of 3 × 11.8 kg" after a short delivery
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (public link)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). An order for Sana of 3 × 11.8 kg + 1 × 45.4 kg was delivered with 2 × 11.8 kg given ("Customer didn't need them").
+
+Steps:
+
+1. Read the confirmation's snapshot.
+2. GET /c/\<token>.
+3. GET the page of a complete delivery, and of a link issued before the batch (no ordered count in its snapshot).
+
+Expect:
+
+- Step 1: delivered [{ size: '11.8 kg', count: 2, ordered: 3 }, { size: '45.4 kg', count: 0, ordered: 1 }]; the shop's and the office's views carry the same counts.
+- Step 2: the summary reads "Delivered 2 of 3 × 11.8 kg 0 of 1 × 45.4 kg"; no reason, name, label or serial. A text with numbered replies names the count ("2 of 4 cylinders delivered. Did you get them? Reply 1 All received …"); a WhatsApp send keeps the plain words.
+- Step 3: both read as before ("Delivered 2 × 11.8 kg 1 × 45.4 kg"), with no "of".
+
+Spec: ADR-26; CUSTOMER_PAGE §3, §6; API_CONTRACT §11.2 · Test file: `apps/api/test/b1208/confirm/short-delivery-page.e2e-spec.ts, apps/api/test/inc2/confirm/page-render.spec.ts`
+
+Note: Batch 2026-12-08, change 2. "All received" means everything that was delivered.
+
+### CNF-060 · An answer counts by the customer's numbers now: a number that is no longer hers is another person, and a number that became hers is the customer
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), DISTRIBUTOR (DA), SUPER_ADMIN (SA1); the customer
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard D1 set-up (confirmation on, the mock provider, test mode). Each part starts from a new delivered X1 order for Sana (main number 0300 1234567) on DR1's open trip.
+
+Steps:
+
+1. Part A: DR1 texts the link to "Someone else: Sana new, 0345 7778899" and taps "Finish without answer". DA changes Sana's main number to 0345 7778899 (PATCH /clients/\<Sana>). SA1 texts the main number; repeat that send with the same Idempotency-Key, and DR1's first send with its own key. Sana answers "All received" on the link DR1's text carried.
+2. Part B: DR1 texts the main number and taps "Finish without answer". DA changes Sana's main number to 0345 7778899, and SA1 texts the new one. A text reply "1" comes from 0300 1234567 (POST /admin/messaging/sms-replies/simulate). Then Sana answers "Not received" on her new number's link. On her next order, DR1 picks "Someone else: Bilal, 0300 1234567".
+3. Part C: DR1 sends on WhatsApp to "Someone else: Ali, 0301 2222222" and taps "Finish without answer". DA saves 0301 2222222 as Sana's second number, and SA1 sends on WhatsApp to "Second number". Sana answers "All received" on that link.
+4. Part D: DR1 sends on WhatsApp to the main number and taps "Finish without answer". DA corrects Sana's main number to 0300 9999999. "All received" is answered on the old number's link.
+5. Part E: DR1 sends on WhatsApp to the main number and taps "Finish without answer"; DA corrects the main number to 0300 7654321. DR1 picks "Someone else: Old number, 0300 1234567" and sends to that person on WhatsApp, and "All received" is answered on its link.
+6. In every part, read the order (as DA), DR1's trip row, the office's view and problem list, the confirmation_recipients rows, and the confirmation.recipient_kind and confirmation.answer audit rows.
+
+Expect:
+
+- Step 1: the office's send turns the same recipient row (same id, same links) from OTHER to MAIN, with one confirmation.recipient_kind row { from: OTHER, to: MAIN, at: SEND } by SA1; both repeats answer as replays (Idempotent-Replay: true) and nothing more is sent or counted. Her "All received" closes the "Not confirmed" problem by itself; answeredBy is { kind: MAIN, name: Sana, source: LINK_SMS } and byOther is false on the order and the trip row.
+- Step 2: the reply is recorded (outcome RECORDED, answer YES) but credited to another person: answeredBy { kind: OTHER, name: null, phoneE164: '+923001234567', source: SMS_REPLY }, the answer's audit by OTHER, and one confirmation.recipient_kind row { from: MAIN, to: OTHER, at: ANSWER }. The problem stays open (caseOpen true) and byOther is true on the order and the trip row. The old number is kept as an archived person nobody saved, never listed for the shop. Her own "Not received" is refused with 409: the first answer stands. On her next order "Bilal" is saved as a new person by DR1 (client.contact_add with revived false).
+- Step 3: the row turns from OTHER to SECOND ({ at: SEND }); her "All received" counts as her second number (answeredBy kind SECOND, source LINK_SHARED) and closes the problem; Ali's last answer stays empty.
+- Step 4: the answer reads another person, answeredBy { kind: OTHER, name: null, phoneE164: '+923001234567', source: LINK_SHARED }, on the view and on the office's problem row; the problem stays open and byOther is true.
+- Step 5: the pick and the row agree: OTHER, named "Old number", with one confirmation.recipient_kind row by DR1 { from: MAIN, to: OTHER, at: SEND }; its "All received" reads "Old number" as another person, the problem stays open, and that person's last answer is YES.
+- No confirmation.recipient_kind row ever names a person or a number.
+
+Spec: ADR-24; ADR-15; owner decision 2026-12-08 (changes 4 and 7); API_CONTRACT §11.7, §9.7, §5, Appendix B; DATA_MODEL §5.8 · Test file: `apps/api/test/b1208/review/recipient-kinds.e2e-spec.ts, apps/api/test/b1208/review/review-units.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review findings RV-SRV-5, RV-OWN-6 and RV-SEC-2 (CHANGELOG, B1208-REVIEW); its tests are named "CNF-060 RV-SRV-5 …", "CNF-060 RV-OWN-6 …" and "CNF-060 RV-SEC-2 …". Before the fix a number kept the kind of its first use, so after the shop fixed her number the old one still answered as the customer and closed the problem by itself (owner rules 4 and 7). The unit tests check which kind a number has and that a retried send stays a replay. Known effect: the office's "Sends (n)" names an earlier send by its number's kind now.
+
+### CNF-061 · Another person nobody saved still reads "other person": the shop's answer card, its problem row and the driver's Customer's OK
+
+**P2** · AUTO-UNIT · Inc 2 · Role: DISTRIBUTOR (shop app logic); DRIVER (driver app logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. Three answers of "All received": one credited to another person nobody saved (no name, for example Sana's old number 0300 1234567 after the shop changed it: answeredBy { kind: OTHER, name: null, source: SMS_REPLY }), one from Ali (OP1) and one from Sana herself. The shop app's answered-by words (confirm/answeredBy), its problem rows (cases/caseRows) and the driver's Customer's OK (customerOk/customerOkModel).
+
+Steps:
+
+1. Read the shop's answer card line (S14) for the person with no name, for a blank name and for Ali.
+2. Read the shop's problem row (S15) for the person with no name, for Ali, for Sana and for no one.
+3. Read the driver's Customer's OK (R5b) for the person with no name, for Ali and for Sana.
+
+Expect:
+
+- Step 1: "Confirmed by other person: 0300 1234567" in the warning tone, with "By text reply"; never an empty name. With a name: "Confirmed by other person: Ali, 0300 1234567".
+- Step 2: "Other person" without a name, "Other person: Ali" with one, and nothing for Sana or no one.
+- Step 3: the chip "Customer: all received" with "Confirmed by other person" under it; "Confirmed by Ali · other person" for Ali; no line for Sana.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7; CUSTOMER_PAGE §10; UX_MOBILE §7.2 (R5b), §7.3 (S14, S15) · Test file: `apps/api/test/unit/ui/mobile-b1208-review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-SRV-5 on the phones (the gate's follow-up; CHANGELOG, B1208-REVIEW); its tests are named "CNF-061 RV-SRV-5 …". Since CNF-060, an answer from a number that is no longer the customer's has no name, and the shop's card read "Confirmed by other person: , 0300 …". The website already read "Confirmed by other person: +92 300 1234567 · WhatsApp link" and "Other person · +92 300 1234567" (OFF-026, CAS-021).
+
+### CNF-062 · Another person's answer gets a grey "Other person" chip after the answer chip on the office's board, the shop's order rows and the driver's trip rows
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), DISTRIBUTOR (DA); SUPER_ADMIN (website logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard D1 set-up. Three delivered X1 orders for Sana on DR1's trip: one answered "All received" on the link DR1 sent on WhatsApp to "Someone else: Neighbour, 0301 2345678", one answered by Sana herself, one not answered yet.
+
+Steps:
+
+1. As DA, GET each order (its confirmation summary); as DR1, GET the trip and the first order's stop.
+2. Read the office website's chips for an answer from another person and from the customer, and for "Waiting for customer", "No answer" and "Not confirmed": on the orders board, the order drawer's Customer answer and Customer problems.
+3. Read the shop app's order row (My orders, Home), and the driver app's trip row and done visit, for another person's answer.
+
+Expect:
+
+- Step 1: another person's answer: byOther true on the order and on the trip row ({ status: ANSWERED, response: YES, byOther: true, … }), and the stop detail says the same. Sana's own answer and the unanswered order: byOther false.
+- Step 2: the answer chip keeps its words ("Customer: all received") and is followed by a grey "Other person" chip (neutral, 2 words) for another person's answer only; "Waiting for customer", "No answer" and "Not confirmed" stand alone.
+- Step 3: the same grey "Other person" chip follows the answer chip on the shop's order row (read aloud too), the driver's trip row and his done visit's "Customer's OK" row: one word and one look on the website, the shop app and the driver app.
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §9.13, §11.7; UX_ADMIN §6.4, §3.1, §3.2, §3.3; UX_MOBILE §7.2 (R3), §7.3 (S10); UX_PRINCIPLES §4.2 · Test file: `apps/admin-web/src/features/problems/__tests__/b1208-answer-chip.spec.ts, apps/api/test/b1208/review/recipient-kinds.e2e-spec.ts, apps/api/test/unit/ui/mobile-b1208-review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-OWN-4 (owner rule 7: an answer by another person is labelled so; CHANGELOG, B1208-REVIEW); its tests are named "CNF-062 RV-OWN-4 …", on the server, the phones and the website. Before the fix the lists showed only "Customer: all received" for another person's answer, and the driver's trip rows had no byOther.
+
+### CNF-063 · The trip's driver gets the "Send to" list only while he may send
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (SA1), DISTRIBUTOR (DA)
+
+Before: Batch 2026-12-08 build with the review's fixes. Standard D1 set-up. D1 delivered on DR1's open trip; two more delivered X1 orders for the last step.
+
+Steps:
+
+1. As DR1, GET /orders/\<D1>/confirmation while his trip is open.
+2. DR1 finishes his trip. Then Sana gets a second number, and SA1 adds "Someone else: Guard Aslam, 0333 1112223" (POST /orders/\<D1>/confirmation/recipients). As DR1, as SA1 and as DA, GET D1's view.
+3. On the second order DR1 sends the link 5 times on WhatsApp, then GETs its view. On the third, the customer answers "All received", then DR1 GETs its view.
+
+Expect:
+
+- Step 1: allowedActions has SEND, recipientOptions lists the main number and defaultRecipientKey is MAIN.
+- Step 2: DR1's view has allowedActions [], recipientOptions [] and defaultRecipientKey null, and has neither "Guard Aslam" nor his number in it. SA1's view lists Sana, the second number and Guard Aslam; DA's view has no list.
+- Step 3: after the 5th send (driverSends 5 of 5) SEND is gone and the list is empty; once answered the view is ANSWERED with no actions and no list.
+
+Spec: ADR-24; owner decision 2026-12-08 (changes 6 and 7); API_CONTRACT §9.7, §11.6, §11.7 · Test file: `apps/api/test/b1208/review/recipient-kinds.e2e-spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review finding RV-SEC-4 (CHANGELOG, B1208-REVIEW); its tests are named "CNF-063 RV-SEC-4 …". Before the fix the trip's driver kept reading the customer's numbers and saved people after he could no longer send. The driver app reads the list only to send (MSG-041).
+
 ## CAS · Cases
 
-Customer problems opened by answers, and how the office closes them. 13 cases: P1 2 · P2 11 · P3 0.
+Customer problems of three kinds (opened by an answer, by "Customer had none" and by "Finish without answer"), and how the office closes them. 21 cases: P1 5 · P2 16 · P3 0.
 
 ### CAS-001 · By default "Not received" and "Other problem" each open one case; "All received" and "Partly" open none
 
@@ -10372,14 +12523,16 @@ Steps:
 1. SA1 resolves C-A with 'Called the customer'; then sends the same request again with the same Idempotency-Key.
 2. SA2 resolves C-A with 'Second try'.
 3. SA1 and SA2 resolve C-B at the same moment (Promise.all).
+4. A no-answer problem the customer's "All received" closed by itself (no user; context.autoResolved set): as SA1, GET /alerts?type=CASES&status=RESOLVED, then resolve it with a note. Do the same for a closed one whose autoResolved has no source, and for a CUSTOMER_HAD_NONE closed without a user or autoResolved.
 
 Expect:
 
 - Step 1: the repeat returns 200 with X-Already-Applied: true and the case unchanged. Step 2: 409 CASE_ALREADY_RESOLVED with details { by: 'Owner', currentStatus: 'RESOLVED' } and message "This problem was already sorted by Owner."
 - Step 3: exactly one 200 and one 409 CASE_ALREADY_RESOLVED naming the winner.
 - Each case has exactly one case.resolve audit row and keeps the winner's note.
+- Step 4: listed RESOLVED with resolvedBy null, autoResolved { answer: 'YES', source, at } and no actions; the resolve answers 409 CASE_ALREADY_RESOLVED { by: "the customer's answer", currentStatus: 'RESOLVED' } "This problem was already sorted by the customer's answer.", and so does the one without a source; the one closed without a user or autoResolved names "the office". No case.resolve row is written.
 
-Spec: API_CONTRACT §2.3, §4, §9.6, Appendix B · Test file: `apps/api/test/inc2/confirm/cases.e2e-spec.ts`
+Spec: API_CONTRACT §2.3, §4, §9.6, §11.4, Appendix B · Test file: `apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts, apps/api/test/inc2/confirm/cases.e2e-spec.ts`
 
 ### CAS-008 · Resolving a case never moves money
 
@@ -10407,31 +12560,31 @@ Note: Whether unknown body fields are refused or stripped isn't stated.
 
 **P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; DISTRIBUTOR DB; DRIVER DR1; SUPER_ADMIN SA1 (API)
 
-Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER]). Sana answered D1 (AG-0001) "Not received" with the note 'Nothing came', so one OPEN CUSTOMER_PROBLEM case exists. D1 is DA's only order: DA balance Rs 4,750. The test also inserts an office-only WALLET_CHECK_MISMATCH alert for DA.
+Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER]). Sana answered D1 (AG-0001) "Not received" with the note 'Nothing came', so one OPEN CUSTOMER_PROBLEM case exists. D1 is DA's only order: DA balance Rs 4,750. The test also inserts an office-only WALLET_CHECK_MISMATCH alert for DA. DA also has an open "Customer had none" problem on another order.
 
 Steps:
 
-1. As DA, GET /api/v1/alerts/mine.
+1. As DA, GET /api/v1/alerts/mine, then /api/v1/alerts/mine?type=CASES.
 2. As DB, GET /api/v1/alerts/mine.
 3. As DA, GET /api/v1/alerts?type=CUSTOMER_PROBLEM&status=OPEN.
 4. As DA, DB and DR1 in turn, POST /api/v1/alerts/{caseId}/resolve { note: 'Sorted it myself' }.
 
 Expect:
 
-- Step 1: 200 { items, nextCursor } with only D1's case (no WALLET_CHECK_MISMATCH alert).
-- Step 2: 200 with items [].
+- Step 1: 200 { items, nextCursor }: with no type only D1's customer answer (as the 0.1.1 app asks); with type=CASES both problems; never the WALLET_CHECK_MISMATCH alert.
+- Step 2: 200 with items [] (both forms).
 - Step 3: 403 PERMISSION_DENIED "Your account can't do this."
 - Step 4: 403 PERMISSION_DENIED for each; the case stays OPEN; no audit row.
 
-Spec: ADR-02; API_CONTRACT §3.1, §3.2, §7.2, §9.4, §9.6 · Test file: `apps/api/test/inc2/confirm/cases.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.1, §3.2, §7.2, §9.4, §9.6, §11.3, §11.4 · Test file: `apps/api/test/inc2/confirm/cases.e2e-spec.ts`
 
 Note: The /alerts routes are "office exact" (API_CONTRACT §7.2), so a wrong role gets 403, not 404.
 
-### CAS-010 · Customer problems page: loading, list, error and empty states
+### CAS-010 · Customer problems page: every kind, with loading, list, error and empty states
 
 **P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN SA1 Owner (website)
 
-Before: Customer confirmation is on. Two open problems on Ahmed Gas orders: AG-0001 "Not received" (note "Nothing came") and AG-0002 "Other problem" (note "Leak at valve"). A third order, AG-0003, was answered "All received".
+Before: Customer confirmation is on. Two open problems on Ahmed Gas orders: AG-0001 "Not received" (note "Nothing came") and AG-0002 "Other problem" (note "Leak at valve"). A third order, AG-0003, was answered "All received". AG-0004 has an open "Customer had none" problem (Kashif took back 1 of 3) and AG-0005 an open "Not confirmed" problem (Kashif finished without answer).
 
 Steps:
 
@@ -10439,26 +12592,26 @@ Steps:
 2. Read the table.
 3. Turn off the laptop's Wi-Fi and refresh the page.
 4. Turn Wi-Fi back on and click "Try again".
-5. After both problems are marked as sorted (CAS-011), open Customer problems again.
+5. After every problem is marked as sorted (CAS-011), open Customer problems again.
 
 Expect:
 
 - Step 1: while loading, grey placeholder rows in the table's shape, never "No customer problems".
-- Step 2: the columns Waiting · Order · Customer · Answer · Customer's note, with "Mark as sorted…" on each row. The rows show a wait such as "12 min", AG-0001 and AG-0002 as links (with more than one distributor, its name muted under the number), "Sana", the chips "Customer: not received" and "Customer sent a note", and the two notes in quotes.
+- Step 2: the columns Waiting · Order · Customer · Problem · Details, with "Mark as sorted…" on each row. The rows show a wait such as "12 min", AG-0001, AG-0002, AG-0004 and AG-0005 as links (with more than one distributor, its name muted under the number), the customer's name, the chips "Customer: not received", "Customer sent a note", "Customer had none" and "Not confirmed", and the details: the two notes in quotes, "Took back 1 of 3 · Kashif" and "Kashif finished without answer".
 - AG-0003 is not listed.
-- No raw words (NO, OTHER, CUSTOMER_PROBLEM, OPEN) and no IDs.
+- No raw words (NO, OTHER, CUSTOMER_PROBLEM, CUSTOMER_HAD_NONE, CUSTOMER_NO_ANSWER, OPEN) and no IDs.
 - Step 3: an error panel with "Try again" and no reference code; "Try again" works once online.
 - Step 5: one line, "No customer problems".
 
-Spec: ADR-15; UX_ADMIN §1.9, §3.3; API_CONTRACT §9.6
+Spec: ADR-15; ADR-26; UX_ADMIN §1.9, §3.3; API_CONTRACT §9.6, §11.3, §11.4
 
-Note: The page calls GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN, so it lists open cases only. The order number opens the order drawer. The Customer's note column may hide under 1280 px (priority 2).
+Note: The page calls GET /alerts?type=CASES&status=OPEN, so it lists the open problems of every kind. The order number opens the order drawer. The Customer's note column may hide under 1280 px (priority 2).
 
 ### CAS-011 · Mark a case as sorted, with a note and no money choices
 
 **P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN SA1 Owner and SA2 Ops (website)
 
-Before: Two open problems: AG-0001 "Not received" and AG-0002 "Other problem". Ops (SA2) has the Problems page open on a second laptop. Note Ahmed Gas's balance on Wallets.
+Before: Open problems: AG-0001 "Not received", AG-0002 "Other problem", AG-0004 "Customer had none" and AG-0005 "Not confirmed". Ops (SA2) has the Problems page open on a second laptop. Note Ahmed Gas's balance on Wallets.
 
 Steps:
 
@@ -10467,7 +12620,8 @@ Steps:
 3. Type "Called Sana, she has the cylinder" and confirm.
 4. Look for any money option in the dialog and on the page.
 5. On Ops's laptop (not refreshed), click "Mark as sorted…" on AG-0001 and confirm with "Checked again".
-6. As Owner, open Activity, then Wallets.
+6. As Owner, mark AG-0004's and AG-0005's problems as sorted, each with a note.
+7. As Owner, open Activity, then Wallets.
 
 Expect:
 
@@ -10475,64 +12629,268 @@ Expect:
 - Step 3: the dialog closes, the toast reads "Problem on AG-0001 marked as sorted.", and AG-0001 leaves the list.
 - Step 4: no refund, charge, return or correction option anywhere; "Mark as sorted…" is the only action.
 - Step 5: Ops sees "This problem was already sorted by Owner." in the dialog, its button becomes "Close", and the list refreshes without AG-0001; it isn't closed twice.
-- Step 6: Activity shows "Marked the problem on AG-0001 as sorted" by Owner with the note, and the earlier "Customer answered “Not received” for AG-0001" with Who "Customer".
+- Step 6: each closes the same way, with the toast "Problem on AG-0004 marked as sorted." (and AG-0005), and leaves the list.
+- Step 7: Activity shows "Marked the problem on AG-0001 as sorted" by Owner with the note, and the earlier "Customer answered “Not received” for AG-0001" with Who "Customer".
 - Ahmed Gas's balance on Wallets is unchanged.
 
-Spec: ADR-15; UX_ADMIN §1.5, §2.9, §3.3; API_CONTRACT §9.6
+Spec: ADR-15; UX_ADMIN §1.5, §2.9, §3.3; API_CONTRACT §9.6, §11.3, §11.4
 
-### CAS-012 · The shop app shows open problems but cannot close them
+### CAS-012 · The shop app shows open problems of every kind but cannot close them
 
 **P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
 
-Before: One open problem on Ahmed Gas's order AG-0001 ("Not received").
+Before: Open problems on Ahmed Gas's orders: AG-0001 "Not received", AG-0002 "Customer had none" (Kashif took back 1 of 3) and AG-0003 "Not confirmed" (Kashif finished without answer).
 
 Steps:
 
 1. Open the shop app Home.
-2. Open order AG-0001 and look for a way to close the problem.
-3. Ask the office to mark it as sorted, then pull down to refresh Home and reopen the order.
+2. Tap the problems row and read the list.
+3. Open order AG-0001 and look for a way to close the problem.
+4. Ask the office to mark all three as sorted, then pull down to refresh Home and reopen the order.
+5. Ask the office to switch customer confirmation off; with a new "Customer had none" problem open, open Home.
 
 Expect:
 
-- Step 1: Home shows the red row "1 customer problem" with "The office will look into it", and tapping it opens order AG-0001 (there is only one).
-- Step 2: the order shows the chip "Customer: not received" and "The office will look into it."; there is no close or sort button.
-- Step 3: after the office sorts it, the Home row is gone and the order's line "The office will look into it." goes; the chip "Customer: not received" stays.
+- Step 1: Home shows the red row "3 customer problems" with "The office will look into it".
+- Step 2: Customer problems lists the three, each with its chip ("Customer: not received", "Customer had none", "Not confirmed") and a grey line ("AG-0002 · Took back 1 of 3", "AG-0003 · Finished without answer"); a row opens its order.
+- Step 3: the order shows the chip "Customer: not received" and "The office will look into it."; there is no close or sort button.
+- Step 4: after the office sorts them, the Home row is gone and the order's line "The office will look into it." goes; the chip "Customer: not received" stays.
+- Step 5: the row "1 customer problem" still shows: it isn't tied to customer confirmation.
 
-Spec: ADR-15; UX_MOBILE §7.3 (S15); API_CONTRACT §9.4, §9.6
+Spec: ADR-15; ADR-26; UX_MOBILE §7.3 (S2, S15); API_CONTRACT §9.4, §9.6, §11.3, §11.4
+
+Note: The shop asks GET /alerts/mine?type=CASES; the 0.1.1 shop app sees only customer answers (CAS-020).
 
 ### CAS-013 · The old alert routes can't close a customer problem, and the old alert list leaves cases out
 
 **P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 Owner (API)
 
-Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER]) with two open CUSTOMER_PROBLEM cases, C-A and C-B, and one open office alert of another type (WALLET_CHECK_MISMATCH for DA).
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER]) with two open CUSTOMER_PROBLEM cases, C-A and C-B, an open "Customer had none" problem C-C, an open "Not confirmed" problem C-D, and one open office alert of another type (WALLET_CHECK_MISMATCH for DA).
 
 Steps:
 
-1. As SA1, PATCH /api/v1/alerts/\<C-A>/acknowledge, then PATCH /api/v1/alerts/\<C-A>/resolve.
+1. As SA1, PATCH /api/v1/alerts/\<C-A>/acknowledge, then PATCH /api/v1/alerts/\<C-A>/resolve; the same for C-C and C-D.
 2. As SA1, GET /api/v1/alerts with no type.
 3. As SA1, POST /api/v1/alerts/\<C-B>/resolve { note: 'Called the customer' }. Then GET /api/v1/alerts?type=CUSTOMER_PROBLEM&status=RESOLVED and ?type=CUSTOMER_PROBLEM (no status).
 4. Read C-A, C-B and the case.resolve audit rows.
 
 Expect:
 
-- Step 1: 404 NOT_FOUND for both: a case closes only through POST /alerts/:id/resolve, with a note.
-- Step 2: the legacy bare array, with the WALLET_CHECK_MISMATCH alert and no CUSTOMER_PROBLEM alert.
+- Step 1: 404 NOT_FOUND for each: a problem of any kind closes only through POST /alerts/:id/resolve, with a note.
+- Step 2: the legacy bare array, with the WALLET_CHECK_MISMATCH alert and no problem of any kind.
 - Step 3: the resolve answers 200 with the CaseDto. status=RESOLVED answers { items, nextCursor } with only C-B; with no status the list is the open cases (C-A only), oldest first.
 - Step 4: C-A is still OPEN with no resolution; C-B is RESOLVED with its note; exactly one case.resolve row.
 
-Spec: API_CONTRACT §9.6 (resolve, list routes); UX_ADMIN §3.3 · Test file: `apps/api/test/inc2/confirm/cases.e2e-spec.ts`
+Spec: API_CONTRACT §9.6 (resolve, list routes); UX_ADMIN §3.3, §11.3, §11.4 · Test file: `apps/api/test/inc2/confirm/cases.e2e-spec.ts`
 
 Note: A case is only ever OPEN or RESOLVED (G07-02, G07-21).
 
+### CAS-014 · "Customer had none" opens one problem for the shop and the office
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1); SUPER_ADMIN (SA1); DISTRIBUTOR (DA, DB)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Sana holds AG-C0011. Her order of 3 × 11.8 kg, expecting 3 back, is on DR1's trip T1, loaded and "Done loading" finished; at her stop AG-C0001 and AG-C0002 are handed over (she didn't need the third) and AG-C0011 is taken back.
+
+Steps:
+
+1. As DR1, finish Sana's visit with { giveShort: { reasonCode: 'CUSTOMER_DID_NOT_NEED' }, takeBackShort: { reasonCode: 'CUSTOMER_HAD_NONE' } }.
+2. Read the order's alerts and its take-back reason; as DA and SA1, GET /orders/\<order>.
+3. Repeat the finish; read DA's balance and the ledger.
+4. As SA1, GET /alerts?type=CASES, ?type=CUSTOMER_HAD_NONE, ?type=CUSTOMER_PROBLEM and GET /alerts; as DA, GET /alerts/mine?type=CASES and with no type; as DB, ?type=CASES.
+5. Close the problem; as DA, GET the order again.
+6. On another visit, make the problem's raise fail, then finish with CUSTOMER_HAD_NONE; then retry.
+
+Expect:
+
+- Step 1: 200; the order is DELIVERED.
+- Step 2: one OPEN CUSTOMER_HAD_NONE alert, WARNING, distributorId DA, resource Order, context { orderId, orderShortCode, distributorId, tripId, stopId, expected: 2, taken: 1, driver: Kashif }: the effective expected take-back is 2 (3 less the full not given). The order's take-back reason is CUSTOMER_HAD_NONE; the shop and the office read visitResult { expected: 2, taken: 1, takeBackShort: { reasonCode: CUSTOMER_HAD_NONE, note: null, problemOpen: true } }.
+- Step 3: 200 X-Already-Applied and still one problem; no money moves.
+- Step 4: the office lists it with every kind and with its own kind (allowedActions ['RESOLVE']), never under CUSTOMER_PROBLEM or in the old list; DA sees it with type=CASES (no actions) but an older app's call (no type) doesn't; DB sees nothing.
+- Step 5: problemOpen false.
+- Step 6: 500 and the visit stays open (IN_TRANSIT, the stop ARRIVED, no reason, no problem); the retry answers 200 with one problem { expected: 1, taken: 0 }.
+
+Spec: ADR-15; ADR-26; owner decision 2026-12-08 (change 3); API_CONTRACT §11.3, §9.3, §9.6 · Test file: `apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts, apps/api/test/b1208/visit/customer-had-none.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 3. The office closes it with a note (CAS-016).
+
+### CAS-015 · Only "Customer had none" opens one; an old app's short return never does
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif; also the 0.1.0 JS)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. Orders for Sana, each expecting more empties back than came; at each visit every full is handed over.
+
+Steps:
+
+1. Finish one visit with takeBackShort CUSTOMER_KEPT and another with OTHER and a note; finish the trip.
+2. As the 0.1.0 app, depart a third visit with a short return.
+3. Read the orders and the alerts.
+
+Expect:
+
+- Step 1: 200 each; each order keeps its reason (and the note); no problem opens.
+- Step 2: 200; the order records OTHER (oldApp) and opens no problem.
+- Step 3: no CUSTOMER_HAD_NONE alert at all: only "Customer had none" opens one (CAS-014).
+
+Spec: ADR-26; API_CONTRACT §11.3, §9.3, §9.10 · Test file: `apps/api/test/b1208/visit/customer-had-none.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 3. A short delivery (fewer given) raises no alert at all (DRV-066).
+
+### CAS-016 · The office sorts a "Customer had none" problem with a note; no money
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1 Owner, SA2 Ops); DISTRIBUTOR (DA)
+
+Before: Inc 2 build (batch 2026-12-08). Standard test data. One open CUSTOMER_HAD_NONE problem on X1 (Sana). DA Rs 4,750.
+
+Steps:
+
+1. As SA1, POST /alerts/\<case>/resolve { note: 'Done' } (too short); as DA and as DR1, resolve it; as SA1, PATCH the legacy acknowledge and resolve routes.
+2. As SA1, resolve it with a note; then repeat it.
+3. As SA2, resolve the same case with another note.
+4. Read the case, the audit log, the open and resolved lists, and DA's balance and ledger; POST /alerts/\<case>/refund and /charge.
+
+Expect:
+
+- Step 1: 400 VALIDATION_FAILED (the note is 5 to 300 characters); 403 PERMISSION_DENIED for the shop and the driver; 404 NOT_FOUND for the legacy routes.
+- Step 2: 200 RESOLVED by SA1 with the note; the repeat 200 X-Already-Applied; one case.resolve audit row with the note as reason and diff { orderId, no, kind: CUSTOMER_HAD_NONE }.
+- Step 3: 409 CASE_ALREADY_RESOLVED { by: 'Owner', currentStatus: 'RESOLVED' }.
+- Step 4: gone from the open lists, listed as resolved; no ledger row and the balance unchanged; refund and charge are 404: a problem has no money action.
+
+Spec: ADR-15; ADR-26; API_CONTRACT §11.3, §9.6 (resolve) · Test file: `apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 3. No money choice exists anywhere for a problem.
+
+### CAS-017 · "Finish without answer" opens one "Not confirmed" problem for the shop and the office
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); SUPER_ADMIN (SA1); DISTRIBUTOR (DA)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). On DR1's open trip: D1 PENDING (DR1 sent it on WhatsApp), D2 to be answered, D3 EXPIRED and D4 with a cancelled (reserved) link; D5 on another trip of DR1.
+
+Steps:
+
+1. As DR1, POST /orders/\<D1>/confirmation/no-answer {}, then repeat it.
+2. Read the alerts, D1's confirmation row and the audit log; as DA, GET /orders/\<D1>; GET D1's view as DA and SA1.
+3. As DA, SA1 and DR2, POST no-answer on D1.
+4. D2 is answered YES; as DR1, POST no-answer on D2, D3 and D4. Finish D5's trip, then POST no-answer on D5.
+5. On fresh orders, send no-answer and the customer's answer at the same moment.
+
+Expect:
+
+- Step 1: 200 { status: PENDING, noAnswer: { source: 'DRIVER', byName: 'Kashif' }, caseOpen: true, allowedActions: ['SEND'] }; the repeat 200 X-Already-Applied.
+- Step 2: one OPEN CUSTOMER_NO_ANSWER alert (WARNING, distributorId DA, resource Order D1); no_answer_source DRIVER and no_answer_at set; one confirmation.no_answer audit row by DR1 { no, source: DRIVER, tripId }; the order's confirmation summary is { status: PENDING, caseOpen: true, noAnswer: true, byOther: false }, and the answer chip reads "Not confirmed" (UNCONFIRMED).
+- Step 3: 403 PERMISSION_DENIED for the shop and the office, 404 NOT_FOUND for another driver: only the trip's driver.
+- Step 4: D2 409 CONFIRM_ALREADY_ANSWERED and no alert; D3 accepted; D4 409 CONFIRM_CLOSED; D5 409 SCAN_TRIP_CLOSED and no alert.
+- Step 5: never an open no-answer problem on an answered link: either the answer closes it by itself, or the mark is refused.
+- No money moves.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 4); API_CONTRACT §11.4, §9.6, §9.7 · Test file: `apps/api/test/b1208/confirm/no-answer.e2e-spec.ts, packages/shared-utils/src/__tests__/answer-chip.spec.ts`
+
+Note: Batch 2026-12-08, change 4. The chip rule is one shared function, deriveAnswerChip, unit-tested in packages/shared-utils.
+
+### CAS-018 · "All received" from the customer closes the no-answer problem by itself; other answers leave it for the office, and "Not received" or "Other problem" also open their own
+
+**P1** · AUTO-API · Inc 2 · Role: Customer (Sana, Ali); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). Seven delivered orders for Sana, D1 to D7, each with an open "Not confirmed" problem from the driver's "Finish without answer". Ali (OP1) is saved on Sana.
+
+Steps:
+
+1. Sana answers YES on D1's text link (her main number), by a text reply "1" on D2, on D3's WhatsApp link, and on a text link to her second number.
+2. Ali answers YES on D4's link.
+3. Sana answers NO on D5 and PARTLY on D6.
+4. As SA1, sort D7's problem with a note; then Sana answers YES on D7.
+5. As SA1, resolve D1's problem.
+
+Expect:
+
+- Step 1: each problem closes by itself in the answer's transaction: RESOLVED, resolved_by_user_id NULL, the note 'Closed by itself: the customer answered "All received".', context.autoResolved { answer: 'YES', source, at }, and one case.auto_resolve audit row with actor SYSTEM 'confirm:customer-answered'. The sources that close it are LINK, LINK_SMS, LINK_SHARED and SMS_REPLY.
+- Step 2: the problem stays open: another person's "All received" never closes it, and the office sees who answered.
+- Step 3: D5's problem stays open and one CUSTOMER_PROBLEM opens; D6's stays open with no new problem (caseOnAnswers default).
+- Step 4: nothing changes on D7: it stays sorted by Owner.
+- Step 5: 409 CASE_ALREADY_RESOLVED { by: "the customer's answer" } (CAS-007).
+
+Spec: ADR-15; owner decision 2026-12-08 (change 4); API_CONTRACT §11.4, §9.6, §9.7 · Test file: `apps/api/test/b1208/confirm/no-answer.e2e-spec.ts, apps/api/test/inc2/confirm/confirmation-records.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 4. The sources that close it are one constant, NO_ANSWER_AUTO_CLOSE_SOURCES (LINK, LINK_SMS, LINK_SHARED, SMS_REPLY). Owner question Q2: if WhatsApp answers must wait for the office, LINK_SHARED leaves the list and step 1's WhatsApp line changes.
+
+### CAS-019 · With "Not confirmed at trip end" on, "Finish trip" (or the link running out on an unfinished trip) opens a no-answer problem for each customer still unanswered, once; off, the default, it opens none
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); SUPER_ADMIN (SA1); System (expiry job)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). confirmation.noAnswerAtTripEnd off (the default). DR1's trip T1 carries three delivered orders: one answered, one finished without answer, one waiting.
+
+Steps:
+
+1. As DR1, finish T1. Move a waiting link of another open trip past its expiry and run the expiry job.
+2. As SA1, switch confirmation.noAnswerAtTripEnd on with a reason. On a new trip with the same three kinds of order, finish the trip; finish it again.
+3. With the switch on, move a waiting link of a trip that is still open past its expiry, and one of a finished trip; run the expiry job.
+4. With the switch on, finish trips through PATCH /trips/\<id>/status { status: 'COMPLETED' } and with leftovers.
+
+Expect:
+
+- Step 1: no new problem and no mark: only "Finish without answer" opened one.
+- Step 2: exactly one more problem, for the waiting order (source TRIP_FINISHED, audit actor the driver); the repeat opens none.
+- Step 3: the open trip's expired link gets the mark and a problem with source LINK_EXPIRED and no user; the finished trip's link gets none.
+- Step 4: both routes, and leftovers, do the same.
+- No money moves.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 4); API_CONTRACT §11.4, §9.6, §9.7 · Test file: `apps/api/test/b1208/confirm/no-answer.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 4. Owner question Q1: the switch "Not confirmed at trip end" ships off (the owner's rule).
+
+### CAS-020 · The problem lists show every kind; old shop apps and the old query still see only customer answers
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1); DISTRIBUTOR (DA, as the 0.1.1 and 0.1.2 shop app)
+
+Before: Inc 2 build (batch 2026-12-08). Standard D1 set-up. DA has one open problem of each kind: CUSTOMER_PROBLEM, CUSTOMER_HAD_NONE and CUSTOMER_NO_ANSWER; one office alert of another type exists.
+
+Steps:
+
+1. As SA1, GET /alerts?type=CASES, then type=CUSTOMER_PROBLEM, CUSTOMER_HAD_NONE and CUSTOMER_NO_ANSWER.
+2. As SA1, GET /alerts (no type) and the unread count; PATCH /alerts/\<each case>/acknowledge.
+3. As DA, GET /alerts/mine (no type, as the 0.1.1 app sends it), then ?type=CASES, then ?type=BOGUS.
+4. As SA1, GET /admin/summary.
+
+Expect:
+
+- Step 1: CASES lists all three, oldest first, each with its kind ({ items, nextCursor }); each kind lists only its own.
+- Step 2: the legacy array and count leave out every case kind; acknowledge answers 404 for each.
+- Step 3: no type lists only the CUSTOMER_PROBLEM; CASES lists all three; an unknown type answers 400.
+- Step 4: problems counts all three.
+
+Spec: ADR-15; ADR-26; API_CONTRACT §11.3, §11.4, §9.4 (/alerts/mine), §9.6, §7.13 · Test file: `apps/admin-web/src/features/problems/__tests__/b1208-rows.spec.ts, apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts, apps/api/test/unit/ui/mobile-b1208-shop.spec.ts`
+
+Note: Batch 2026-12-08, change 3. Change 4 adds the no-answer kind. Old 0.1.1 shop apps keep seeing only customer answers; the office sees every kind.
+
+### CAS-021 · An answer from another person names that person in the problem lists
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (other person); SUPER_ADMIN (SA1); DISTRIBUTOR (DA)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). Ali (OP1) is saved on Sana. D1 delivered; D2 has an open "Not confirmed" problem.
+
+Steps:
+
+1. Ali answers D1 "Not received" on his WhatsApp link.
+2. As SA1, GET /alerts?type=CASES; as DA, GET /alerts/mine?type=CASES.
+3. Ali answers D2 PARTLY; read the lists again.
+
+Expect:
+
+- Step 2: D1's CUSTOMER_PROBLEM has answeredBy { kind: 'OTHER', name: 'Ali', source: 'LINK_SHARED' } in both lists.
+- Step 3: D2's no-answer problem stays open, with the answer PARTLY and answeredBy Ali ("Answered later").
+
+Spec: ADR-24; owner decision 2026-12-08 (change 7); API_CONTRACT §11.7, §9.7, §9.6 · Test file: `apps/api/test/b1208/cases/cases-kinds.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. The apps show "Other person: Ali" under the customer's name.
+
 ## MSG · Messaging
 
-The messaging provider (mock for now), test mode, the SMS text, and sharing the link from the shop app or the office. 23 cases: P1 2 · P2 21 · P3 0.
+The messaging provider (mock now, an SMS company by configuration), test mode, the SMS texts and text replies, the driver sending the link at the door, and the office resending it. 36 cases: P1 10 · P2 26 · P3 0.
 
 ### MSG-001 · The mock provider records the outgoing SMS in the message log
 
 **P2** · AUTO-API · Inc 2 · Role: System (after-commit send)
 
-Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has not finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). messaging.allowlist ['+923001234567'] so the mock is reached.
+Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms = true (the automatic text at delivery; off by default); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 0, so finishing the visit can't hit TAKE_BACK_SHORT whatever the unlabelled-return rule); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) but has not finished the visit yet. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). messaging.allowlist ['+923001234567'] so the mock is reached.
 
 Steps:
 
@@ -10573,7 +12931,7 @@ Note: The mask format follows today's maskPhone in shared-utils (first 4 charact
 
 **P1** · AUTO-API · Inc 2 · Role: System (after-commit send)
 
-Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up with three X1 orders for C1 (D1 to D3) whose cylinders are all handed over but whose visits are not finished yet. The test replaces the provider behind the test-mode wrapper with a spy "real" provider that returns { kind 'SENT', providerMessageId 'spy-1' }. Each order expects no returns (expectedReturnCount 0), so finishing a visit never needs a short-return reason.
+Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms = true (the automatic text at delivery; off by default); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up with three X1 orders for C1 (D1 to D3) whose cylinders are all handed over but whose visits are not finished yet. The test replaces the provider behind the test-mode wrapper with a spy "real" provider that returns { kind 'SENT', providerMessageId 'spy-1' }. Each order expects no returns (expectedReturnCount 0), so finishing a visit never needs a short-return reason.
 
 Steps:
 
@@ -10593,7 +12951,7 @@ Spec: ADR-20; CUSTOMER_PAGE §1, §8, §11; API_CONTRACT §6, §9.11 · Test fil
 
 **P2** · AUTO-API · Inc 2 · Role: System (after-commit send); DISTRIBUTOR DA (API)
 
-Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up with testMode false and a spy provider; four X1 orders for C1 (D1 to D4) with every cylinder handed over except one on D4. Each order expects no returns (expectedReturnCount 0), so finishing a visit never needs a short-return reason.
+Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true, confirmation.autoSms = true (the automatic text at delivery; off by default); env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up with testMode false and a spy provider; four X1 orders for C1 (D1 to D4) with every cylinder handed over except one on D4. Each order expects no returns (expectedReturnCount 0), so finishing a visit never needs a short-return reason.
 
 Steps:
 
@@ -10608,10 +12966,10 @@ Expect:
 - Steps 1-3: the finish succeeds; the order is DELIVERED and its confirmation PENDING.
 - Rows: D1 FAILED with errorCode 'INVALID_NUMBER'; D2 FAILED with 'UNKNOWN'; D3 FAILED with 'TIMEOUT' (the provider gets 15 seconds).
 - Each failure writes an error log line with the message id and code, and no text or link.
-- Step 4: 409 DELIVERY_SCANS_INCOMPLETE; no confirmation row, no message row and no provider call (the send happens only after commit).
-- Step 5: reach 'SMS_FAILED', lastMessage { channel 'SMS', status 'FAILED', errorCode 'INVALID_NUMBER' }, allowedActions ['SHARE', 'NEW_LINK']; after the job D1's row is still FAILED and the provider was called once in total. The shop card built from this view reads "The text message didn't send: the number looks wrong. Send this link to Sana (0300 1234567)." with the send buttons primary (confirm.ask.smsFailed).
+- Step 4: 409 GIVE_SHORT { ordered: 3, given: 2 } (no give reason sent); no confirmation row, no message row and no provider call (the send happens only after commit).
+- Step 5: reach 'SMS_FAILED', lastMessage { channel 'SMS', status 'FAILED', errorCode 'INVALID_NUMBER' }, allowedActions [] for the shop; after the job D1's row is still FAILED and the provider was called once in total. The shop card is view-only (no send button); the office resends (MSG-021).
 
-Spec: CUSTOMER_PAGE §8; API_CONTRACT §4 (rule 5), §9.3 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §8; API_CONTRACT §4 (rule 5), §9.3, §11.2, §11.6 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
 
 ### MSG-005 · The SMS text template and its 160-character limit
 
@@ -10640,6 +12998,8 @@ Expect:
 
 Spec: CUSTOMER_PAGE §9, §13 · Test file: `apps/api/test/inc2/confirm/confirm-units.spec.ts`
 
+Note: The plain v1 text (WhatsApp, and texts while replies are off) stays one segment; the text with numbered replies (v2, two segments) is MSG-024.
+
 ### MSG-006 · Shop names are made SMS-safe and cut to 20 characters
 
 **P2** · AUTO-UNIT · Inc 2 · Role: Developer (unit test)
@@ -10662,16 +13022,16 @@ Spec: CUSTOMER_PAGE §9 · Test file: `apps/api/test/inc2/confirm/confirm-units.
 
 ### MSG-007 · Sharing returns the link, the message and app links, and logs each share
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA; SUPER_ADMIN SA2 Ops (API)
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 Owner, SA2 Ops; DISTRIBUTOR DA (API)
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING and nobody has shared yet.
 
 Steps:
 
-1. As DA, POST /api/v1/orders/{D1}/confirmation/share { via: 'WHATSAPP' }.
-2. As DA, share again with via 'SMS', 'SHARE_SHEET' and 'COPY'; as SA2, share with via 'COPY'.
+1. As SA1, POST /api/v1/orders/{D1}/confirmation/share { via: 'WHATSAPP' }.
+2. As SA1, share again with via 'SMS', 'SHARE_SHEET' and 'COPY'; as SA2, share with via 'COPY'; as DA, share with via 'COPY'.
 3. GET the returned url without signing in.
-4. Read D1's outbound_messages and delivery_confirmations rows; as DA, GET /orders/{D1}/confirmation.
+4. Read D1's outbound_messages and delivery_confirmations rows; as SA1, GET /orders/{D1}/confirmation.
 
 Expect:
 
@@ -10679,16 +13039,18 @@ Expect:
 - message is exactly the renderSms text and contains url; whatsappUrl = 'https://wa.me/923001234567?text=' + the URL-encoded message; smsUrl = 'sms:+923001234567?body=' + the URL-encoded message; expiresAt equals the confirmation's expiresAt.
 - Every share returns the same url; tokenVersion stays 1 and token_hash is unchanged.
 - Step 3: 200 with D1's main page.
-- One row per share: channel SHARE_LINK, provider 'share-whatsapp', 'share-sms', 'share-sheet' or 'share-copy', status SENT, createdByUserId = the caller (DA's user, then SA2's), idempotencyKey 'share:\<orderId>:\<uuid>', body_redacted containing '[link]'.
+- One row per share: channel SHARE_LINK, provider 'share-whatsapp', 'share-sms', 'share-sheet' or 'share-copy', status SENT, createdByUserId = the caller (SA1's user, then SA2's), sent_by_role SUPER_ADMIN, idempotencyKey 'share:\<orderId>:\<uuid>', body_redacted containing '[link]'. DA's share answers 403 PERMISSION_DENIED and writes nothing.
 - The view shows reach 'SHARED' and lastMessage { channel 'SHARE_LINK', status 'SENT', via 'COPY', byName 'Ops' }.
 
-Spec: ADR-15; CUSTOMER_PAGE §8, §9, §10; API_CONTRACT §9.7; DATA_MODEL §4.3 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: ADR-15; CUSTOMER_PAGE §8, §9, §10; API_CONTRACT §9.7; DATA_MODEL §4.3, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+
+Note: Share stays for the website's older builds; the website's "Resend link…" uses send (MSG-039).
 
 ### MSG-008 · Retrying share or new link with the same Idempotency-Key does not double it
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 (API)
 
-Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING at tokenVersion 1.
+Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING at tokenVersion 1. Every call is made as SA1.
 
 Steps:
 
@@ -10706,35 +13068,37 @@ Expect:
 
 Spec: API_CONTRACT §1.2, §4; CUSTOMER_PAGE §2, §10; DATA_MODEL §4.3, §7 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
-### MSG-009 · Sharing is refused once the link is closed, and after 20 shares in an hour
+Note: Since 2026-12-08 share and new-link are office-only; a shop gets 403 (MSG-038).
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+### MSG-009 · Sharing is refused once the link is closed, and a flood guard stops the 31st send in an hour
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1, SA2 (API)
 
 Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up with three delivered X1 orders: D1 answered YES; D2 EXPIRED by the job; D3 PENDING.
 
 Steps:
 
-1. As DA, POST share { via: 'COPY' } and POST new-link {} on D1 and on D2.
-2. As DA, GET /orders/{D1}/confirmation.
-3. As DA, share D3 21 times within one hour.
+1. As SA1, POST share { via: 'COPY' } and POST new-link {} on D1 and on D2.
+2. As SA1, GET /orders/{D1}/confirmation.
+3. As SA1, share D3 31 times within one hour; then as SA2 once.
 
 Expect:
 
-- Step 1: 409 CONFIRM_CLOSED "The customer can no longer answer for this order." for share and for new-link; no row written; tokenVersion unchanged.
-- Step 2: allowedActions [].
-- Step 3: shares 1-20 return 200; the 21st returns 429 RATE_LIMITED and writes no share row.
+- Step 1: D1 (answered): 409 CONFIRM_CLOSED "The customer can no longer answer for this order." for share and for new-link, with no row written and tokenVersion unchanged. D2 (expired, unanswered): share answers 409 CONFIRM_CLOSED, while new-link reopens it (MSG-039).
+- Step 2: allowedActions has no SEND, SHARE or NEW_LINK (only TEST_REPLY, on a test server with the mock company).
+- Step 3: shares 1 to 30 return 200; the 31st returns 429 RATE_LIMITED with Retry-After and writes no share row; SA2's share answers 200 (the guard counts per office user and order).
 
-Spec: CUSTOMER_PAGE §10; API_CONTRACT §2.3, §9.7 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §10; API_CONTRACT §2.3, §9.7, §3.6, §11.6 · Test file: `apps/api/test/inc2/confirm/confirmation-api.e2e-spec.ts`
 
 ### MSG-010 · A new link can be sent by SMS and the SMS carries the new link
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1 (API)
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING at tokenVersion 1. messaging.allowlist ['+923001234567'] with the mock provider.
 
 Steps:
 
-1. As DA, POST /api/v1/orders/{D1}/confirmation/new-link { send: 'SMS' }.
+1. As SA1, POST /api/v1/orders/{D1}/confirmation/new-link { send: 'SMS' }.
 2. Read the message rows and the text the mock received.
 
 Expect:
@@ -10742,44 +13106,49 @@ Expect:
 - 200 with a ConfirmationView; tokenVersion 2.
 - A new SMS row: idempotencyKey 'confirm:\<orderId>:v2:sms', toPhoneE164 '+923001234567', status SKIPPED with 'MOCK_PROVIDER'.
 - The text handed to the provider contains the v2 link, not the v1 link.
-- One confirmation.new_link audit row with actor DA's user.
+- One confirmation.new_link audit row with actor SA1's user.
 
-Spec: CUSTOMER_PAGE §2, §8, §10; API_CONTRACT §9.7, Appendix B · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §2, §8, §10; API_CONTRACT §9.7, Appendix B, §11.6 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
 
 ### MSG-011 · Fixing the customer's number while a link is pending
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API and shop app); SUPER_ADMIN SA1 (API)
 
 Before: Fresh test DB with the standard data. Settings: confirmation.enabled = true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com. Order D1 = X1: DA placed 2 × 11.8 kg + 1 × 45.4 kg for C1 Sana (take back 2 × 11.8 kg); Rs 250 deducted, DA balance Rs 5,000 → Rs 4,750. SA1 assigned DR1 Kashif (van LEA-101); DR1 loaded AG-C0001, AG-C0002 (11.8 kg) and AG-C0031 (45.4 kg) at Ahmed Gas Store and finished loading; at Sana's stop DR1 handed over all three, recorded 2 unlabelled 11.8 kg returns (1 EMPTY, 1 PART_FILLED) and finished the visit. D1 is DA's first order, so its number is AG-0001. Its link token T is derived in the test with the token helper (no share row is written). D1 is PENDING for C1 (+923001234567).
 
 Steps:
 
 1. As DA, PATCH /api/v1/clients/{C1} { phone: '0301 7654321' }.
-2. As DA, POST /orders/{D1}/confirmation/new-link { send: 'SMS' }.
-3. As DA, POST share { via: 'WHATSAPP' }.
-4. After D1 is answered, PATCH C1's phone back to '0300 1234567'.
+2. As DA, open D1 in the shop app.
+3. As SA1, POST /orders/{D1}/confirmation/new-link { send: 'SMS' }.
+4. As SA1, POST /orders/{D1}/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } }.
+5. After D1 is answered, PATCH C1's phone back to '0300 1234567'.
 
 Expect:
 
-- Step 1: 200, phone stored '+923017654321', response confirmationNeedsNewLink: true; a client.update audit row with before and after.
-- Step 2: the new SMS row's toPhoneE164 is '+923017654321': a new link copies the customer's current phone.
-- Step 3: whatsappUrl starts 'https://wa.me/923017654321?text='.
-- Step 4: the response has no confirmationNeedsNewLink (nothing is pending).
+- Step 1: 200, phone stored '+923017654321', and the answer has no confirmationNeedsNewLink (deprecated, never sent); a client.update audit row with before and after.
+- Step 2: the card reads "Not sent yet", with no new-link prompt and no send button.
+- Step 3: the new SMS row's toPhoneE164 is '+923017654321': MAIN is the customer's current number.
+- Step 4: whatsappUrl starts 'https://wa.me/923017654321?text='.
+- Step 5: 200, with no confirmationNeedsNewLink.
 
-Spec: CUSTOMER_PAGE §2, §10; API_CONTRACT §7.4, §9.4, Appendix B; UX_MOBILE §7.3 (S15b) · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §2, §10; API_CONTRACT §7.4, §9.4, Appendix B; UX_MOBILE §7.3 (S15b); API_CONTRACT §11.6, §11.7 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+
+Note: confirmationNeedsNewLink is deprecated: the 0.1.1 shop app never offers its "Make a new link" button, which would now answer 403. The shop fixes a wrong number in Edit customer (CUS-019).
 
 ### MSG-012 · A customer with a wrong number gets no SMS and copy-only links
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR DA (API)
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN SA1; DRIVER DR1 (API)
 
 Before: Standard D1 set-up = fresh test DB with the standard data; settings confirmation.enabled true, confirmation.linkTtlHours 72, confirmation.caseOnAnswers [NO, OTHER], messaging.testMode true; env MESSAGING_PROVIDER=mock, APP_ENV=test, PUBLIC_LINK_BASE_URL=https://smartfleetpk.com; every delivered order is an X1 order (DA → C1 Sana, 2 × 11.8 kg + 1 × 45.4 kg, Rs 250 deducted at placement) delivered by DR1 Kashif with van LEA-101; link tokens are derived in the test with the token helper. Standard D1 set-up, except that before delivery C1's phone is set in the database to the landline '042 35551234' (an old number the migration could not fix; the API itself refuses it). D1 is then delivered.
 
 Steps:
 
 1. Read D1's confirmation and message rows.
-2. As DA, GET /orders/{D1}/confirmation.
-3. As DA, POST share { via: 'COPY' } and share { via: 'WHATSAPP' }.
-4. As DA, POST new-link { send: 'SMS' }.
+2. As SA1, GET /orders/{D1}/confirmation.
+3. As SA1, POST share { via: 'COPY' } and share { via: 'WHATSAPP' }.
+4. As SA1, POST new-link { send: 'SMS' }.
+5. As DR1 (the trip's driver, trip open), GET the view; POST send { channel: 'SMS', recipient: { kind: 'MAIN' } }.
 
 Expect:
 
@@ -10787,8 +13156,9 @@ Expect:
 - Step 2: customer.phoneValid false; reach 'NOT_SENT'; lastMessage null.
 - Step 3: 200 with url and message, and whatsappUrl null and smsUrl null for both.
 - Step 4: 400 CLIENT_PHONE_INVALID "Enter a number like 300 1234567."; tokenVersion unchanged (the phone is checked before rotating); no SMS row.
+- Step 5: recipientOptions' MAIN row is blocked with "Number looks wrong"; the send answers 400 CLIENT_PHONE_INVALID { field: 'phone' }.
 
-Spec: CUSTOMER_PAGE §1, §10; API_CONTRACT §2.3, §9.7; DATA_MODEL §3.4 (customer phones), §4.3 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+Spec: CUSTOMER_PAGE §1, §10; API_CONTRACT §2.3, §9.7; DATA_MODEL §3.4 (customer phones), §4.3, §11.6, §11.7 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
 
 ### MSG-013 · A stored +92 number is written correctly for each use: display, SMS help, WhatsApp, sms:, tel: and logs
 
@@ -10808,7 +13178,7 @@ Spec: CUSTOMER_PAGE §6, §8, §9, §10; API_CONTRACT §7.4; UX_MOBILE §4 (S1, 
 
 Note: normalizePkPhone itself is covered by FND-031. The display and SMS forms are formatPkPhone's 'local' and 'compact' styles (API_CONTRACT §1.1); the expected values match CUSTOMER_PAGE §6, §9 and §10.
 
-### MSG-014 · There is no messaging webhook in the pilot
+### MSG-014 · Only the reply route exists: delivery-report webhooks answer 404
 
 **P2** · AUTO-API · Inc 2 · Role: Public (no login)
 
@@ -10824,211 +13194,559 @@ Expect:
 - Both return 404 NOT_FOUND with the JSON error envelope: the route isn't registered.
 - D1's row is still SKIPPED (not DELIVERED); no other message row changes.
 
-Spec: ADR-15, ADR-20; API_CONTRACT §9.7; CUSTOMER_PAGE §8 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
+Spec: ADR-15, ADR-20, ADR-25; API_CONTRACT §9.7, §11.5; CUSTOMER_PAGE §8 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
 
-### MSG-015 · Send on WhatsApp from the shop app; the preview answers nothing
+Note: Since 2026-12-08 POST /api/v1/webhooks/messaging/:provider/inbound takes text replies (MSG-026); delivery reports are still not taken.
 
-**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
-
-Before: Customer confirmation is on. A delivered order like D1 for Sana (0300 1234567), not yet shared. The shop phone has WhatsApp and the Smart Fleet shop app signed in as Ahmed Gas; Sana's phone has WhatsApp. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
-
-Steps:
-
-1. In the shop app, open My orders → Done → the order.
-2. Tap the bottom button "Send on WhatsApp".
-3. Check which chat opens and read the message. Press Send.
-4. Wait for WhatsApp to show the link preview. Do not open the link.
-5. Go back to the shop app and read the card; wait 1 minute and read it again.
-
-Expect:
-
-- Step 3: WhatsApp opens straight into the chat with +92 300 1234567 (no contact picker).
-- The message reads "Ahmed Gas: Order AG-xxxx delivered. Did you get it? Tap https://…/c/… Help:" followed by Ahmed Gas's number.
-- Step 4: the preview shows "Confirm your delivery from Ahmed Gas" and "Tap to tell us what you received.", with no items and no customer name.
-- Step 5: the card shows the chip "Waiting for customer" and "Shared \<time> · WhatsApp. Check it was sent."; the bottom button is gone and "Send again" sits in the card.
-- After 1 minute it still says "Waiting for customer": the preview recorded no answer.
-
-Spec: ADR-15; CUSTOMER_PAGE §1, §6, §10; UX_MOBILE §7.3 (S14)
-
-### MSG-016 · Other ways to send: text message, share sheet and copy
+### MSG-017 · Shop card states before an answer, in plain words, with no buttons
 
 **P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
 
-Before: As for "Send on WhatsApp", on a fresh delivered order for Sana.
-
-Steps:
-
-1. Tap "Other ways", then "Text message". Check the SMS app, then go back without sending.
-2. Tap "Send again", then "Other app". Check the share sheet, then close it.
-3. Tap "Send again", then "Copy message". Paste it into a notes app.
-4. Return to the order after each step and read the card.
-
-Expect:
-
-- Step 1: the phone's SMS app opens addressed to +923001234567 with the same message text.
-- Step 2: the Android share sheet opens with the message.
-- Step 3: the toast "Message copied"; the pasted text is the whole message, link included.
-- Step 4: after each, the card reads "Shared \<time> · \<way>. Check it was sent.", with the way "text message", "other app" and "copied"; no money line appears.
-
-Spec: CUSTOMER_PAGE §9, §10; UX_MOBILE §7.3 (S14)
-
-### MSG-017 · Shop card states before an answer, in plain words
-
-**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
-
-Before: Customer confirmation is on (mock provider, so no text message is sent). A delivered order like D1 for Sana, not yet shared. A second delivered order whose link has expired (ask ops to move its expiry into the past and wait 15 minutes). An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
+Before: Customer confirmation is on (mock provider). Four delivered orders like D1 for Sana: the first's link nobody has sent yet; the second's Kashif sent on WhatsApp; on the third Kashif tapped "Finish without answer"; the fourth's link has expired (ask ops to move its expiry into the past and wait 15 minutes). An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
 
 Steps:
 
 1. Open the first order and watch the card while it loads.
-2. Read the card and the bottom of the screen. Tap "Other ways", read the sheet, then close it.
-3. Open the expired order and read its card.
+2. Read the card and the bottom of the screen.
+3. Open the second order and read its card.
+4. Open the third order and read its card.
+5. Open the fourth order and read its card.
 
 Expect:
 
 - Step 1: while loading, the caption "Customer answer" with grey placeholder bars.
-- Step 2: the chip "Waiting for customer" and "Link not sent yet · Sana, 0300 1234567".
-- Step 2: the bottom button "Send on WhatsApp" and, in the card, the ghost "Other ways", which opens the sheet "Send link" with WhatsApp, Text message, Other app and Copy message, then, under a line, Make a new link.
-- Step 2: the caption "Link open until \<day and time 3 days after delivery>".
-- No raw words (PENDING, NOT_SENT, SKIPPED, MOCK_PROVIDER) and no money line in the card; the order still says "Delivery cost Rs 250 · paid when the order was placed".
-- Step 3: the expired order shows the chip "No answer" and no send buttons.
+- Step 2: the chip "Waiting for customer", "Not sent yet" and the caption "Link open until \<day and time 3 days after delivery>"; no button, no sheet and no footer.
+- Step 3: the last-send line "WhatsApp to Sana" with the time.
+- Step 4: the red chip "Not confirmed", "Kashif finished without an answer" and "The office will look into it."
+- Step 5: the chip "No answer" and no buttons.
+- No raw words (PENDING, NOT_SENT, SKIPPED, UNCONFIRMED, MOCK_PROVIDER) and no money line in the card; the order still says "Delivery cost Rs 250 · paid when the order was placed".
 
-Spec: CUSTOMER_PAGE §8, §10; UX_MOBILE §0, §3.4, §7.3 (S14)
+Spec: CUSTOMER_PAGE §8, §10; UX_MOBILE §0, §3.4, §7.3 (S14); API_CONTRACT §11.4, §11.6
 
-### MSG-018 · Sharing with no signal shows a clear error and works again after retry
+Note: The driver sends the link at the door and the office resends; the shop only watches (MSG-035, MSG-039).
 
-**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
-
-Before: A delivered order like D1 for Sana with the card loaded in the shop app. Not yet shared. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
-
-Steps:
-
-1. Turn on airplane mode. Tap "Send on WhatsApp".
-2. Go back to My orders and open the order again (still in airplane mode).
-3. Turn airplane mode off and tap "Try again".
-4. Tap "Send on WhatsApp".
-5. Ask the office to open the order's drawer.
-
-Expect:
-
-- Step 1: "Couldn't get the link. Try again." on the line above the button, under the banner "No connection" with "Try again"; WhatsApp does not open.
-- Step 2: "Couldn't load the customer answer." with "Try again".
-- Step 3: the card loads.
-- Step 4: WhatsApp opens with the message.
-- Step 5: the drawer shows one share (the one that worked).
-
-Spec: CUSTOMER_PAGE §10; UX_MOBILE §3.1, §3.5
-
-### MSG-019 · Make a new link from the shop app: the old link stops working
-
-**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app); Customer
-
-Before: A delivered order like D1 for Sana; its link was sent to her on WhatsApp but not answered. Note "Link open until …" on the card. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
-
-Steps:
-
-1. In the card, tap "Send again", then "Make a new link".
-2. Read the question and confirm.
-3. On Sana's phone, open the old link from WhatsApp.
-4. Tap the "Call Smart Fleet support" row on that page; go back without calling.
-5. In the shop app, tap "Send on WhatsApp" again; on Sana's phone, open the new link.
-
-Expect:
-
-- Step 2: the sheet closes first, then "Make a new link?" with "The old link stops working.", [Make new link] and [Keep old link]. After confirming, the toast "New link made" and the card reads "Link not sent yet · Sana, 0300 1234567".
-- Step 3: "We can't find this link" and "Open the full link in your newest message.", with the "Call Smart Fleet support" row; nothing about the order or the shop.
-- Step 4: the row is a tap-to-call (tel:) link, and the dialler opens with the support number.
-- Step 5: the new link opens the order's main page.
-- "Link open until …" is the same time as before (a new link adds no time).
-
-Spec: CUSTOMER_PAGE §2, §6, §10
-
-### MSG-020 · Fix a wrong customer number from the card, then send a new link
-
-**P2** · MAN-SHOP · Inc 2 · Role: DISTRIBUTOR DA (shop app)
-
-Before: Before delivery, ops changed Sana's stored number in the database to the landline 042 35551234. The order (like D1) was then delivered. Customer confirmation is on. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
-
-Steps:
-
-1. Open the order and read the card.
-2. Tap the bottom button "Fix number", enter 300 1234567 after the fixed +92 and tap "Save customer".
-3. Back on the order, read the sheet that opens and confirm it.
-4. Tap "Send on WhatsApp".
-
-Expect:
-
-- Step 1: the warning line "Number looks wrong: 042 35551234" and the bottom button "Fix number".
-- Step 2: "Edit customer" opens and saves; back on the order the sheet "Make a new link?" opens at once (no long message).
-- Step 3: after confirming, the card reads "Link not sent yet · Sana, 0300 1234567".
-- Step 4: WhatsApp opens the chat with +92 300 1234567.
-
-Spec: CUSTOMER_PAGE §1, §10; UX_MOBILE §7.3 (S15b)
-
-### MSG-021 · The office copies the customer link and sees the message status, including a failure
+### MSG-021 · The office resends the customer link by text, WhatsApp or copy, and makes a new link
 
 **P2** · MAN-WEB · Inc 2 · Role: SUPER_ADMIN SA1 Owner (website); Ops
 
-Before: Customer confirmation is on (mock provider). A delivered order like D1 for Sana, not yet shared. Ops can edit the database. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
+Before: Customer confirmation is on (the test server, mock SMS company). A delivered order like D1 for Sana whose link Kashif sent once on WhatsApp. Ops can edit the database. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
 
 Steps:
 
 1. Open Orders → Done today → the order. Read the "Customer answer" section.
-2. Ask ops to set the order's SMS message to failed with code INVALID_NUMBER. Refresh the drawer.
-3. Click "Copy customer link". Paste it into a new browser tab.
-4. Refresh the drawer.
-5. Block clipboard access for the site in the browser settings and click "Copy customer link" again.
+2. Click "Resend link…". Read the dialog; pick Sana's card and "Text message", then press "Send text".
+3. Ask ops to set that text's message to failed with code INVALID_NUMBER. Refresh the drawer.
+4. Click "Resend link…" again, pick "Copy link" and press it. Paste the link into a new browser tab.
+5. Click "Resend link…" a third time, pick WhatsApp and press "Open WhatsApp".
+6. Open "Sends (n)".
+7. Click "Make a new link…", read the question, and confirm.
 
 Expect:
 
-- Step 1: the link status says "Not sent · text messages are off" (the mock run's SMS row is SKIPPED).
-- Step 2: "Text didn't send · the number looks wrong".
-- Step 3: "Copy customer link" sits in the Customer answer section, not in the footer. The toast "Link copied"; the pasted link opens the customer page and records nothing.
-- Step 4: the status says "Shared \<time> by Owner (copied)".
-- Step 5: the link shows in a box you can select and copy by hand.
+- Step 1: the chip "Waiting for customer", the last send ("WhatsApp to Sana (+92 300 1234567) · by Kashif (driver) · \<time>"), "Driver sent 1 of 5" and "Link open until \<day, time>"; the buttons "Resend link…" and "Make a new link…"; no "Copy customer link" button.
+- Step 2: the title "Resend link for \<the order number>"; Send to lists "Sana" · "Customer · +92 300 1234567" (picked first) and last "Someone else"; How offers "Text message", "WhatsApp" and "Copy link", and the main button follows the choice ("Send text"). After it, the toast "Text sent to Sana"; on the test server the section's last send ends "· not sent: texts are off" (the mock SMS company; "· not sent: not a team phone" for a number off the test allowlist).
+- Step 3: the last send ends "· didn't send: the number looks wrong".
+- Step 4: the toast "Link copied"; the pasted link opens the customer page and records nothing.
+- Step 5: a new tab opens WhatsApp Web with the message, and the toast "WhatsApp opened for Sana": the office has no count, so every resend is allowed.
+- Step 6: one row per send, newest first, each starting with its time and naming the channel and the recipient, who sent it, and what became of it.
+- Step 7: "Make a new link for \<the order number>?" with "The old link stops working." and [Go back] · [Make new link]; after confirming, the toast "New link made. Resend it." and the old link no longer opens.
 
-Spec: CUSTOMER_PAGE §8, §10; UX_ADMIN §1.5 (CopyButton), §3.2
+Spec: CUSTOMER_PAGE §8, §10; UX_ADMIN §3.2, §6.4; API_CONTRACT §9.7, §11.6
 
-### MSG-022 · The driver app shows no link and promises no message
+Note: On an expired link without an answer, "Make a new link…" is the section's main button and reopens the link (MSG-039). A text to "Someone else" first asks the server about the number (MSG-043).
 
-**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER DR1 Kashif (driver app)
+### MSG-024 · The text with numbered replies: exact words (and "2 of 3 cylinders delivered" after a short delivery), GSM-7, at most two segments
 
-Before: Customer confirmation is on. Kashif is at Sana's door on the trip for an order like D1: all three cylinders are handed over and 2 cylinders with no label are taken back (1 Empty, 1 Part-filled), but the visit is not finished yet. An order "like D1" means an X1 order placed by Ahmed Gas for Sana (2 × 11.8 kg + 1 × 45.4 kg, Rs 250 paid from the wallet when placed), delivered by Kashif with van LEA-101, with 2 cylinders with no label taken back (1 Empty, 1 Part-filled).
+**P2** · AUTO-UNIT · Inc 2 · Role: Developer (unit test)
+
+Before: Unit test of renderSms(parts, { replies: true }) (template 'sms.deliveryConfirm.v2') and of the text picked from a snapshot.
 
 Steps:
 
-1. Tap "Finish visit" at Sana's.
-2. Read the Done screen. Then open Trip, Today and the side menu.
+1. Render the standard first order: shop 'Ahmed Gas', orderNo 'AG-0001', a smartfleetpk.com link, DA's phone.
+2. Render it for a short delivery: given 2 of ordered 3.
+3. Render the worst cases: a 20-character shop, the order number 'ABCDEF-9999', a 24-character link host; both forms.
+4. Render with longer link hosts.
+5. Pick the text from snapshots: complete, short, replies off, and for WhatsApp.
 
 Expect:
 
-- "Visit done", then "Gave 3 · Took back 2" and, on the next line, "1 empty · 1 part-filled · 0 full".
-- No share button, no link, no QR for the customer, and no text such as "message sent to the customer" on any screen.
-- No confirmation item in the menu.
+- Step 1: exactly 'Ahmed Gas: Order AG-0001 delivered. Did you get it? Reply 1 All received, 2 Partly received, 3 Not received, 4 Other problem. Or tap \<link> Help: \<phone>': 204 characters, two segments.
+- Step 2: 'Ahmed Gas: Order AG-0001: 2 of 3 cylinders delivered. Did you get them? Reply 1 All received, …', with the same template key.
+- Step 3: at most 228 of 306 characters for the full form and 252 for the short form; GSM-7 characters only.
+- Step 4: the help part goes first, then the shop name shortens; the link stays whole and last before the help.
+- Step 5: v2 with the count only for a short delivery; v1 while replies are off; WhatsApp always v1. The reply line uses the page's own answer words.
 
-Spec: ADR-15; CUSTOMER_PAGE §1, §10; UX_MOBILE §7.2 (R5)
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-text-v2.spec.ts`
 
-### MSG-023 · New-link texts are capped: 3 per order and 20 per shop an hour
+Note: Batch 2026-12-08, change 5. v1 (one segment) stays for WhatsApp and for texts while replies are off (MSG-005).
 
-**P2** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA, DB)
+### MSG-025 · A text to a recipient carries the reply line when replies are on, the plain text when off
 
-Before: Standard test data (TEST_CASES "Standard test data"): Ahmed Gas (DA) with its store, Kashif (DR1, van LEA-101), Imran (DR2, van LEB-202), the office user Owner (SA1), customers Sana (C1) and Usman (C2). confirmation.enabled is on; seven of Ahmed Gas's orders are delivered with pending links.
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 for Sana delivered, and a short delivery for Sana (2 of 3 given); confirmation.smsReplies.enabled on (the default) with the mock, which takes replies.
 
 Steps:
 
-1. As DA, POST /orders/\<order>/confirmation/new-link { send: "SMS" } three times with new keys, then repeat the last one with its key, then a fourth with a new key.
-2. POST a new link without a text for the same order.
-3. Send texts across the seven orders until the 21st; then one for a Bilal Gas order.
+1. As SA1, send D1's link by text to MAIN.
+2. As SA1, send the short delivery's link by text to MAIN.
+3. As SA1, switch confirmation.smsReplies.enabled off with a reason; send the short delivery's link by text again.
+4. Read the outbound_messages rows and what the provider was given.
 
 Expect:
 
-- Step 1: three texts go out; the repeat answers 200 with Idempotent-Replay; the fourth answers 429 RATE_LIMITED { minutes } with Retry-After = minutes × 60 and the link version doesn't move.
-- Step 2: 200: a new link without a text is never limited.
-- Step 3: 20 texts go out and the 21st answers 429; Bilal Gas is counted on its own.
+- Step 4: the first row has templateKey 'sms.deliveryConfirm.v2', to_phone_e164 '+923001234567', recipient_id the MAIN recipient and sent_by_role SUPER_ADMIN; body_redacted has the reply line and '[link]', never the token.
+- The short delivery's v2 text names the count ('2 of 3 cylinders delivered. Did you get them? Reply 1 …'; the provider gets given 2 and ordered 3).
+- With replies off, the plain one-segment v1 text: 'Ahmed Gas: Order \<no> delivered. Did you get it? Tap https://smartfleetpk.com/c/[link] Help: 03211234567', even for the short delivery.
 
-Spec: API_CONTRACT §3.6, §9.7 (POST /orders/:id/confirmation/new-link) · Test file: `apps/api/test/review23/security/new-link-sms-limit.e2e-spec.ts`
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/inc2/confirm/messaging.e2e-spec.ts`
 
-Note: Regression case for review23 finding security-05 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 security-05 …". Before the fix 30 new links with a text were all sent, to numbers the shop picks. Confirming test: the same file's REV23-SEC-SMS-FLOOD test.
+Note: Batch 2026-12-08, change 5. Replies are offered while confirmation.smsReplies.enabled is on and the provider supports replies.
+
+### MSG-026 · The reply webhook: its secret, provider and production guards
+
+**P1** · AUTO-API · Inc 2 · Role: Public (SMS company webhook)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). The API runs with MESSAGING_INBOUND_SECRET set (32 characters), MESSAGING_PROVIDER=mock and APP_ENV=test.
+
+Steps:
+
+1. POST /api/v1/webhooks/messaging/mock/inbound with a reply and the secret as Bearer, as X-Webhook-Secret and as Basic (the password part).
+2. Send it with a wrong secret and with none; then 20 wrong ones in 10 minutes.
+3. POST to /api/v1/webhooks/messaging/http/inbound (not the live provider).
+4. Send a body without a sender, a text or an id.
+5. Start the API without MESSAGING_INBOUND_SECRET, and with the mock on APP_ENV=production; POST again.
+
+Expect:
+
+- Step 1: 200 { ok: true } for each.
+- Step 2: 401 AUTH_TOKEN_INVALID; after 20 failures 429.
+- Step 3: 404.
+- Step 4: 400.
+- Step 5: 404 in both: the route doesn't exist there.
+- A refused call records nothing; the secret is compared in constant time and never logged.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/inbound-request.spec.ts, apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. The webhook reads the JSON and form shapes of common SMS companies (unit-tested in inbound-request.spec.ts).
+
+### MSG-027 · Replies 1 to 4 are recorded like link answers, once
+
+**P1** · AUTO-API · Inc 2 · Role: Customer (text reply); System
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 to D4 delivered for Sana, each texted to her main number with replies on.
+
+Steps:
+
+1. POST the inbound reply "1" from +923001234567 with the id R1.
+2. Repeat R1.
+3. Send the replies "AG-0001 2 one cylinder missing", "AG-0002 3" and "AG-0003 4 gas smell".
+4. Read the confirmations, the inbound_messages rows, the problems and the audit log.
+
+Expect:
+
+- Step 1: 200; D4, the newest text, is ANSWERED YES with answer_source 'SMS_REPLY' and the MAIN recipient; the inbound row's outcome is RECORDED.
+- Step 2: 200 Idempotent-Replay; it is processed once.
+- Step 3: PARTLY with the note 'one cylinder missing'; NO; OTHER with the note 'gas smell'.
+- Step 4: one CUSTOMER_PROBLEM each for the 3 and the 4; each answer has a confirmation.answer audit row with a CUSTOMER actor and source SMS_REPLY. No money moves.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. A reply "4" needs no words.
+
+### MSG-028 · Reading a reply: digits, words, notes, order numbers, Urdu and Arabic digits
+
+**P2** · AUTO-UNIT · Inc 2 · Role: Developer (unit test)
+
+Before: Unit test of the reply reader (sms-reply-parse.ts).
+
+Steps:
+
+1. Read "1", " 1 ", "1.", "1)", "Reply 1" and "1 thanks".
+2. Read "2 one cylinder missing", "3", "4" and "4 gas smell".
+3. Read "12", "0", "5", "", "ok" and "yes".
+4. Read "all received", "Partly", "NOT RECEIVED" and "other problem!".
+5. Read "١" and "۳" (Arabic-Indic and Urdu digits), and an Urdu note after "2".
+6. Read "AG-0007 1", "1 ag-0007" and "AG-C0042 1"; then a note of 400 characters.
+
+Expect:
+
+- Step 1: YES with no note.
+- Step 2: PARTLY with the note; NO; OTHER with no note; OTHER with the note.
+- Step 3: not an answer.
+- Step 4: the four answers, in any letter case and with punctuation.
+- Step 5: 1 and 3; the Urdu note is kept.
+- Step 6: the order AG-0007 with the answer; a cylinder number never picks an order; a note is cleaned like a page note and cut at 300.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-reply-parse.spec.ts`
+
+Note: Batch 2026-12-08, change 5. Only 1 to 4 or the four answer phrases count.
+
+### MSG-029 · A reply goes to the newest text sent to that number; an order number overrides
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (text reply)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 and then D2 (both PENDING) were texted to Sana's number with replies on. Another number got only a v1 text (replies off).
+
+Steps:
+
+1. POST the inbound reply "1" from Sana's number.
+2. POST "AG-0001 3" from her number.
+3. POST "1" from the number that got only the v1 text.
+
+Expect:
+
+- Step 1: D2, the newest text, is answered YES; D1 stays PENDING.
+- Step 2: D1 is answered NO: the order number picks the order.
+- Step 3: outcome NO_MATCH; nothing changes.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. "Your reply goes to the last text we sent you."
+
+### MSG-030 · Replies that can't be used are kept with their reason and change nothing
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (text reply); System
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). Texts were sent with replies on to Sana's number for D1 (PENDING), D2 (answered YES), D3 (expired).
+
+Steps:
+
+1. Send these replies from Sana's number, in order: "hello"; "AG-0002 1" and "AG-0002 2" (D2 is answered YES); "AG-0003 1" (expired). Then "1" from DR1's number; "1" with confirmation.smsReplies.enabled off; "1" with confirmation.enabled off; "1" from an unknown number.
+2. After each, read the inbound row, the confirmations, the problems and the audit log.
+
+Expect:
+
+- Step 1: each answers 200 { ok: true }.
+- Step 2: each is kept with its outcome: NOT_UNDERSTOOD, SAME_ANSWER, ALREADY_ANSWERED, CLOSED, STAFF_NUMBER, REPLIES_OFF, CONFIRMATIONS_OFF and NO_MATCH; no confirmation, problem or audit row changes.
+- No auto-reply is sent.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. A staff number's reply is stored but never applied.
+
+### MSG-031 · A text reply and a link answer at the same moment record one answer
+
+**P2** · AUTO-API · Inc 2 · Role: Customer (text reply and link)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 texted to Sana with replies on, PENDING.
+
+Steps:
+
+1. At the same moment, POST the inbound reply "3" and POST /c/\<token> answer=NO for D1. Repeat for 20 rounds on fresh orders.
+2. Read the confirmations and the problems.
+
+Expect:
+
+- Step 2: each round records exactly one answer and opens at most one CUSTOMER_PROBLEM; the other path is answered as already answered.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. The answer's single writer locks the confirmation row first.
+
+### MSG-032 · "Test text reply" works only for the office, on a test server with the mock company
+
+**P1** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1, SA2); DISTRIBUTOR (DA); DRIVER (DR1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 (Sana) texted with replies on. The test server: mock provider, APP_ENV not production.
+
+Steps:
+
+1. DR1 texts D1's link to Sana's main number. GET D1's view as SA1, DA and DR1.
+2. As DA and as DR1, POST /admin/messaging/sms-replies/simulate { from: '0300 1234567', text: '1' }.
+3. As SA1, POST it { from: '0300 1234567', text: '3 the seal was broken', providerMessageId: 'sim-fixed-1' }; read the confirmation, the stored reply, the answer's audit row and the view's replies.
+4. As SA1, repeat it with 'sim-fixed-1'; then send '1' with a new id; then '1' from 0345 7778889 (never texted); then an empty text.
+5. As one office user, play 31 test replies within a minute; then one as SA1.
+6. Set APP_ENV=production: POST simulate and GET the view. Then, on an API with the http SMS company, GET the view and POST simulate.
+
+Expect:
+
+- Step 1: the office's view offers TEST_REPLY; the shop's and the driver's never.
+- Step 2: 403 PERMISSION_DENIED for both.
+- Step 3: 200 { outcome: 'RECORDED', replayed: false, orderId, orderShortCode: 'AG-0001', answer: 'NO' }; D1 is ANSWERED NO with the comment 'the seal was broken' and answer_source SMS_REPLY; the stored reply has provider 'mock', its id and simulatedByUserId SA1; the audit row's actor is SA1 (USER) with diff { response: 'NO', no, source: 'SMS_REPLY', by: 'MAIN', simulated: true }; the view lists the reply as simulated.
+- Step 4: the same id answers replayed true; a new id answers ALREADY_ANSWERED (the link is answered); the unknown number answers NO_MATCH with no order; the empty text 400 VALIDATION_FAILED.
+- Step 5: the 31st answers 429 RATE_LIMITED with Retry-After; another office user still plays one.
+- Step 6: on production 403 FEATURE_DISABLED, and the view offers no TEST_REPLY (and, with the mock there, no text: smsOk false); with the http company the view's allowedActions are SEND, NEW_LINK and SHARE, simulate answers 403 FEATURE_DISABLED, and nothing is stored.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9 · Test file: `apps/api/test/b1208/confirm/sms-simulate.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. The website's "Test text reply…" (OFF-026) calls this route.
+
+### MSG-033 · A configurable SMS company sends, times out and fails safely
+
+**P2** · AUTO-UNIT · Inc 2 · Role: Developer (unit test)
+
+Before: Unit test of the http SMS provider against a local HTTP server.
+
+Steps:
+
+1. Send with the default JSON body template and extra headers; the text has quotes, '&' and a line break.
+2. Send with a form template, in each number format (international, e164, local).
+3. Answer 200 without an id, and a non-JSON body.
+4. Answer 401, 403, 400 and 503.
+5. Never answer; refuse the connection.
+
+Expect:
+
+- Step 1: every value is escaped; the number is in international form; the provider's id is read at its path.
+- Step 2: each value is URL-encoded; the number formats as asked.
+- Step 3: our own message id is kept.
+- Step 4: AUTH, AUTH, REJECTED and UNAVAILABLE; the detail is the status and the answer, never the URL, headers or body.
+- Step 5: TIMEOUT; UNKNOWN, with no URL in the detail.
+
+Spec: ADR-20; ADR-25; API_CONTRACT §11.5, §3.7 · Test file: `apps/api/test/b1208/confirm/http-provider.spec.ts`
+
+Note: Batch 2026-12-08, change 5. MESSAGING_PROVIDER=http with MESSAGING_HTTP\_\* connects a real SMS company by configuration.
+
+### MSG-034 · Logs never hold a sender number, a reply text or a link token
+
+**P1** · AUTO-API · Inc 2 · Role: Developer; Ops
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). The API's logs are captured for the run, with MESSAGING_INBOUND_SECRET set.
+
+Steps:
+
+1. Send texts with replies; post inbound replies that are recorded, refused, replayed and from an unknown number; post a wrong secret.
+2. Search the captured logs and every outbound_messages and inbound_messages row.
+
+Expect:
+
+- Step 2: no log line contains a sender number, a reply text, a link token or the secret; message bodies are stored with '[link]' in place of the link.
+
+Spec: ADR-25; ADR-20; owner decision 2026-12-08 (change 5); API_CONTRACT §11.5, §9.7; CUSTOMER_PAGE §8, §9, §3.5 · Test file: `apps/api/test/b1208/confirm/sms-inbound.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 5. Sentry and the request log redact the webhook's secret header.
+
+### MSG-035 · The driver sends the link on WhatsApp at the door, to the number he picks
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 delivered by DR1 at Sana's; his trip T1 is open. Ali (OP1) is saved on Sana.
+
+Steps:
+
+1. As DR1, GET /orders/\<D1>/confirmation.
+2. As DR1, POST /orders/\<D1>/confirmation/send { channel: 'WHATSAPP', recipient: { kind: 'MAIN' } } with Idempotency-Key K1.
+3. Repeat it with K1; then send K1 with channel SMS.
+4. Send on WhatsApp to Ali ({ kind: 'OTHER', contactId }) with K2.
+5. Read outbound_messages, the view's driverSends and DA's ledger.
+
+Expect:
+
+- Step 1: 200 with comment null, sends null, replies null and allowedActions ['SEND', 'NO_ANSWER'].
+- Step 2: 200 with whatsappUrl 'https://wa.me/923001234567?text=' and the v1 text carrying Sana's WhatsApp link; one row SHARE_LINK, share-whatsapp, SENT, with sent_by_role DRIVER and the MAIN recipient.
+- Step 3: 200 Idempotent-Replay with no new row; then 409 IDEMPOTENCY_CONFLICT.
+- Step 4: whatsappUrl goes to 923012345678 with Ali's own link.
+- Step 5: driverSends.used is 2; no ledger row.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 6); API_CONTRACT §11.6, §9.7, §3.6 · Test file: `apps/api/test/b1208/confirm/driver-send.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 6. The driver sends at the door, at most confirmation.driverSendLimit (5) times per order; the driver app opens WhatsApp with the answer's whatsappUrl.
+
+### MSG-036 · The driver sends the link by text; a skipped text doesn't count, a failed one does
+
+**P2** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 delivered by DR1; T1 open.
+
+Steps:
+
+1. As DR1 (test mode on, empty allowlist), send by text to MAIN.
+2. With Sana's number on messaging.allowlist and a spy provider that delivers, send by text.
+3. With the spy failing (INVALID_NUMBER), send by text.
+4. GET the view.
+
+Expect:
+
+- Step 1: 200; the row ends SKIPPED and doesn't count; the driver app reads "Text not sent · texts are off".
+- Step 2: the row is SENT and counts.
+- Step 3: the row is FAILED and counts.
+- Step 4: driverSends.used is 2.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 6); API_CONTRACT §11.6, §9.7, §3.6 · Test file: `apps/api/test/b1208/confirm/driver-send.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 6. "Text message" shows on test servers (simulated) and when a real SMS company can deliver; it is hidden on production while the mock is in place.
+
+### MSG-037 · At most 5 sends per order by the driver, across channels; a retry never counts twice
+
+**P1** · AUTO-API · Inc 2 · Role: DRIVER (DR1 Kashif); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). Fresh delivered orders on DR1's open trip.
+
+Steps:
+
+1. As DR1, send D1's link 5 times (WhatsApp and text mixed, the texts delivered by a spy), each with a new key.
+2. Send a 6th.
+3. Retry the 5th with its key.
+4. As SA1, send D1's link.
+5. On D2 with confirmation.driverSendLimit 2, send 3 times. On D3, send 7 at the same moment with 7 keys.
+
+Expect:
+
+- Step 2: 409 CONFIRM_SEND_LIMIT { limit: 5, used: 5 } "Sent 5 times already. The office can send it again."
+- Step 3: 200 Idempotent-Replay: a retry never counts twice.
+- Step 4: 200: the office has no count.
+- Step 5: the 3rd answers 409 { limit: 2, used: 2 }; on D3 exactly 5 are accepted.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 6); API_CONTRACT §11.6, §9.7, §3.6 · Test file: `apps/api/test/b1208/confirm/driver-send.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 6. The count is the driver's accepted sends of the order: a skipped text doesn't count, a failed one does.
+
+### MSG-038 · Only the trip's driver, while the trip is open, and the office can send; the shop is refused
+
+**P1** · AUTO-API · Inc 2 · Role: DISTRIBUTOR (DA); DRIVER (DR1, DR2); SUPER_ADMIN (SA1)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 delivered by DR1; T1 open.
+
+Steps:
+
+1. As DA, POST send, share and new-link on D1.
+2. As DR2, GET D1's view and POST send.
+3. As DR1, POST send { channel: 'COPY' }; POST send without an Idempotency-Key.
+4. As DR1, after finishing T1, POST send; GET the view.
+5. As SA1, POST send { channel: 'SMS', recipient: { kind: 'MAIN' } }.
+6. With confirmation.enabled off, as DR1 POST send.
+
+Expect:
+
+- Step 1: 403 PERMISSION_DENIED for each; nothing written.
+- Step 2: 404 for both.
+- Step 3: 403 PERMISSION_DENIED; 400 without the key.
+- Step 4: 409 SCAN_TRIP_CLOSED; the GET still answers 200.
+- Step 5: 200, with sent_by_role SUPER_ADMIN.
+- Step 6: 403 FEATURE_DISABLED.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 6); API_CONTRACT §11.6, §9.7, §3.6, §3.2, §3.4 · Test file: `apps/api/test/b1208/confirm/driver-send.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 6. The shop only watches; share and new-link are office-only.
+
+### MSG-039 · The office resends without a limit by text, WhatsApp or copied link, even after the link expired (a new link reopens it); only a flood guard stops a stuck button
+
+**P2** · AUTO-API · Inc 2 · Role: SUPER_ADMIN (SA1, SA2); DISTRIBUTOR (DA); System (expiry job)
+
+Before: Standard D1 set-up (confirmation on, caseOnAnswers [NO, OTHER], the mock provider, messaging.testMode on), batch 2026-12-08 build, confirmation.autoSms off (the default). D1 and D2 delivered and PENDING.
+
+Steps:
+
+1. As SA1, send D1's link by SMS, WHATSAPP and COPY.
+2. As SA1, send 31 times on D1 within an hour, each with a new key.
+3. As SA2, send on D1; as SA1, send on D2.
+4. As DA, POST send, share and new-link on D2.
+5. Move D1's expires_at into the past and run the expiry job; as SA1 GET the view and POST /orders/\<D1>/confirmation/new-link {}.
+6. GET the old and the new link; GET the view; read the audit log.
+
+Expect:
+
+- Step 1: 200 each; the rows have sent_by_role SUPER_ADMIN (COPY without a recipient) and the send log names each recipient.
+- Step 2: 30 are accepted and the 31st answers 429 RATE_LIMITED { minutes } with Retry-After, never CONFIRM_SEND_LIMIT.
+- Step 3: both accepted: the flood guard counts per office user and order.
+- Step 4: 403 for each: the shop can send no text at all.
+- Step 5: the link is EXPIRED and NEW_LINK is offered without SEND; the new link reopens it: PENDING, expiresAt now + 72 hours.
+- Step 6: the old link answers "We can't find this link" and the new one opens the page; the driver's count is unchanged; one confirmation.new_link audit row with reopened true and expiresAt.
+
+Spec: ADR-15; owner decision 2026-12-08 (change 6); API_CONTRACT §11.6, §9.7, §3.6 · Test file: `apps/api/test/b1208/confirm/office-resend.e2e-spec.ts, apps/api/test/b1208/confirm/send-log.spec.ts, apps/api/test/review23/security/new-link-sms-limit.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 6. The office resends as many times as it wants (the owner's amendment to change 6). It replaces the shop's new-link text cap (the retired review23 case, REV23 security-05).
+
+### MSG-040 · Driver app: "Ask Sana to confirm": send on WhatsApp or by text, "2 of 5 sent", no sends left
+
+**P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app); Customer (team phone playing Sana)
+
+Before: Driver app 0.1.2 on the test server (confirmation on, mock SMS company). Kashif is finishing Sana's visit for AG-0001; WhatsApp is on his phone.
+
+Steps:
+
+1. Tap "Finish visit" and read the screen.
+2. Tap "Send on WhatsApp", send the message in WhatsApp to the team phone playing Sana, and come back to the app.
+3. Tap "Text message".
+4. Send on WhatsApp 4 more times.
+5. On Sana's phone, open the link and tap "All received". Watch the driver phone.
+
+Expect:
+
+- Step 1: "Ask Sana to confirm", the row "Send to" with "Sana · 0300 1234567", a "Text message" button and the footer "Send on WhatsApp".
+- Step 2: WhatsApp opens with the message; back in the app: "Waiting for Sana", "Sent on WhatsApp · " with the time, "1 of 5 sent", and the footer names the next step.
+- Step 3: "Text not sent · texts are off"; the count stays "1 of 5 sent".
+- Step 4: after the 5th, "No sends left. The office can send it." replaces the buttons.
+- Step 5: within about 5 seconds the strip turns to the green chip "Customer: all received" with a long buzz.
+- No code, token or link text shows in the app.
+
+Spec: ADR-15; API_CONTRACT §11.6; UX_MOBILE §7.2 (R5b)
+
+Note: Batch 2026-12-08, change 6. The step shows only while confirmation is on and the finish answer carries confirm.
+
+### MSG-041 · Driver app: "Send to" picks main, second number, other people or someone else; wrong and staff numbers blocked
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app)
+
+Before: Driver app 0.1.2 on the test server. Usman has the second number 0321 7650000 (U2); Ali (OP1) is saved on Sana. A third customer's main number is a landline.
+
+Steps:
+
+1. At Usman's, on "Customer's OK", tap the "Send to" row and read the sheet.
+2. Pick "Second number" and tap "Text message".
+3. At Sana's, open "Send to"; then tap "Someone else", tap the chip Neighbour and type Kashif's own number; tap "Use this number".
+4. Type a team phone's number instead, tap "Use this number" and send on WhatsApp.
+5. At the third customer's, open "Send to".
+
+Expect:
+
+- Step 1: the sheet "Send to" lists Usman's main number (Customer), "0321 7650000 · Second number" and, last, "Someone else"; the current pick is ticked.
+- Step 2: the "Send to" row reads "To Usman · 0321 7650000" with "Second number".
+- Step 3: Ali's row reads "0301 2345678 · Other person" with his last answer; Someone else opens after Send to closes (never a sheet on a sheet); Kashif's number is refused under the field: "This is a staff number. Use the customer's own number."
+- Step 4: the row reads "To Neighbour · " and the number; WhatsApp opens to that number.
+- Step 5: the main number's row is disabled with "Number looks wrong".
+
+Spec: ADR-24; API_CONTRACT §11.7; UX_MOBILE §7.2 (R5b)
+
+Note: Batch 2026-12-08, change 7. Change 6 adds the step itself (MSG-040). The person typed under Someone else is saved on the customer.
+
+### MSG-042 · Driver app: "Finish trip" names customers who haven't confirmed; with confirmation off there is no step
+
+**P2** · MAN-DRIVER · Inc 2 · Role: DRIVER (Kashif, driver app); SUPER_ADMIN (Owner, website)
+
+Before: Driver app 0.1.2 on the test server, "Not confirmed at trip end" off (the default). Kashif's trip: Sana answered, Usman hasn't (his link was sent); the van is empty.
+
+Steps:
+
+1. Tap "Finish trip" and read the sheet.
+2. Confirm. Ask the office to check Customer problems.
+3. Ask the office to switch customer confirmation off. On a new trip, finish a visit.
+
+Expect:
+
+- Step 1: the sheet has the line "1 customer hasn't confirmed yet."
+- Step 2: the trip finishes; no "Not confirmed" problem appears (it would only with "Not confirmed at trip end" on).
+- Step 3: "Finish visit" goes straight to "Visit done": no "Customer's OK" step and no "Customer's OK" row.
+
+Spec: ADR-15; API_CONTRACT §11.4, §11.6; UX_MOBILE §7.2 (R3, R5b)
+
+Note: Batch 2026-12-08, change 4. The sheet's line is true whether the switch is on or off.
+
+### MSG-043 · Resend link…: a press after a blocked copy or tab never sends again, and a text to "Someone else" asks the server first
+
+**P2** · AUTO-UNIT · Inc 2 · Role: SUPER_ADMIN (website logic)
+
+Before: Batch 2026-12-08 build with the review's fixes. The website's Resend link… dialog (ResendLinkDialog, resendModel) with a stubbed server; a delivered order for Sana whose link is open.
+
+Steps:
+
+1. Pick "Copy link" and press it while the browser refuses the clipboard; press again; then refuse the clipboard again.
+2. Pick WhatsApp and press it while the browser blocks the new tab; press again. Then change the choice and press.
+3. Pick "Someone else", type Ali and his number, pick "Text message" and press "Send text": first with the server's check saying a text can reach him, then saying it can't.
+4. After a "no", type another number and pick Text for it, then type Ali's number again and press. Then type a staff number, or a wrong one.
+
+Expect:
+
+- Step 1: the second press copies the same link: no second send. Refused again, the link stays to copy by hand and nothing is sent.
+- Step 2: the second press opens the same link: no second send. A new choice is a new send.
+- Step 3: the press first asks POST /orders/\<id>/confirmation/recipients about the number. With "yes" the text goes. With "no" nothing is sent, How turns to WhatsApp, the Text card reads "Texts are off" and the line "Texts can't go to Ali now. Nothing was sent." shows.
+- Step 4: Ali's number is asked about again, never texted on the old "no"; a staff or wrong number shows under the number field, and nothing is sent.
+
+Spec: ADR-24; owner decision 2026-12-08 (changes 6 and 7); API_CONTRACT §9.7, §11.6; UX_ADMIN §6.4, §3.2 · Test file: `apps/admin-web/src/features/orders/__tests__/b1208-resend-dialog.spec.ts, apps/admin-web/src/features/orders/__tests__/b1208-resend-review.spec.ts`
+
+Note: Batch 2026-12-08, review. Regression case for the review findings RV-WEB-8 and RV-WEB-2 (CHANGELOG, B1208-REVIEW); its tests, in the website's own jest suite, are named "MSG-043 RV-WEB-8 …" and "MSG-043 RV-WEB-2 …". Before the fix a second press sent the link again, and "Text message" for Someone else was guessed from the listed numbers. The check saves that person on the customer, as the send would. MSG-021 walks the dialog by hand.
 
 ## REF · Refills
 
@@ -11376,6 +14094,7 @@ Steps:
 3. As SA1, GET /api/v1/cylinders/AG-C0001/history.
 4. Read filling_order_cylinders and cylinder_events for R1.
 5. As DR1, advance R1 to EMPTIES_PICKED and FILL AG-C0001. As SA1, GET /api/v1/cylinders/AG-C0001/history again.
+6. ALP 240225 and BET 240225 are Empty in Ahmed Gas Store. On a refill, as DR1 PICKUP '240225'; then with makerId \<BET>. Advance to EMPTIES_PICKED and FILL the typed label 'BET 240225'; then FILL '240225' with makerId \<ALP>.
 
 Expect:
 
@@ -11385,8 +14104,9 @@ Expect:
 - Step 4: two lines with status PICKED_UP and state_at_pickup EMPTY and PART_FILLED. Two events of type SCAN_OUT with filling_order_id = R1, each moving the cylinder from Ahmed Gas Store to van LEA-101 with actor DR1. Each cylinder's last_event_id is its new event.
 - No ledger row is written.
 - Step 5: holder.responsible is still Kashif: a FILL doesn't change it.
+- Step 6: 409 CYLINDER_PICK_MAKER with the refill's progress, and nothing moves; with the maker, BET 240225 is picked up (201, picked 1) while ALP 240225 stays in the store; the typed label fills it (201, filled 1); ALP's read answers 409 REFILL_CYLINDER_NOT_ON_THIS_REFILL. The refill's one line is BET 240225's, FILLED.
 
-Spec: ADR-13; ADR-16; API_CONTRACT §10.1 (PICKUP), §9.2, §5.9; DATA_MODEL §5.2, §5.3 · Test file: `apps/api/test/inc3/refills/refill-receive.e2e-spec.ts, apps/api/test/inc3/refills/refill-scans.e2e-spec.ts`
+Spec: ADR-13; ADR-16; API_CONTRACT §10.1 (PICKUP), §9.2, §5.9; DATA_MODEL §5.2, §5.3; ADR-27; API_CONTRACT §11.8 · Test file: `apps/api/test/inc3/refills/refill-receive.e2e-spec.ts, apps/api/test/inc3/refills/refill-scans.e2e-spec.ts`
 
 ### REF-015 · Pickup refuses full, wrong-size and not-in-store cylinders
 
@@ -11652,7 +14372,7 @@ Expect:
 - Step 3: a green strip "AG-C0001 · 11.8 kg picked up" and "1 of 2 picked up". AG-C0002 shows as one amber row "Not saved: 1" with "Retry", and the count doesn't move.
 - Step 4: the tick appears once, the count reads "All 2 picked up" in green and "Not saved" disappears.
 - Step 5: the next step is "Fill at Lahore Filling Station", with the hint "Scan each filled cylinder."
-- Step 6: "Bring back unfilled" sits under the title, away from "Type number"; it opens Unload with "Back to filling"; the Refills list reads "Bring them back"; "Back to filling" returns to the fill step with the camera, with no server call and no confirm.
+- Step 6: "Bring back unfilled" sits under the title, away from "Type serial"; it opens Unload with "Back to filling"; the Refills list reads "Bring them back"; "Back to filling" returns to the fill step with the camera, with no server call and no confirm.
 - Step 7: "All 2 filled".
 - Step 8: "Unload at Ahmed Gas Store" with "Give each cylinder to the shop to scan." and "0 of 2 unloaded", which updates as the shop scans. There is no button while the shop scans; when the shop finishes, "Refill done" and the footer "Back to refills".
 - No money, raw status word or pop-up box appears on any refill screen.
@@ -11841,7 +14561,7 @@ Spec: API_CONTRACT §1.3 (bare-array lists), §7.11 · Test file: `apps/api/test
 
 Note: Regression case for review23 finding robustness-jobs-05 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 robustness-jobs-05 …". Before the fix every bare list was the 200 newest refills, so an old open refill vanished from the shop, the driver and the office. Confirming test: apps/api/test/review23/robustness-jobs/refill-list-cap.e2e-spec.ts.
 
-### REF-034 · "Bring back unfilled" sits away from "Type number" and can be undone
+### REF-034 · "Bring back unfilled" sits away from "Type serial" and can be undone
 
 **P2** · AUTO-UNIT · Inc 3 · Role: System (driver app logic)
 
@@ -11861,7 +14581,7 @@ Note: Regression case for review23 finding ux-04 (CHANGELOG, "Inc 2/3 review fix
 
 ## DAY · Day-end Excel
 
-The system-made day-end sheet: download, upload and preview, approval or send-back, the day lock and the 03:00 cut-off (Inc 3). 27 cases: P1 15 · P2 10 · P3 2.
+The system-made day-end sheet: download, upload and preview, approval or send-back, the day lock and the 03:00 cut-off (Inc 3). 28 cases: P1 16 · P2 10 · P3 2.
 
 ### DAY-001 · The day-end sheet has one row per cylinder, for this shop only
 
@@ -11872,7 +14592,7 @@ Before: Inc 3 build, dayEnd.enabled on, standard test data. Business date 2026-1
 Steps:
 
 1. As Ahmed Gas, GET /api/v1/day-end/2026-10-21/sheet.xlsx.
-2. Open the file with exceljs and read both sheets.
+2. Open the file with exceljs and read its sheets.
 3. As Bilal Gas, GET /api/v1/day-end/2026-10-21/sheet.xlsx.
 4. With no day row for 2026-10-20, send two GET /api/v1/day-end/2026-10-20/sheet.xlsx requests as Ahmed Gas at the same moment.
 5. Read day_closes, and compare all cylinders with their state before step 1.
@@ -11881,16 +14601,16 @@ Steps:
 Expect:
 
 - Step 1: 200 with an .xlsx file.
-- Step 2: a sheet "Cylinders" with 35 data rows, AG-C0001 to AG-C0035 once each, including AG-C0034 (damaged) and AG-C0035 (lost).
-- Step 2: the columns, in order, are Cylinder number, Size, App says: where, App says: state, Your count: where, Your count: state, Why different. A sheet "Extra cylinders" has columns for number, size and state.
+- Step 2: a sheet "Cylinders" with one row per cylinder of the shop, each named by its label: AG-C0001 to AG-C0035 once each (35 rows), including AG-C0034 (damaged) and AG-C0035 (lost).
+- Step 2: the columns, in order, are Cylinder, Size, App says: where, App says: state, Your count: where, Your count: state, Why different. There is no "Extra cylinders" sheet.
 - Step 2: the "App says" cells use plain words: "On driver's van · LEA-101" for AG-C0010, "With customer · Sana" for AG-C0003, "Missing" with an empty state for the LOST AG-C0035, "Damaged" as the state of the FAULTY AG-C0034, and "In my store" for the rest. There are no UUIDs and no values like VEHICLE, CLIENT or FAULTY.
-- Step 2: a hidden sheet "About" has format 'smart-fleet-day-end/1', distributorId, distributorCode 'AG', businessDate '2026-10-21' and sheetFileId = day_closes.sheet_file_id.
+- Step 2: a hidden sheet "About" has format 'smart-fleet-day-end/2', distributorId, distributorCode 'AG', businessDate '2026-10-21' and sheetFileId = day_closes.sheet_file_id.
 - Step 3: Bilal Gas's sheet lists only BG-C0001 to BG-C0003, with no AG number.
 - Step 4: both 200, and exactly one day_closes row for (Ahmed Gas, 2026-10-20).
 - Step 5: (Ahmed Gas, 2026-10-21) has status OPEN, with sheet_snapshot_at = the download time. No cylinder changed.
 - Step 6: 404 DAY_NOT_FOUND for 2026-10-25. 2026-10-19 answers status OPEN, stage NOT_STARTED and lastUpload null, and no row is created for it.
 
-Spec: ADR-17; API_CONTRACT §10.2 (sheet.xlsx, DayClose), §1.4; DATA_MODEL §5.3, §7 (day_closes_distributor_id_business_date_key) · Test file: `apps/api/test/inc3/dayend/day-end.e2e-spec.ts`
+Spec: ADR-17; API_CONTRACT §10.2 (sheet.xlsx, DayClose), §1.4; DATA_MODEL §5.3, §7 (day_closes_distributor_id_business_date_key); API_CONTRACT §11.8 · Test file: `apps/api/test/inc3/dayend/day-end.e2e-spec.ts`
 
 ### DAY-002 · Uploading shows every difference and changes nothing
 
@@ -11994,45 +14714,42 @@ Before: The 2026-10-21 day is OPEN.
 
 Steps:
 
-1. Download a fresh sheet. Set AG-C0007 "Your count: where" to "Shop" and AG-C0008 "Your count: state" to "Half"; set AG-C0009 to In my store / Empty with "Why different" left blank; and on the "Extra cylinders" sheet add AG-C0098 with no size and the state Empty.
+1. Download a fresh sheet. Set AG-C0007 "Your count: where" to "Shop" and AG-C0008 "Your count: state" to "Half"; set AG-C0009 to In my store / Empty with "Why different" left blank; and change AG-C0010's Cylinder cell to AG-C0098.
 2. Upload it.
 3. POST /api/v1/day-end/2026-10-21/submit { version: 1 }.
-4. Fix the rows: AG-C0007 In my store (as the app), AG-C0008 Empty with "Why different" "Used at the shop", AG-C0009 with "Why different" "Used at the shop", and the extra row with the size 11.8 kg. Upload again, then submit the newest version.
+4. Fix the rows: AG-C0007 In my store (as the app), AG-C0008 Empty with "Why different" "Used at the shop", AG-C0009 with "Why different" "Used at the shop", and AG-C0010's Cylinder cell back. Upload again, then submit the newest version.
 
 Expect:
 
-- Step 2: 422 DAY_SHEET_ROW_ERRORS with rows [{ sheet 'CYLINDERS', row 8, code 'PLACE_UNKNOWN' }, { sheet 'CYLINDERS', row 9, code 'STATE_UNKNOWN' }, { sheet 'CYLINDERS', row 10, code 'REASON_REQUIRED' }, { sheet 'EXTRA', row 2, code 'SIZE_UNKNOWN' }] and total 4, each with its English message (for example "Where: use In my store, On driver's van, With customer or Missing."). Nothing is stored: the version, the lines and the stage are unchanged.
+- Step 2: 422 DAY_SHEET_ROW_ERRORS with rows [{ sheet 'CYLINDERS', row 8, code 'PLACE_UNKNOWN' }, { sheet 'CYLINDERS', row 9, code 'STATE_UNKNOWN' }, { sheet 'CYLINDERS', row 10, code 'REASON_REQUIRED' }, { sheet 'CYLINDERS', row 11, code 'NOT_ON_LIST' }] and total 4, each with its English message (for example "Where: use In my store, On driver's van, With customer or Missing."). Nothing is stored: the version, the lines and the stage are unchanged.
 - Step 3: 409 DAY_SHEET_NOT_UPLOADED "Upload the filled sheet first." (nothing valid was uploaded from the newest sheet). The status stays OPEN.
 - Step 4: the upload answers 200 with no errors field, and the submit gives 200 with SUBMITTED.
 
-Spec: ADR-17; API_CONTRACT §10.2 (upload errors, submit "Row errors block it"), §2.3; UX_MOBILE S20 · Test file: `apps/api/test/inc3/dayend/day-end.e2e-spec.ts`
+Spec: ADR-17; API_CONTRACT §10.2 (upload errors, submit "Row errors block it"), §2.3; UX_MOBILE S20, §11.8 · Test file: `apps/api/test/inc3/dayend/day-end.e2e-spec.ts`
 
 Note: The row texts are the shorter ones of UX_MOBILE §8.3, as built in shared-types DAY_END_ROW_ERROR_EN. Step 3 sends version 1, the number the newest sheet's first upload would get: with nothing uploaded the day is still at version 0, and the schema refuses { version: 0 } with 400 VALIDATION_FAILED.
 
-### DAY-007 · Extra cylinders: an unknown number is added on approval, and another shop's number is never touched
+### DAY-007 · Format-1 days: an extra line still registers on approval, and another shop's number is never touched
 
 **P1** · AUTO-API · Inc 3 · Role: Distributor (Ahmed Gas); Super admin (Owner)
 
-Before: The 2026-10-21 day is OPEN. BG-C0001 (11.8 kg, Full) is in Bilal Gas's store. No cylinder AG-C0099 exists, and DA's next cylinder number is 36.
+Before: Day 2026-10-20 was uploaded in format 1 before the release and is SUBMITTED, with an UNKNOWN_CYLINDER line for AG-C0099 (11.8 kg, Empty; fix REGISTER), as the old upload wrote it. Day 2026-10-21 is OPEN. BG-C0001 (11.8 kg, Full) is in Bilal Gas's store. No cylinder AG-C0099 exists, and DA's next cylinder number is 36.
 
 Steps:
 
-1. In the "Extra cylinders" sheet add two rows: AG-C0099 · 11.8 kg · Empty (row 2), and BG-C0001 · 11.8 kg · Full (row 3).
-2. Upload, and read the response.
-3. Remove the BG-C0001 row, upload again and read the response.
-4. Submit. As SA1, approve with the current version.
-5. Read the AG-C0099 line and the cylinders. As Bilal Gas, GET /api/v1/cylinders/BG-C0001/history.
+1. As Ahmed Gas, download the 2026-10-21 sheet, change one Cylinder cell to BG-C0001 and upload it.
+2. As SA1, approve 2026-10-20 with its current version.
+3. Read the AG-C0099 line and the cylinders. As Bilal Gas, GET /api/v1/cylinders/BG-C0001/history.
 
 Expect:
 
-- Step 2: 422 DAY_SHEET_ROW_ERRORS with rows [{ sheet 'EXTRA', row 3, code 'OTHER_SHOP_NUMBER', message "Another shop's label. Call the office." }] and total 1. The response shows no Bilal Gas data, and nothing is stored.
-- Step 3: 200; AG-C0099 is an UNKNOWN_CYLINDER line (cylinder_id null) with fix REGISTER.
-- Step 4: 200; the approve answer lists the new cylinder in registered.
-- Step 5: a new 11.8 kg Empty cylinder AG-C0036, owned by Ahmed Gas, in Ahmed Gas Store with one REGISTERED event; the line has sheet_key 'AG-C0099' and applied_event_id. BG-C0001's owner, holder, state and last event are unchanged, with no new event, and Bilal Gas's day-end is untouched.
+- Step 1: 422 DAY_SHEET_ROW_ERRORS with one row { sheet 'CYLINDERS', code 'OTHER_SHOP_NUMBER', message "Another shop's label. Call the office." } and total 1. The response shows no Bilal Gas data, and nothing is stored.
+- Step 2: 200; the approve answer lists the new cylinder in registered.
+- Step 3: a new 11.8 kg Empty cylinder AG-C0036, owned by Ahmed Gas, in Ahmed Gas Store with one REGISTERED event; the line has sheet_key 'AG-C0099' and applied_event_id. BG-C0001's owner, holder, state and last event are unchanged, with no new event, and Bilal Gas's day-end is untouched.
 
-Spec: ADR-17; API_CONTRACT §10.2 (Extra cylinders), §3.2; DATA_MODEL §5.3, §5.4 (unknown cylinder with a size → REGISTERED); UX_ADMIN §4.3 · Test file: `apps/api/test/inc3/dayend/day-end-approve.e2e-spec.ts`
+Spec: ADR-17; API_CONTRACT §10.2 (Extra cylinders), §3.2; DATA_MODEL §5.3, §5.4 (unknown cylinder with a size → REGISTERED); UX_ADMIN §4.3; API_CONTRACT §11.8 · Test file: `apps/api/test/inc3/dayend/day-end-approve.e2e-spec.ts`
 
-Note: The row texts are the shorter ones of UX_MOBILE §8.3 (shared-types DAY_END_ROW_ERROR_EN, changed when Inc 3 is built).
+Note: Since 2026-12-08 the sheet has no Extra cylinders sheet (format 2): new cylinders are added in the shop app. The row texts are the shorter ones of UX_MOBILE §8.3 (shared-types DAY_END_ROW_ERROR_EN, changed when Inc 3 is built).
 
 ### DAY-008 · Sending for approval: the day is submitted once and the office is told
 
@@ -12327,12 +15044,12 @@ Steps:
 Expect:
 
 - Step 2: today's date with the chip "Not sent", and three step rows: "Download sheet"; "Fill in only what's different" with "Where it is, its state, and why."; "Upload the sheet".
-- Step 3: the toast "Sheet saved in Documents" and a tick on "Download sheet" with "Download again" and the line "Your filled sheet can't be sent after this."; the sheet has 35 rows, one per cylinder.
+- Step 3: the toast "Sheet saved in Documents" and a tick on "Download sheet" with "Download again" and the line "Your filled sheet can't be sent after this."; the sheet has 35 rows, one per cylinder, its first column "Cylinder", and no "Extra cylinders" sheet.
 - Step 5: "Pick your sheet" lists the sheets in that folder, today's first, then "Other folder"; after the pick, "Checking your sheet…", then "Check and send".
 - Step 6: "1 difference" and "35 cylinders checked". The card reads "AG-C0020 · 11.8 kg", "App: In my store · Full" and "You: In my store · Damaged" (the changed part in bold), with "Valve damaged" in quotes and the fix chip "Set to Damaged". No raw words or long IDs.
 - Step 7: the sheet "Send day-end for \<today's date>?" with "Once the office approves, this day is closed." After confirming, the toast "Sent to the office" and the chip "Waiting for office".
 
-Spec: ADR-17; UX_MOBILE §8.3 (S19, S20), §8.4; API_CONTRACT §10.2
+Spec: ADR-17; UX_MOBILE §8.3 (S19, S20), §8.4; API_CONTRACT §10.2, §11.8
 
 Note: Until the 0.2.0 APK brings expo-sharing and expo-document-picker, the sheet is saved into a folder and picked from it with expo-file-system, already in the 0.1.0 binary (UX_MOBILE §8.3 as built). Android 11 and later refuse the Download folder itself, so the folder screen opens at Documents.
 
@@ -12352,6 +15069,7 @@ Steps:
 6. After 3 am the office sends yesterday's day back. Open Home, then tap the row.
 7. After the office approves, open Day-end and try to upload again.
 8. Download today's sheet at 2:50 am and upload the filled sheet after 3 am from Home's row.
+9. Upload a sheet downloaded before the app update (it still has an "Extra cylinders" sheet).
 
 Expect:
 
@@ -12363,8 +15081,9 @@ Expect:
 - Step 6: Home's row reads "\<date> sent back · fix it" in red. Day-end opens on that day with the chip "Sent back", the red card "Office note: “\<note>”" and "Fix it and upload again.", the footer "Upload filled sheet" and "Today's sheet" at the end.
 - Step 7: the chip "Approved · day closed". Uploading shows "This day is closed. Ask the office to reopen it."
 - Step 8: the row reads "\<date> not sent yet" and opens that day; the upload is accepted (no DAY_SHEET_WRONG_DATE).
+- Step 9: "This file isn't the day-end sheet. Download today's sheet and try again." Nothing is saved.
 
-Spec: ADR-17; UX_MOBILE §8.3, §8.4, §3.1, §3.2; API_CONTRACT §2.3 (Day-end, Client-only)
+Spec: ADR-17; UX_MOBILE §8.3, §8.4, §3.1, §3.2; API_CONTRACT §2.3 (Day-end, Client-only), §11.8
 
 Note: "Row 8" is the Excel row number: the header is row 1 and AG-C0001 is row 2. The row texts are the shorter ones of UX_MOBILE §8.3 (shared-types DAY_END_ROW_ERROR_EN, changed when Inc 3 is built).
 
@@ -12516,9 +15235,35 @@ Spec: UX_MOBILE §8.3 (S19 three step rows) · Test file: `apps/api/test/unit/ui
 
 Note: Regression case for review23 finding ux-07 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 ux-07 …". Before the fix a new sheet silently made the filled copy unusable (only the newest sheet can be uploaded). DAY-019 walks it on a phone.
 
+### DAY-028 · Day-end sheet format 2: one "Cylinder" column, every cylinder listed, no Extra sheet; a format-1 file is refused
+
+**P1** · AUTO-API · Inc 3 · Role: DISTRIBUTOR (Ahmed Gas); SUPER_ADMIN (SA1)
+
+Before: Inc 3 build with the batch, dayEnd.enabled on. Standard test data with the stamped cylinders S1 (ALP 240225, BET 240225, ALP 240226). Business date 2026-10-21; the day is OPEN.
+
+Steps:
+
+1. As Ahmed Gas, GET /api/v1/day-end/2026-10-21/sheet.xlsx and open it.
+2. Upload the sheet unchanged.
+3. Upload a sheet downloaded before the release (format 1, with its Extra cylinders sheet).
+4. Change one row's Cylinder cell to 'XYZ 1', and type over another a serial that names no cylinder of the shop; upload.
+5. As SA1, approve a day uploaded in format 1 before the release, with an extra line.
+
+Expect:
+
+- Step 1: one visible sheet "Cylinders" whose first column is "Cylinder" with the labels: AG-C0001 to AG-C0035, ALP 240225, BET 240225 and ALP 240226, each once; no "Extra cylinders" sheet; the hidden About has format 'smart-fleet-day-end/2'.
+- Step 2: 0 differences.
+- Step 3: 422 DAY_SHEET_UNREADABLE "This file isn't the day-end sheet. Download today's sheet and try again."
+- Step 4: 422 DAY_SHEET_ROW_ERRORS with NUMBER_INVALID ("Don't change the Cylinder column.") and NOT_ON_LIST ("Not on your list. Add new cylinders in the app.").
+- Step 5: it still approves, and its extra line still registers.
+
+Spec: ADR-17; ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §10.2, §11.8 · Test file: `apps/api/test/inc3/dayend/day-end-units.spec.ts, apps/api/test/inc3/dayend/day-end.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. New cylinders are added in the shop app, so format 2 has no Extra sheet.
+
 ## SET · Pilot setup and reset
 
-The pilot setup and reset command line, the office-user command, opening balances and the two-shop leak test. 14 cases: P1 10 · P2 3 · P3 1.
+The pilot setup and reset command line, the office-user command, opening balances and the two-shop leak test. 15 cases: P1 10 · P2 4 · P3 1.
 
 ### SET-001 · The office-user command creates the two named super admins
 
@@ -12679,18 +15424,18 @@ Before: Setup run with --test on an empty database, with its console output capt
 Steps:
 
 1. Read the console output and the labels CSV.
-2. As Ahmed Gas, GET /api/v1/store/stock. As SA1, GET /api/v1/cylinders and GET /api/v1/cylinders/AG-C0001/history.
+2. As Ahmed Gas, GET /api/v1/store/stock. As SA1, GET /api/v1/cylinders, GET /api/v1/cylinders/AG-C0001/history and GET /api/v1/cylinder-makers.
 3. Read distributors.next_cylinder_no for Ahmed Gas. As SA1, GET /api/v1/audit-logs?action=pilot.setup.
 4. Search the API logs and the labels CSV for any of the printed passwords.
 
 Expect:
 
-- Step 1: one password for each new login (Owner, Ops, Ahmed Gas, Bilal Gas, Kashif, Imran). The labels CSV has 35 rows with QR values: AG-C0001 to AG-C0020 at 11.8 kg, AG-C0021 to AG-C0030 at 15 kg, and AG-C0031 to AG-C0035 at 45.4 kg.
-- Step 2: 35 full cylinders in Ahmed Gas Store (20 × 11.8 kg, 10 × 15 kg, 5 × 45.4 kg). Each has one REGISTERED event and the holder Ahmed Gas Store.
+- Step 1: one password for each new login (Owner, Ops, Ahmed Gas, Bilal Gas, Kashif, Imran). The labels CSV has 35 rows with QR values: AG-C0001 to AG-C0020 at 11.8 kg, AG-C0021 to AG-C0030 at 15 kg, and AG-C0031 to AG-C0035 at 45.4 kg, and the columns Maker, Serial, Test date and Tare kg (empty for these old-style labels).
+- Step 2: 35 full cylinders in Ahmed Gas Store (20 × 11.8 kg, 10 × 15 kg, 5 × 45.4 kg). Each has one REGISTERED event and the holder Ahmed Gas Store. The makers Alpha Cylinders (ALP) and Beta Cylinders (BET) are listed.
 - Step 3: next_cylinder_no is 36, and there is one pilot.setup audit row (actor SYSTEM).
 - Step 4: no password is found.
 
-Spec: ADR-13; ADR-22; API_CONTRACT §10.3, §9.2 (REGISTER), §9.5 (bulk-register), Appendix B (pilot.setup) · Test file: `apps/api/test/inc3/setup/pilot-cli.spec.ts, apps/api/test/inc3/setup/pilot-setup.e2e-spec.ts`
+Spec: ADR-13; ADR-22; API_CONTRACT §10.3, §9.2 (REGISTER), §9.5 (bulk-register), Appendix B (pilot.setup), §11.8 · Test file: `apps/api/test/inc3/setup/pilot-cli.spec.ts, apps/api/test/inc3/setup/pilot-setup.e2e-spec.ts`
 
 Note: No HTTP: the e2e test runs the CLI entry point against the e2e test database, then checks the result through the API.
 
@@ -12729,14 +15474,14 @@ Steps:
 
 1. Run: npm run pilot:reset -- --yes
 2. Count the rows. As SA1, GET /api/v1/admin/distributors/\<Live Gas>/wallet.
-3. Check the zones, cities, cylinder types, stations and settings.
+3. Check the zones, cities, cylinder types, cylinder makers, stations and settings.
 4. As SA1, GET /api/v1/audit-logs?action=pilot.reset.
 
 Expect:
 
 - Step 2: no rows are left for Ahmed Gas, Bilal Gas, their users, Kashif, Imran, LEA-101 and LEB-202, or for their customers, orders, lines, trips, stops, payments, ledger rows, cylinders, events, refills and day-end rows. The test data's audit rows are gone too, and Owner and Ops remain and can sign in.
 - Step 2: Live Gas's rows are identical to before, and its balance equals its ledger sum (integrity ok).
-- Step 3: unchanged.
+- Step 3: unchanged, the cylinder makers included.
 - Step 4: one pilot.reset row with actor System (cli:pilot-reset) and the rows deleted per table.
 
 Spec: API_CONTRACT §10.3 (pilot:reset), Appendix B (pilot.reset); DATA_MODEL §5.2 (isTest) · Test file: `apps/api/test/inc3/setup/pilot-cli.spec.ts, apps/api/test/inc3/setup/pilot-reset.e2e-spec.ts`
@@ -12802,6 +15547,7 @@ Steps:
 3. As Bilal Gas, POST /api/v1/orders { clientId: \<C1>, deliveryLocation: \<a pin in South>, deliveryLabel: "Test", lines: [{ cylinderTypeId: \<11.8 kg>, fullCount: 1, expectedReturnCount: 1 }] }.
 4. As Bilal Gas, POST /api/v1/orders/\<X1>/cancel { reasonCode: "OTHER", note: "Not mine" }.
 5. As Bilal Gas, POST /api/v1/store/scans for AG-C0001 (while it is on a van).
+6. As Bilal Gas, GET /api/v1/cylinder-makers; POST /api/v1/cylinders/register naming Ahmed Gas as the distributor, and registering ALP 240225 (Ahmed Gas's); GET ALP 240225's history and PATCH its stamps.
 
 Expect:
 
@@ -12810,8 +15556,9 @@ Expect:
 - Step 3: 404 CLIENT_NOT_FOUND. Nothing is deducted, and the balance stays Rs 0.
 - Step 4: 404, and X1 is unchanged.
 - Step 5: 409 SCAN_WRONG_OWNER.
+- Step 6: the same makers (ALP, BET) as every shop; naming a distributor is refused (400 NOT_ALLOWED on distributorId); ALP 240225 answers 409 CYLINDER_ALREADY_REGISTERED with mine false and no id or shop named; its history and stamps answer exactly as an unknown cylinder (404), and its stamps don't change.
 
-Spec: ADR-02; API_CONTRACT §3.2, §7.2, §7.4, §7.6, §9.4, §10.4 (two-distributor leak test) · Test file: `apps/api/test/inc3/setup/tenant-leak.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.2, §7.2, §7.4, §7.6, §9.4, §10.4 (two-distributor leak test); ADR-27; API_CONTRACT §11.8 · Test file: `apps/api/test/inc3/setup/tenant-leak.e2e-spec.ts`
 
 Note: Step 3 names a place (a pin in South, where Bilal Gas has a price) because an order needs an addressId or a deliveryLocation: the customer is the only thing wrong with it.
 
@@ -12857,9 +15604,33 @@ Spec: ADR-08; owner decision 2026-10-26 (one delivery cost per order); API_CONTR
 
 Note: pilot/test.json, pilot/rehearsal.json and docs/pilot/pilot-setup.sample.json carry one amount per price and no sizes. Not automated yet.
 
+### SET-015 · The setup file adds makers and registers listed cylinders with their stamps; a re-run changes nothing
+
+**P2** · AUTO-API · Inc 3 · Role: Ops (engineering)
+
+Before: An empty test database and a setup file with makers [Alpha Cylinders (ALP), Beta Cylinders (BET)] and, for Ahmed Gas, a listed stock form: ALP 240225 and BET 240225 (11.8 kg, test date 2025-12, tare 13.5 and 13.8).
+
+Steps:
+
+1. Run setup with the file (without --test). Read the console output and the labels CSV.
+2. As SA1, GET /cylinder-makers and GET /cylinders/ALP%20240225/history.
+3. Run setup again with the same file.
+4. Run it with a stock-by-count form and no --test; with a shop whose code is a maker's short name; with a listed cylinder another shop already has.
+
+Expect:
+
+- Step 1: the makers are added and the two cylinders registered in Ahmed Gas Store (REGISTERED, source REGISTRATION; audit actor System cli:pilot-setup); the labels CSV adds the columns Maker, Serial, Test date ('12.25') and Tare kg.
+- Step 2: both makers; the history titled 'ALP 240225' with its stamps.
+- Step 3: nothing changes.
+- Step 4: each run is refused before writing: the count form at stock.\<i>.count (NOT_ALLOWED: "Stock by count makes old-style labels. List each cylinder, or add them in the shop app."), the shop code naming the shop, and the cylinder naming stock[i].cylinders[j].
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); API_CONTRACT §10.3, §11.8 · Test file: `apps/api/test/inc3/setup/pilot-cli.spec.ts, apps/api/test/inc3/setup/pilot-setup.e2e-spec.ts, packages/shared-validation/src/__tests__/pilot-schema-b1208.spec.ts`
+
+Note: Batch 2026-12-08, change 8. The test files pilot/test.json and pilot/rehearsal.json keep the count form (they run with --test) and add the two makers.
+
 ## UXQ · UI and UX quality
 
-Loading, empty, error and no-signal states, plain words, touch sizes, large text, layouts and keyboard use in all three apps. 34 cases: P1 1 · P2 26 · P3 7.
+Loading, empty, error and no-signal states, plain words, touch sizes, large text, layouts and keyboard use in all three apps. 37 cases: P1 1 · P2 29 · P3 7.
 
 ### UXQ-001 · Shop app main screens show loading, empty, error-with-retry and success states
 
@@ -13450,7 +16221,7 @@ Before: A 360 × 640 dp phone, then the same phone at the largest font. UX_PRINC
 
 Steps:
 
-1. Open every shop screen: Sign in, Wrong app, Update the app, Home, the menu, Add money (3 steps and the status), History, Customers, Add customer (2 steps), New order (3 steps), the "Deliver to" sheet, New address, My orders, Order detail and its cancel sheet, Profile, Help, Refills and New refill, and the sign-out and leave-without-saving sheets.
+1. Open every shop screen: Sign in, Wrong app, Update the app, Home, the menu, Add money (3 steps and the status, also in its "Screenshot needed" state), History and its Top-ups list with the "Screenshot needed" chip, Home's "Screenshot needed" row, History, Customers, Add customer (2 steps), New order (3 steps), the "Deliver to" sheet, New address, My orders, Order detail and its cancel sheet, Profile, Help, Refills and New refill, and the sign-out and leave-without-saving sheets.
 2. On each, see every state: the skeleton, empty, the error with Try again, no connection ("No connection", "Saved …", "Nothing saved yet."), a button's own "Not sent. Tap again." line, and success.
 3. Answer the 12 checks of UX_PRINCIPLES §10 for each screen, counting the fixed words.
 
@@ -13496,7 +16267,7 @@ Before: Chrome at 1366 × 768 and at 1024 × 768. UX_PRINCIPLES §10 and §6 at 
 
 Steps:
 
-1. Open every page and drawer: Sign-in, Today, Top-ups and the review drawer with its approve and reject dialogs, Wallets and a wallet page with the correction, Delivery prices and the price drawer, Distributors (list, add drawer, page and its dialogs), Orders (board, drawer, assign, cancel, could not deliver, mark delivered), Expenses (page, drawer, types, fuel logs), Settings and the save review, the Activity log, and the legacy pages.
+1. Open every page and drawer: Sign-in, Today, Top-ups (with a "No screenshot" row) and the review drawer with its approve and reject dialogs (also waiting for the screenshot), Wallets and a wallet page with the correction, Delivery prices and the price drawer, Distributors (list, add drawer, page and its dialogs), Orders (board, drawer, assign, cancel, could not deliver, mark delivered), Expenses (page, drawer, types, fuel logs), Settings and the save review, the Activity log, and the legacy pages.
 2. On each, see every state: the skeleton, empty, the error (with and without the server), stale ("No connection." and "Not updated since …"), and success (the toast and the tinted row).
 3. Answer the 12 checks of UX_PRINCIPLES §10 for each page at both widths, counting the fixed words outside the tables.
 
@@ -13568,7 +16339,7 @@ Before: The Inc 2 apps (0.2.0) on pilot phones, outdoors in daylight. A trip wit
 
 Steps:
 
-1. Open every Inc 2 scan screen: Load, the visit (on the way, deliver, take back, done), the No label sheet, the short take-back sheet, Could not deliver, Unload and Finish trip on the driver app; Receive from driver (the list and the scan) on the shop app.
+1. Open every Inc 2 scan screen: Load, the visit (on the way, deliver, take back, done), the No label sheet, the short take-back sheet, Could not deliver, Unload and Finish trip, the "Which maker?" sheet and "Type serial" on the driver app; Receive from driver (the list and the scan) on the shop app.
 2. On each, scan good, already scanned and refused cylinders, and one with no signal.
 3. Answer the 12 checks of UX_PRINCIPLES §10 for each screen.
 
@@ -13577,6 +16348,7 @@ Expect:
 - Every screen answers Yes to all 12 checks; the review lists any screen and the check numbers that fail.
 - Both apps' scan screens follow one order: the count, the camera, the strip (its idle text is the hint), the size lines, the rare actions, then one footer button; "Not saved: N" comes with one Retry.
 - Every scan gives a strip and a buzz, never a pop-up; "X of Y" always matches the server; the footer names the next step and never starts with "Next:".
+- Strips name a cylinder by its label: "ALP 240225 · 11.8 kg loaded", or the old label "AG-C0001 · 11.8 kg loaded".
 
 Spec: UX_PRINCIPLES §10, §9.2 (Scan feedback); UX_MOBILE §7.1, §7.2, §7.3, §7.4
 
@@ -13622,9 +16394,75 @@ Spec: UX_PRINCIPLES §5.1; CUSTOMER_PAGE §6 (call rows) · Test file: `apps/api
 
 Note: Regression case for review23 finding ux-11 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 ux-11 …". Before the fix "Bilal Khan · 0302 3334455" could wrap as "0302" / "3334455" at font 1.3, easy to misread or mistype.
 
+### UXQ-035 · The batch's new driver screens pass the Definition of simple
+
+**P2** · MAN-DRIVER · Inc 2 · Role: UX reviewer with the driver app (Kashif)
+
+Before: The driver app 0.1.2 on a pilot phone (360 × 640 dp, then the largest font), outdoors in daylight. UX_PRINCIPLES §10 (the checklist) and §6 (word budgets) at hand.
+
+Steps:
+
+1. Open every new or changed driver screen: Load with a joining customer, the trip with visits in any order, Visit (Deliver with Undo and undo mode, the give-short sheet, Take back with Edit), Customer's OK (each phase, Send to, Someone else, Finish without answer), the Finish trip sheet, the mid-trip Unload, Which maker? and Type serial.
+2. On each, see every state: loading, refused, no signal, done.
+3. Answer the 12 checks of UX_PRINCIPLES §10 for each screen, counting the fixed words.
+
+Expect:
+
+- Every screen answers Yes to all 12 checks; the review lists any screen and the check numbers that fail.
+- One main button per screen; Customer's OK in WAITING stays within about 20 fixed words (the phone maximum is 25); taps over typing (chips, sheets, pickers), never a sheet on a sheet.
+- No new colours or fonts; errors in plain words with a retry; no code, UUID or "Rs.".
+
+Spec: UX_PRINCIPLES §10, §6, §5; UX_MOBILE §7.1, §7.2
+
+Note: Batch 2026-12-08, changes 1 to 9. UXQ-032 covers the Inc 2 scan screens this batch changes.
+
+### UXQ-036 · The batch's new shop screens pass the Definition of simple
+
+**P2** · MAN-SHOP · Inc 2 · Role: UX reviewer with the shop app (Ahmed Gas)
+
+Before: The shop app 0.1.2 on a pilot phone (360 × 640 dp, then the largest font). UX_PRINCIPLES §10 and §6 at hand.
+
+Steps:
+
+1. Open every new or changed shop screen: Home (problems row, "Screenshot needed", the Cylinders tile), Tell us you paid and the top-up status (needs a screenshot), History › Top-ups, Add customer and Edit customer (second number, Other people), Customers, the order card (view-only, the visit lines, "Customer's number looks wrong · Fix it"), Customer problems (every kind), Cylinders, Add cylinders (batch, scan, Fix, the month sheet).
+2. On each, see every state: loading, empty, error with Try again, no signal and success.
+3. Answer the 12 checks of UX_PRINCIPLES §10 for each screen.
+
+Expect:
+
+- Every screen answers Yes to all 12 checks; the review lists any screen and the check numbers that fail.
+- One main button per screen (the order card has none); within the word budgets; taps over typing except names, numbers, notes, serials and tare.
+- No new colours; no banned word, code or "Rs."; every target at least 48 dp.
+
+Spec: UX_PRINCIPLES §10, §6, §5; UX_MOBILE §7.3
+
+Note: Batch 2026-12-08, changes 1 to 9. UXQ-027 covers the shop screens of Inc 1.
+
+### UXQ-037 · The batch's new office pages and dialogs pass the Definition of simple
+
+**P2** · MAN-WEB · Inc 2 · Role: UX reviewer on the website (Owner)
+
+Before: Chrome at 1366 × 768 and at 1024 × 768. UX_PRINCIPLES §10 and §6 at hand.
+
+Steps:
+
+1. Open every new or changed office page and dialog: Assign driver ("loading here"), the order drawer (Same trip, short lines, Customer answer, Resend link…, Make a new link…, Test text reply…, Sends, Text replies, second number), Customer problems (every kind), Mark delivered… (fewer, pick the maker), Cylinders & labels (In stores, Add cylinders, Stickers, Makers), Find cylinder (Stamps), Top-ups (no screenshot), Today and Settings (the new rows).
+2. On each, see every state: skeleton, empty, error, stale and success.
+3. Answer the 12 checks of UX_PRINCIPLES §10 for each page at both widths.
+
+Expect:
+
+- Every page answers Yes to all 12 checks; the review lists any page and the check numbers that fail.
+- One primary per page or dialog; about 40 fixed words outside the tables; nothing scrolls sideways at 1024 × 768.
+- No new colours; no banned word, code or "Rs."; the website never says "shop" in its own labels.
+
+Spec: UX_PRINCIPLES §10, §8, §6, §5; UX_ADMIN §1.3
+
+Note: Batch 2026-12-08, changes 1 to 9. UXQ-029 covers the website's Inc 1 pages.
+
 ## MIG · Migrations and data safety
 
-The migration baseline, the inc1a and inc1b migrations with their pre-checks and backfills, backups, and test/live separation. 21 cases: P1 19 · P2 2 · P3 0.
+The migration baseline, the inc1a and inc1b migrations with their pre-checks and backfills, the later migrations (the owner batch's owner_batch_1208 among them), backups, and test/live separation. 25 cases: P1 23 · P2 2 · P3 0.
 
 ### MIG-001 · A fresh database migrates from empty to the current schema with no drift
 
@@ -13863,12 +16701,14 @@ Steps:
 2. Run it again with ALLOW_DEMO_SEED=true.
 3. Record the counts and balances again.
 4. Run npm run seed with APP_ENV=production.
+5. On a clean test database, run npm run seed; rename ALP as the office would; run it again.
 
 Expect:
 
 - Steps 1–2: a non-zero exit with the message "replaced by the pilot setup script (Inc 3)".
 - Step 3: nothing added or changed: the same distributors, balances, ledger rows, orders and users.
 - Step 4: exit 1 with "seed.ts is for development and test servers"; no user row changes (a suspended seeded super admin stays SUSPENDED).
+- Step 5: exit 0 with "Seeded cylinder makers: ALP Alpha Cylinders, BET Beta Cylinders"; the second run adds nothing and changes neither maker (the rename stays, the ids are the same).
 
 Spec: DATA_MODEL §2.5 (Seeds); API_CONTRACT §3.7 (ALLOW_DEMO_SEED refused in production), §10.3 (demo-seed.ts retired) · Test file: `apps/api/test/migrations/seeds.e2e-spec.ts`
 
@@ -14100,9 +16940,107 @@ Expect:
 - Step 4: the cancel returns the stored Rs 330, not Rs 250.
 - Step 5: the ledger sum equals the balance.
 
-Spec: ADR-07; ADR-08; owner decision 2026-10-26 (one delivery cost per order; placed orders keep their cost); DATA_MODEL §2, §3.3 · Test file: `apps/api/test/migrations/flat-delivery-cost.e2e-spec.ts`
+Spec: ADR-07; ADR-08; owner decision 2026-10-26 (one delivery cost per order; placed orders keep their cost); DATA_MODEL §2, §3.3 · Test file: `apps/api/test/migrations/flat-delivery-cost-contracts.spec.ts, apps/api/test/migrations/flat-delivery-cost.e2e-spec.ts`
 
-Note: The migration suites build their scratch databases from the earlier migrations (apps/api/test/migrations). Rs 330 is a cost of the old rule (Rs 250 + 2 × Rs 40); no new order can cost it. On live the per-size table is still empty when the migration drops it: release 2 creates and drops it in the same deploy. Not automated yet.
+Note: The migration suites build their scratch databases from the earlier migrations (apps/api/test/migrations). Rs 330 is a cost of the old rule (Rs 250 + 2 × Rs 40); no new order can cost it. On live the per-size table is still empty when the migration drops it: release 2 creates and drops it in the same deploy.
+
+### MIG-022 · The cylinder identity migration: makers, stamps and the maker + serial key, with nothing else changed
+
+**P1** · AUTO-API · Inc 2 · Role: Developer; Ops (migration test)
+
+Before: A database at the flat-cost release (df24823) with Increment 2 and 3-shaped data, and a fresh empty database; both run the owner_batch_1208 migration.
+
+Steps:
+
+1. Read the migration file.
+2. Migrate the fresh database and compare it with schema.prisma.
+3. Migrate the old database; compare every cylinder row with before.
+4. Run the backfills again.
+5. Try raw inserts that break each new cylinder CHECK; insert two cylinders with one serial and two makers, then the same maker twice.
+
+Expect:
+
+- Step 1: it is the newest migration, right after flat_delivery_cost, UTF-8 without a BOM, with its header and its four sections in order; it uses no new enum value as a literal.
+- Step 2: no drift: the cylinder_makers table, the stamp columns, the maker + serial key and their CHECKs; serial is no longer unique and qr_code may be NULL.
+- Step 3: every cylinder keeps its old label (no maker, no stamps), and nothing else changed; no money moved.
+- Step 4: nothing changes.
+- Step 5: each CHECK refuses its insert; one serial may repeat across makers, but maker + serial is unique.
+
+Spec: ADR-27; owner decision 2026-12-08 (change 8); DATA_MODEL §5.8; API_CONTRACT §11.8 · Test file: `apps/api/test/migrations/owner-batch-1208-contracts.spec.ts, apps/api/test/migrations/owner-batch-1208.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 8. One migration for the whole batch: MIG-022 to MIG-025 are four describe blocks of one suite, plus the file's contract test.
+
+### MIG-023 · The visit migration adds the "given fewer" and take-back reasons and copies the old reasons
+
+**P1** · AUTO-API · Inc 2 · Role: Developer; Ops (migration test)
+
+Before: A database at the flat-cost release with finished visits whose stop notes carry a takeBackShort reason (and one note that isn't JSON).
+
+Steps:
+
+1. Migrate it with owner_batch_1208.
+2. Read the orders' new reason columns.
+3. Run the backfill again.
+4. Try a raw insert of a note without its reason code.
+
+Expect:
+
+- Step 1: the four order columns and their CHECKs exist; CUSTOMER_HAD_NONE is an alert type.
+- Step 2: each order's newest finished short take-back reason is copied from its stop notes, exactly; the non-JSON note is skipped.
+- Step 3: nothing changes.
+- Step 4: refused: a note needs its reason code.
+
+Spec: ADR-26; owner decision 2026-12-08 (changes 2 and 3); DATA_MODEL §5.8; API_CONTRACT §11.2, §11.3 · Test file: `apps/api/test/migrations/owner-batch-1208.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 2. Backfill B1 of the one migration.
+
+### MIG-024 · The confirmation migration adds sends by role and the no-answer columns, with backfill
+
+**P1** · AUTO-API · Inc 2 · Role: Developer; Ops (migration test)
+
+Before: A database at the flat-cost release with Increment 2 confirmation data: shop shares (WhatsApp, other app, copy), a system text and an office copy.
+
+Steps:
+
+1. Migrate it with owner_batch_1208.
+2. Read outbound_messages.sent_by_role and the confirmations' no-answer columns.
+3. Run the backfill again.
+4. Try raw inserts that break the no-answer CHECK and the sender CHECK.
+
+Expect:
+
+- Step 1: the no-answer columns, the sender column (its CHECK NOT VALID) and the reply index exist.
+- Step 2: each shop or office message names its sender's role; the system text stays NULL; no link is marked as not answered.
+- Step 3: nothing changes.
+- Step 4: the no-answer mark is set together: a DRIVER mark needs its user and a LINK_EXPIRED mark has none.
+
+Spec: ADR-15; owner decision 2026-12-08 (changes 4 and 6); DATA_MODEL §5.8; API_CONTRACT §11.4, §11.6 · Test file: `apps/api/test/migrations/owner-batch-1208.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 4. Backfill B2 of the one migration.
+
+### MIG-025 · The contacts migration adds second numbers, other people, recipients and replies
+
+**P1** · AUTO-API · Inc 2 · Role: Developer; Ops (migration test)
+
+Before: A database at the flat-cost release with answered, pending and expired confirmations.
+
+Steps:
+
+1. Migrate it with owner_batch_1208.
+2. Read the new tables and columns, and the answered confirmations.
+3. Run the backfill again.
+4. Try raw inserts that break each new CHECK.
+
+Expect:
+
+- Step 1: client_contacts, confirmation_recipients and inbound_messages exist with their keys and RESTRICT foreign keys, and clients.second_phone with its CHECK.
+- Step 2: answer_source is 'LINK' exactly on the answered rows; nothing else is filled.
+- Step 3: nothing changes.
+- Step 4: each CHECK refuses its insert (for example a second number equal to the main number).
+
+Spec: ADR-24; ADR-25; owner decision 2026-12-08 (changes 5 and 7); DATA_MODEL §5.8; API_CONTRACT §11.5, §11.7 · Test file: `apps/api/test/migrations/owner-batch-1208.e2e-spec.ts`
+
+Note: Batch 2026-12-08, change 7. Backfill B3 of the one migration.
 
 ## RHS · Rehearsal day (dry run)
 
@@ -14114,17 +17052,18 @@ The rehearsal is one ordered script on the test server. Do the steps in order. E
 
 **P1** · MAN-OPS · Inc 3 · Role: Rehearsal lead; Super admin (Owner)
 
-Before: The test server runs the Inc 3 release. The day before, engineering ran setup with --test from the rehearsal file (the standard test data without customers Sana and Usman), and Ahmed Gas's opening balance of Rs 5,000 was recorded.
+Before: The test server runs the Inc 3 release with the owner batch of 2026-12-08, and every phone runs its JS (0.1.2). The day before, engineering ran setup with --test from the rehearsal file (the standard test data without customers Sana and Usman), and Ahmed Gas's opening balance of Rs 5,000 was recorded.
 
 Steps:
 
 1. Get the devices ready: the shop phone (Ahmed Gas); two driver phones (Kashif, Imran); two team phones with WhatsApp playing the customers Sana and Usman; a laptop for Owner and Ops.
 2. Get the printed "bank list" ready. It stands in for the company bank app, because the test account is a dummy. It has one line: reference TESTREF001, Rs 2,000, today at 09:05.
 3. Laptop: sign in as Owner. Look at the badge and the browser tab title.
-4. Laptop: open Settings. Check that automatic driver assignment is off, "When delivery counts as started" is "First load scan at the store", the refill delivery cost is Off, customer confirmation is On, the day-end sheet is On and "New day starts at" is 3 am.
+4. Laptop: open Settings. Check that automatic driver assignment is off, "When delivery counts as started" is "First load scan at the store", the refill delivery cost is Off, customer confirmation is On (Customer messages: "Driver sends per order" 5, "Text the link at delivery" Off, "Text replies" On, "Not confirmed at trip end" Off), the day-end sheet is On and "New day starts at" is 3 am.
 5. Laptop: open Wallets, then Delivery prices for Ahmed Gas.
 6. Phones: sign in to the shop app as Ahmed Gas, and to the driver app as Kashif and as Imran. Read the first screen on each.
 7. Laptop: open Find cylinder (the search box at the top of the menu) for AG-C0001 and AG-C0035. Shop phone: open the store stock.
+8. Laptop: open Cylinders & labels, then Makers. Ask engineering to confirm the server isn't production and texts use the mock company. Read the app chips of Kashif, Imran and Ahmed Gas. Shop phone: open the gallery.
 
 Expect:
 
@@ -14135,10 +17074,11 @@ Expect:
 - Step 6: each app opens on its own home, with no "Wrong app" or "Update the app" screen. Shop: "Salam, Ahmed Gas", Balance Rs 5,000 and no "Being checked" row.
 - Step 6: drivers see "Nothing to do." and "New trips and refills appear by themselves.", and the van rows read "LEA-101" / "No cylinders" and "LEB-202" / "No cylinders".
 - Step 7: both cylinders are in Ahmed Gas Store, and the stock is 35 full: 20 × 11.8 kg, 10 × 15 kg and 5 × 45.4 kg.
+- Step 8: Makers lists Alpha Cylinders (ALP) and Beta Cylinders (BET); "Test text reply…" will show on delivered orders; each chip shows the JS 0.1.2; a test screenshot is in the gallery.
 
 **GO / NO-GO:** GO only if every item matches. Otherwise stop and fix it before step 2.
 
-Spec: README Increment 3 exit; API_CONTRACT §10.3, §6; UX_ADMIN §2.10 (EnvBadge), §2.8, §2.6, §2.3; UX_MOBILE S2, §7.2 (R2)
+Spec: README Increment 3 exit; API_CONTRACT §10.3, §6; UX_ADMIN §2.10 (EnvBadge), §2.8, §2.6, §2.3; UX_MOBILE S2, §7.2 (R2); API_CONTRACT §11.5, §11.6, §11.8, §11.9
 
 Note: If the owner drops customer confirmation, skip the confirmation parts of steps 12 and 14. The go/no-go then needs every delivery finished with matching scans.
 
@@ -14146,28 +17086,30 @@ Note: If the owner drops customer confirmation, skip the confirmation parts of s
 
 **P1** · MAN-SHOP · Inc 3 · Role: Distributor (Ahmed Gas)
 
-Before: Step 1 passed. The rehearsal lead has "paid" Rs 2,000 (the bank list line TESTREF001).
+Before: Step 1 passed. The rehearsal lead has "paid" Rs 2,000 (the bank list line TESTREF001). A test screenshot is in the shop phone's gallery (P0).
 
 Steps:
 
 1. Shop phone: on Home, tap "Add money".
 2. Tap "Rs 2,000" and tap Next.
 3. Choose "Bank app", read the account card, then tap "I've paid".
-4. Fill in Name on the account "Ahmed Gas"; no transaction ID. Tap "Send for checking".
-5. Go back to Home.
-6. On purpose, repeat steps 1 to 4 once more with the same details (a mistaken second request).
+4. Fill in Name on the account "Ahmed Gas"; no transaction ID and no screenshot. Tap "Send for checking".
+5. On the status screen, tap "Add screenshot" and pick the test screenshot.
+6. Go back to Home.
+7. On purpose, repeat steps 1 to 4 once more with the same details, this time adding the screenshot on "Tell us you paid" (a mistaken second request).
 
 Expect:
 
 - Step 2: "Money is checked 9 am to 9 pm." under the chips.
 - Step 3: "Pay Rs 2,000" with the account name "Smart Fleet (Pvt) Ltd" and the IBAN "PK00 TEST 0000 0000 0000 0000" with "Copy IBAN", under the strip "Test server · test money only" ("Training · test money only" only if the rehearsal runs on a training server).
-- Step 4: the line "Rs 2,000 · Bank app" at the top; "Sending…", then the toast "Sent for checking". The status screen shows Rs 2,000 as "Being checked" (AG-T001).
-- Step 5: Balance Rs 5,000 and "Being checked Rs 2,000".
-- Step 6: a second request, AG-T002 for Rs 2,000, "Being checked". Home shows "Being checked Rs 4,000".
+- Step 4: the line "Rs 2,000 · Bank app" at the top; "Sending…", then the toast "Sent. Now add the screenshot." The status screen shows Rs 2,000 (AG-T001) with the chip "Screenshot needed" and the main button "Add screenshot".
+- Step 5: "Uploading…", then the toast "Screenshot added" and the chip "Being checked".
+- Step 6: Balance Rs 5,000 and "Being checked Rs 2,000".
+- Step 7: a second request, AG-T002 for Rs 2,000, "Being checked". Home shows "Being checked Rs 4,000".
 
-**GO / NO-GO:** GO only if the balance is still Rs 5,000: money is added only by the office.
+**GO / NO-GO:** GO only if both requests are being checked, each with its screenshot, and the balance is still Rs 5,000: money is added only by the office.
 
-Spec: ADR-09; API_CONTRACT §7.9; UX_MOBILE S2, S3, S4, S5, S6, §2.2 (EnvBanner)
+Spec: ADR-09; API_CONTRACT §7.9; UX_MOBILE S2, S3, S4, S5, S6, §2.2 (EnvBanner); API_CONTRACT §11.9
 
 Note: The top-up numbers assume a fresh setup.
 
@@ -14187,6 +17129,7 @@ Steps:
 
 Expect:
 
+- Step 1: both requests are listed with "Review": no "No screenshot" row.
 - Step 2: the Toast "Rs 2,000 added to Ahmed Gas wallet. Balance now: Rs 7,000."
 - Step 3: refused at the reference field: "Already used for AG-T001 (Ahmed Gas). Check it, or reject as a duplicate." Nothing is added.
 - Step 4: AG-T002 moves to the Rejected tab.
@@ -14210,7 +17153,7 @@ Steps:
 1. Shop phone: start adding a new customer. Name "Sana", Mobile number "300 1234567" (after the fixed +92) and House and street. Tap Next.
 2. Drop the pin at Sana's test address in zone North.
 3. Tap "Save customer".
-4. Add "Usman" with his test number and House and street, with the pin in zone South. Read the line under the map, then save.
+4. Add "Usman" with his test number and House and street; under "+ Add more" type the second number 0345 1000001 (Kashif's), then change it to 0321 7650000. Put the pin in zone South, read the line under the map, then save.
 5. Start adding "Test East" with the pin in East. Move the pin to the Outside point. Go back without saving.
 
 Expect:
@@ -14218,14 +17161,14 @@ Expect:
 - Step 1: the number shows as "300 1234567" after the +92.
 - Step 2: "Checking delivery area…", then "Delivery cost Rs 250" with no second line.
 - Step 3: the Toast "Customer saved".
-- Step 4: "Delivery cost Rs 400" with no second line. Usman is saved.
+- Step 4: Kashif's number is refused under the field: "This is a staff number. Use the customer's own number." Then "Delivery cost Rs 400" with no second line, and Usman is saved with the second number 0321 7650000.
 - Step 5: East shows "No delivery price here yet." with "Call office". Outside shows "Outside our delivery area. Move the pin." "Save customer" is disabled in both.
 
-**GO / NO-GO:** GO only if both customers are saved in the right zone and neither blocked spot could be saved.
+**GO / NO-GO:** GO only if both customers are saved in the right zone, Usman with his second number, and neither blocked spot could be saved.
 
-Spec: ADR-08; API_CONTRACT §7.4, §7.5; UX_MOBILE S8
+Spec: ADR-08; API_CONTRACT §7.4, §7.5; UX_MOBILE S8; API_CONTRACT §11.7
 
-Note: 0300 1234567 is the standard placeholder number. Sana's links go to the team phone playing her (step 12).
+Note: 0300 1234567 is the standard placeholder number. Sana's links go to the team phone playing her (step 12). 0321 7650000 (U2) is a team phone that is not a login; it plays Usman's second number in step 12.
 
 ### RHS-005 · Rehearsal step 5 · Ahmed Gas places four orders, and each cost is taken at once
 
@@ -14296,13 +17239,13 @@ Steps:
 Expect:
 
 - Step 2: "Starts at: Ahmed Gas Store" with no store picker. The driver cards show "Kashif" with "Van LEA-101" and "Imran" with "Van LEB-202", each with one chip. The toast "AG-0001 assigned to Kashif", and the drawer closes.
-- Step 3: all four show "Driver assigned".
+- Step 3: for AG-0002, Kashif is listed first with "Van LEA-101 · loading here", the button reads "Add to Kashif's trip" and the toast "AG-0002 added to Kashif's trip"; AG-0004 joins Imran's trip the same way ("Add to Imran's trip"). All four show "Driver assigned".
 - Step 4: each driver's Today shows one trip, "Deliver to 2 customers": Kashif's with "6 cylinders · load at Ahmed Gas Store", Imran's with "2 cylinders · load at Ahmed Gas Store"; the footer reads "Start trip".
 - Step 5: all four show "Driver assigned" and no cost chip (active rows have none; the costs show on each order and in History). Balance Rs 5,700.
 
 **GO / NO-GO:** GO only if both trips start at Ahmed Gas Store and carry only Ahmed Gas orders.
 
-Spec: ADR-01; ADR-12; API_CONTRACT §7.6 (assign-driver), §9.5 (assign-driver v2); UX_ADMIN §2.5; UX_MOBILE §7.2 (R2)
+Spec: ADR-01; ADR-12; API_CONTRACT §7.6 (assign-driver), §9.5 (assign-driver v2); UX_ADMIN §2.5; UX_MOBILE §7.2 (R2); API_CONTRACT §11.1
 
 ### RHS-008 · Rehearsal step 8 · Cancelling before loading returns the cost once
 
@@ -14341,7 +17284,7 @@ Steps:
 2. Scan AG-C0001 and AG-C0002 (11.8 kg), AG-C0031 (45.4 kg), then AG-C0021 and AG-C0022 (15 kg).
 3. Turn on airplane mode, then scan AG-C0023.
 4. Turn airplane mode off and tap "Retry".
-5. The camera has stopped at "All 6 loaded": tap "Type number", type 3 and tap "Load".
+5. The camera has stopped at "All 6 loaded": tap "Type serial", type 3 and tap "Load".
 6. Tap "Done loading".
 7. Shop phone: open AG-0001 (Sana). Tap "Cancel · no refund", read the sheet, then close it without confirming.
 
@@ -14396,49 +17339,51 @@ Steps:
 1. At Sana's: open "Deliver to Sana", tap "I've arrived", then scan AG-C0001, AG-C0002 and AG-C0031.
 2. Take back: tap "No label". Add 11.8 kg · Empty · 2 and 45.4 kg · Part-filled · 1, then save.
 3. Tap "Finish visit".
-4. At Usman's: tap "I've arrived" and deliver AG-C0021, AG-C0022 and AG-C0023. Take back with "No label": 15 kg · Empty · 2 and 15 kg · Full · 1. Tap "Finish visit".
+4. At Usman's: tap "I've arrived" and deliver AG-C0021 and AG-C0022. Kashif scans AG-C0023 before handing it over: tap Undo on its row and scan it again; then scan it when he hands it over. Take back with "No label": 15 kg · Empty · 2 and 15 kg · Full · 1. Tap "Finish visit".
 5. Shop phone: open AG-0001 (Sana) and AG-0002 (Usman).
 
 Expect:
 
-- Step 1: the lines "11.8 kg · 0 of 2" and "45.4 kg · 0 of 1" reach "2 of 2" and "1 of 1", and the visit moves on to "Take back from Sana" by itself. "Could not deliver" is disabled once the first cylinder is given.
-- Step 3: "Visit done", then "Gave 3 · Took back 3" and, on the next line, "2 empty · 1 part-filled · 0 full".
-- Step 4: "Gave 3 · Took back 3" and "2 empty · 0 part-filled · 1 full".
+- Step 1: the lines "11.8 kg · 0 of 2" and "45.4 kg · 0 of 1" reach "2 of 2" and "1 of 1", and the visit moves on to "Take back from Sana" by itself. "Could not deliver" is locked once the first cylinder is given, with "Undo the delivered ones to use this."
+- Step 3: the visit closes and "Ask Sana to confirm" opens (its sends are step 12); the visit reads "Visit done", "Gave 3 · Took back 3" and, on the next line, "2 empty · 1 part-filled · 0 full".
+- Step 4: Undo asks for the scan ("Scan AG-C0023 to put it back on the van."); after it, the toast "AG-C0023 back on the van" and AG-C0023 leaves the Delivered list; the next scan delivers it again. Then "Gave 3 · Took back 3" and "2 empty · 0 part-filled · 1 full".
 - Step 5: both "Delivered". The cost lines are unchanged ("Delivery cost Rs 250 · paid when the order was placed"), and the balance stays Rs 5,950.
 
-**GO / NO-GO:** GO only if both orders are Delivered with every cylinder scanned, and no money moved.
+**GO / NO-GO:** GO only if both orders are Delivered with every cylinder scanned, AG-C0023's history shows the undo, and no money moved.
 
-Spec: ADR-07; ADR-13; API_CONTRACT §9.2 (HANDOVER), §9.3 (unlabelled-returns, finish); UX_MOBILE §7.2 (R5), §7.3 (S14)
+Spec: ADR-07; ADR-13; API_CONTRACT §9.2 (HANDOVER), §9.3 (unlabelled-returns, finish); UX_MOBILE §7.2 (R5), §7.3 (S14); ADR-26; API_CONTRACT §11.2
 
-### RHS-012 · Rehearsal step 12 · Customers answer by link, and a problem goes to the office's list
+Note: With customer confirmation on, "Finish visit" opens the "Customer's OK" step: Kashif sends each link at the door, as step 12 (RHS-012) describes, before going on.
 
-**P1** · MAN-PAGE · Inc 3 · Role: Distributor (Ahmed Gas); Customers (team phones); Super admin (Ops)
+### RHS-012 · Rehearsal step 12 · Kashif sends each customer's link at the door, and a problem goes to the office's list
 
-Before: Step 11 done. Customer confirmation is on, with the mock messaging provider.
+**P1** · MAN-PAGE · Inc 3 · Role: Driver (Kashif); Customers (team phones); Super admin (Ops); Distributor (Ahmed Gas)
+
+Before: Step 11 under way: customer confirmation is on, with the mock SMS company (no text leaves the test server). Usman's second number 0321 7650000 is a team phone (step 4).
 
 Steps:
 
-1. Shop phone: open AG-0001 (Sana) and find the "Customer answer" card. Tap "Other ways", then "Copy message", and send it on WhatsApp to the team phone playing Sana.
+1. At Sana's door, right after "Finish visit": on "Ask Sana to confirm", tap "Send on WhatsApp" and send the message to the team phone playing Sana.
 2. Sana's phone: open the link, read the page, then tap "All received".
-3. Shop phone: open AG-0002 (Usman). Copy the message the same way and send it to the team phone playing Usman.
-4. Usman's phone: open the link, tap "Other problem", write "Seal missing on one cylinder" and tap Send.
+3. At Usman's door, after "Finish visit": tap "Send to", pick "Second number", then tap "Text message".
+4. Laptop (Ops): open AG-0002 (Usman). Use "Test text reply…" from 0321 7650000 with "4 Seal missing on one cylinder".
 5. Laptop (Ops): open Customer problems. Use "Mark as sorted…" on the row, with the note "Called Usman, seal replaced".
-6. Shop phone: look at both cards and the balance.
+6. Shop phone: open AG-0001 and AG-0002 and look at both cards, and at the balance.
 
 Expect:
 
-- Step 1: the card shows the chip "Waiting for customer" and "Link not sent yet · Sana, 0300 1234567". Then the toast "Message copied".
-- Step 2: the page "Did you get your delivery?" from Ahmed Gas, under the strip "Test only · not a real delivery". The summary table: "Delivered" "2 × 11.8 kg" and "1 × 45.4 kg"; "Taken back" "2 × 11.8 kg" with the tag "Empty" and " · no label", and "1 × 45.4 kg" with the tag "Part-filled" and " · no label".
-- Step 2: after the tap, "Thank you!" and "We told Ahmed Gas you got everything."
-- Step 4: "We sent your message to Ahmed Gas. They may call you."
-- Step 5: one row for AG-0002, with the chip "Customer sent a note" and the note. After marking it sorted it leaves the open list. No money choice appears anywhere.
-- Step 6: AG-0001 shows "Customer: all received". AG-0002 shows "Customer sent a note" with the note (its line "The office will look into it." went when the office sorted it). The balance stays Rs 5,950.
+- Step 1: WhatsApp opens with the message; back in the app "Waiting for Sana", "Sent on WhatsApp" with the time and "1 of 5 sent".
+- Step 2: the page "Did you get your delivery?" from Ahmed Gas, under the strip "Test only · not a real delivery". The summary table: "Delivered" "2 × 11.8 kg" and "1 × 45.4 kg"; "Taken back" "2 × 11.8 kg" with the tag "Empty" and " · no label", and "1 × 45.4 kg" with the tag "Part-filled" and " · no label". After the tap, "Thank you!" and "We told Ahmed Gas you got everything."; Kashif's phone shows "Customer: all received" within seconds.
+- Step 3: "Text not sent · texts are off" (the test server); no send is counted.
+- Step 4: the drawer reads "Customer sent a note" with "From the second number · text reply" and the note.
+- Step 5: one row for AG-0002, with the chip "Customer sent a note", the Customer column's line "Second number" and the note. After marking it sorted it leaves the open list. No money choice appears anywhere.
+- Step 6: AG-0001 shows "Customer: all received" with "Customer's number" and "WhatsApp link". AG-0002 shows "Customer sent a note" with "Second number · 0321 7650000", "By text reply" and the note (its line "The office will look into it." went when the office sorted it). Neither card has a send button. The balance stays Rs 5,950.
 
-**GO / NO-GO:** GO only if each delivered order is answered "All received" or is on the problems list and sorted.
+**GO / NO-GO:** GO only if each delivered order is answered "All received" or is on the problems list and sorted, and the shop app has no send button.
 
-Spec: ADR-15; API_CONTRACT §9.6, §9.7; CUSTOMER_PAGE §1, §6, §10; UX_ADMIN §3.3; UX_MOBILE §7.3 (S14)
+Spec: ADR-15; ADR-24; ADR-25; API_CONTRACT §9.6, §9.7, §11.5, §11.6, §11.7; CUSTOMER_PAGE §1, §6, §10; UX_ADMIN §3.2, §3.3; UX_MOBILE §7.2 (R5b), §7.3 (S14)
 
-Note: 0300 1234567 is a placeholder, so the links go to the team phones by "Copy message". The mock provider sends no SMS.
+Note: For WhatsApp to reach the team phones, the rehearsal's customers carry the team phones' numbers (0300 1234567 and 0321 7654321 are the catalogue's placeholders). The mock SMS company sends no text; "Test text reply…" plays the reply on the test server.
 
 ### RHS-013 · Rehearsal step 13 · The shop scans in Imran's spare cylinder, and both drivers finish
 
@@ -14458,7 +17403,7 @@ Expect:
 
 - Step 1: "Give each cylinder to the shop to scan." and "0 of 1" unloaded.
 - Step 2: the Home row shows "1 coming back". The scan ends with "All 1 received", and Imran's screen changes to "All 1 unloaded" by itself.
-- Steps 3 and 4: both trips finish, with no "The store must scan in … more from your van." message.
+- Steps 3 and 4: both trips finish, with no "The store must scan in … more from your van." message, and no "Not confirmed" problem appears ("Not confirmed at trip end" is off).
 - Step 5: both vans show "No cylinders", and the stock shows AG-C0024 back, Full.
 
 **GO / NO-GO:** GO only if no van holds a cylinder.
@@ -14469,7 +17414,7 @@ Spec: ADR-13; API_CONTRACT §9.2 (STORE_RECEIVE), §9.3 (trip finish), §9.4; UX
 
 **P1** · MAN-DRIVER · Inc 3 · Role: Driver (Kashif); Distributor (Ahmed Gas); Super admin (Owner)
 
-Before: Step 13 done. Balance Rs 5,950. Sana gives back the morning's cylinders: AG-C0001 empty, AG-C0002 part-filled, and AG-C0031 unused (full).
+Before: Step 13 done. Balance Rs 5,950. Sana isn't home: her neighbour (the third team phone) hands back the morning's cylinders and answers for her: AG-C0001 empty, AG-C0002 part-filled, and AG-C0031 unused (full).
 
 Steps:
 
@@ -14480,20 +17425,24 @@ Steps:
 5. Take back: choose "Empty" and scan AG-C0001; choose "Part-filled" and scan AG-C0002; choose "Full" and scan AG-C0031.
 6. Scan AG-C0003 to take it back.
 7. Tap "Finish visit".
-8. Shop phone: send Sana the link for AG-0005, as in step 12. Sana's phone: tap "All received".
+8. After "Finish visit", on "Ask Sana to confirm": tap "Send to", then "Someone else"; tap the chip Neighbour, type the third team phone's number, tap "Use this number", then "Send on WhatsApp".
+9. The third team phone: open the link and tap "All received".
+10. Shop phone: open AG-0005.
 
 Expect:
 
 - Step 1: "Delivery cost" "Rs 250", "Balance now Rs 5,950" and "After this order Rs 5,700". The toast "Order placed · Rs 250 paid".
 - Step 3: "All 1 loaded".
 - Step 5: three lists (Empty AG-C0001, Part-filled AG-C0002, Full AG-C0031) and "3 taken back · 2 expected".
-- Step 6: a red strip "You just delivered this one. You can't take it back now."
-- Step 7: "Visit done", then "Gave 1 · Took back 3" and "1 empty · 1 part-filled · 1 full".
-- Step 8: the card shows "Customer: all received".
+- Step 6: a red strip "You just delivered this one. Given by mistake? Tap Undo."
+- Step 7: "Ask Sana to confirm" opens; the visit reads "Visit done", "Gave 1 · Took back 3" and "1 empty · 1 part-filled · 1 full".
+- Step 8: the row reads "To Neighbour" with the number; WhatsApp opens to it.
+- Step 9: "Thank you!"; Kashif's phone shows "Customer: all received" with "Confirmed by Neighbour · other person", and his trip row for Sana shows the grey "Other person" chip after the answer chip.
+- Step 10: in My orders, AG-0005's row shows "Customer: all received" followed by the grey "Other person" chip; the card shows "Customer: all received" and, in amber, "Confirmed by other person: Neighbour" with the number, and "WhatsApp link".
 
 **GO / NO-GO:** GO only if the balance is Rs 5,700 and the three taken-back cylinders are on van LEA-101.
 
-Spec: ADR-13; ADR-15; API_CONTRACT §9.2 (TAKE_BACK), §7.6; UX_MOBILE §7.1, §7.2 (R5), S9; CUSTOMER_PAGE §10
+Spec: ADR-13; ADR-15; API_CONTRACT §9.2 (TAKE_BACK), §7.6; UX_MOBILE §7.1, §7.2 (R5), S9; CUSTOMER_PAGE §10; ADR-24; API_CONTRACT §11.6, §11.7
 
 ### RHS-015 · Rehearsal step 15 · The shop scans in the three taken-back cylinders
 
@@ -14584,7 +17533,7 @@ Steps:
 
 Expect:
 
-- Step 2: 35 rows, each cylinder once. 31 say "In my store", 4 say "With customer" (AG-C0003 with Sana; AG-C0021, AG-C0022 and AG-C0023 with Usman), and none say "On driver's van".
+- Step 2: 35 rows, each cylinder once. 31 say "In my store", 4 say "With customer" (AG-C0003 with Sana; AG-C0021, AG-C0022 and AG-C0023 with Usman), and none say "On driver's van". The first column is "Cylinder" and there is no "Extra cylinders" sheet.
 - Step 4: "1 difference" and "35 cylinders checked"; "AG-C0020 · 11.8 kg" with "App: In my store · Full" and "You: In my store · Damaged". After sending, the chip reads "Waiting for office".
 
 **GO / NO-GO:** GO only if every cylinder has exactly one holder on the sheet, and the sheet matches the shop's own count except AG-C0020.
@@ -14608,7 +17557,7 @@ Steps:
 Expect:
 
 - Step 1: the card "1" "day-end to approve". "Today so far" shows Orders placed 5, Delivered 3, "Delivery costs Rs 1,300" and Top-ups approved Rs 2,000.
-- Step 3: In store 31 · On vans 0 · With customers 4 · Differences 1. AG-C0020 shows "State differs" with the note "Valve damaged".
+- Step 3: In store 31 · On vans 0 · With customers 4 · Differences 1. AG-C0020 shows "State differs" with the note "Valve damaged"; there is no extra-cylinder line.
 - Step 4: the dialog "Approve and lock \<day>?" with "1 fix. Later changes need a reopen." After confirming, the day is approved and locked.
 - Step 5: AG-C0020 is Damaged in Ahmed Gas Store, and its history shows the day-end fix approved by Owner. The shop chip reads "Approved · day closed". Balance Rs 5,700.
 
@@ -14636,7 +17585,7 @@ Expect:
 - Steps 1 and 2: a System row "Nightly wallet check: 2 wallets checked, all match" at about 03:30, and no wallet-check alert. Ahmed Gas Balance Rs 5,700 with "History adds up"; Bilal Gas Rs 0, also matching.
 - Step 3: Opening balance +Rs 5,000; "Top-up · AG-T001 · ref TESTREF001" +Rs 2,000; Delivery cost −Rs 250, −Rs 400, −Rs 250, −Rs 400; Delivery cost returned +Rs 250 (AG-0003); Delivery cost −Rs 250 (AG-0005). This ends at Rs 5,700.
 - Rule 1, top-ups: one bank line matches one approved top-up (AG-T001, Rs 2,000), and the duplicate AG-T002 was rejected.
-- Rule 2, deliveries: AG-0001 and AG-0005 answered "All received", and AG-0002 is on the problems list and sorted.
+- Rule 2, deliveries: every delivered order is answered "All received" (by the customer, or by another person, shown with their label: AG-0005's neighbour) or is on the problems list and sorted (AG-0002); no "Not confirmed" problem is left open (one closes by itself only on the customer's own "All received"; the office sorts the rest).
 - Rule 3, the wallet check is clean.
 - Rule 4, no lost scans: every phone's "Not saved" list is empty. AG-C0001's history shows all 7 scans of the day, in order: "Loaded onto van LEA-101 at Ahmed Gas Store", "Delivered to Sana · AG-0001", "Taken back from Sana · Empty", "Unloaded at Ahmed Gas Store", "Picked up for refill AG-R001 · van LEB-202", "Filled at Lahore Filling Station · refill AG-R001" and "Back from refill AG-R001 at Ahmed Gas Store · now full".
 - Rule 5, one holder: 31 cylinders in Ahmed Gas Store, 4 with customers and 0 on vans.
@@ -14653,17 +17602,17 @@ Tick each line when it holds. One unticked line is a no-go.
 **Step by step**
 
 - [ ] **Step 1** (RHS-001): GO only if every item matches. Otherwise stop and fix it before step 2.
-- [ ] **Step 2** (RHS-002): GO only if the balance is still Rs 5,000: money is added only by the office.
+- [ ] **Step 2** (RHS-002): GO only if both requests are being checked, each with its screenshot, and the balance is still Rs 5,000: money is added only by the office.
 - [ ] **Step 3** (RHS-003): GO only if one bank line matches one approved top-up (AG-T001, Rs 2,000) and the duplicate was refused.
-- [ ] **Step 4** (RHS-004): GO only if both customers are saved in the right zone and neither blocked spot could be saved.
+- [ ] **Step 4** (RHS-004): GO only if both customers are saved in the right zone, Usman with his second number, and neither blocked spot could be saved.
 - [ ] **Step 5** (RHS-005): GO only if the balance is Rs 5,700 and each order shows its own cost.
 - [ ] **Step 6** (RHS-006): GO only if no Ahmed Gas data appears and no order was created.
 - [ ] **Step 7** (RHS-007): GO only if both trips start at Ahmed Gas Store and carry only Ahmed Gas orders.
 - [ ] **Step 8** (RHS-008): GO only if Rs 250 came back exactly once (balance Rs 5,950).
 - [ ] **Step 9** (RHS-009): GO only if six cylinders are on van LEA-101 and the "Not saved" list is empty.
 - [ ] **Step 10** (RHS-010): GO only if the balance is still Rs 5,950 and AG-C0024 is on van LEB-202.
-- [ ] **Step 11** (RHS-011): GO only if both orders are Delivered with every cylinder scanned, and no money moved.
-- [ ] **Step 12** (RHS-012): GO only if each delivered order is answered "All received" or is on the problems list and sorted.
+- [ ] **Step 11** (RHS-011): GO only if both orders are Delivered with every cylinder scanned, AG-C0023's history shows the undo, and no money moved.
+- [ ] **Step 12** (RHS-012): GO only if each delivered order is answered "All received" or is on the problems list and sorted, and the shop app has no send button.
 - [ ] **Step 13** (RHS-013): GO only if no van holds a cylinder.
 - [ ] **Step 14** (RHS-014): GO only if the balance is Rs 5,700 and the three taken-back cylinders are on van LEA-101.
 - [ ] **Step 15** (RHS-015): GO only if all three are in the store and no van holds a cylinder.
@@ -14676,7 +17625,7 @@ Tick each line when it holds. One unticked line is a no-go.
 **Final go / no-go** (RHS-020, the next morning)
 
 - [ ] Rule 1, top-ups: one bank line matches one approved top-up (AG-T001, Rs 2,000), and the duplicate AG-T002 was rejected.
-- [ ] Rule 2, deliveries: AG-0001 and AG-0005 answered "All received", and AG-0002 is on the problems list and sorted.
+- [ ] Rule 2, deliveries: every delivered order is answered "All received" (by the customer, or by another person, shown with their label: AG-0005's neighbour) or is on the problems list and sorted (AG-0002); no "Not confirmed" problem is left open (one closes by itself only on the customer's own "All received"; the office sorts the rest).
 - [ ] Rule 3, the wallet check is clean.
 - [ ] Rule 4, no lost scans: every phone's "Not saved" list is empty. AG-C0001's history shows all 7 scans of the day, in order: "Loaded onto van LEA-101 at Ahmed Gas Store", "Delivered to Sana · AG-0001", "Taken back from Sana · Empty", "Unloaded at Ahmed Gas Store", "Picked up for refill AG-R001 · van LEB-202", "Filled at Lahore Filling Station · refill AG-R001" and "Back from refill AG-R001 at Ahmed Gas Store · now full".
 - [ ] Rule 5, one holder: 31 cylinders in Ahmed Gas Store, 4 with customers and 0 on vans.
@@ -14693,104 +17642,119 @@ Built from each case's "Spec" line.
 | ADR | Decision | Cases | Case IDs |
 |---|---|---:|---|
 | ADR-01 | Distributor = shop-keeper = store | 14 | ORD-001, ASG-002, ASG-011, OFF-004, OFF-005, OFF-006, OFF-007, DRV-044, HLD-009, STR-005, STR-007, REF-001, SET-005, RHS-007 |
-| ADR-02 | The office is SUPER_ADMIN only | 45 | FND-017, FND-022, SEC-004, SEC-005, SEC-011, SEC-012, SEC-013, SEC-014, SEC-022, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-002, CUS-009, CUS-010, ORD-005, ORD-009, ASG-003, ASG-008, EXP-013, OFF-001, DRV-001, DRV-005, DRV-047, HLD-006, HLD-015, STR-005, STR-006, CNF-040, CNF-041, CAS-009, REF-005, REF-006, REF-018, DAY-016, SET-001, SET-012, RHS-006 |
+| ADR-02 | The office is SUPER_ADMIN only | 48 | FND-017, FND-022, SEC-004, SEC-005, SEC-011, SEC-012, SEC-013, SEC-014, SEC-022, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-039, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-002, CUS-009, CUS-010, ORD-005, ORD-009, ASG-003, ASG-008, EXP-013, OFF-001, DRV-001, DRV-005, DRV-047, HLD-006, HLD-015, CYL-016, CYL-017, STR-005, STR-006, CNF-040, CNF-041, CAS-009, REF-005, REF-006, REF-018, DAY-016, SET-001, SET-012, RHS-006 |
 | ADR-03 | Customer login and the customer app are off | 6 | FND-001, SEC-002, SEC-004, SEC-008, SEC-020, UXQ-013 |
 | ADR-04 | Modules not used by the pilot are switched off | 9 | FND-001, FND-012, SEC-012, SEC-020, SEC-021, EXP-018, OFF-009, OFF-012, HLD-002 |
 | ADR-05 | Only delivery money is managed | 5 | EXP-014, CNF-037, REF-001, REF-004, REF-020 |
 | ADR-06 | One balance, deducted when the order is placed | 31 | FND-012, FND-019, FND-021, SEC-029, WAL-001, WAL-002, WAL-005, WAL-009, WAL-011, WAL-014, WAL-016, WAL-017, WAL-018, WAL-020, PRC-010, FEE-001, FEE-002, FEE-003, FEE-006, FEE-007, FEE-008, FEE-025, ORD-001, ORD-003, CNF-037, UXQ-004, MIG-003, MIG-014, RHS-005, RHS-006, RHS-020 |
-| ADR-07 | Refund only on a cancel before delivery has started | 52 | SEC-013, PRC-005, PRC-013, FEE-007, FEE-009, FEE-010, FEE-011, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-023, FEE-026, FEE-027, FEE-029, ORD-003, ORD-007, ORD-011, ORD-012, ORD-013, DRV-003, DRV-007, DRV-008, DRV-009, DRV-013, DRV-014, DRV-015, DRV-022, DRV-029, DRV-039, STR-008, STR-009, STR-013, CNF-001, CNF-034, CNF-037, CNF-044, CAS-008, REF-022, UXQ-004, MIG-006, MIG-021, RHS-008, RHS-009, RHS-010, RHS-011 |
+| ADR-07 | Refund only on a cancel before delivery has started | 55 | SEC-013, PRC-005, PRC-013, FEE-007, FEE-009, FEE-010, FEE-011, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-023, FEE-026, FEE-027, FEE-029, FEE-031, ORD-003, ORD-007, ORD-011, ORD-012, ORD-013, DRV-003, DRV-007, DRV-008, DRV-009, DRV-013, DRV-014, DRV-015, DRV-022, DRV-029, DRV-039, DRV-066, DRV-070, STR-008, STR-009, STR-013, CNF-001, CNF-034, CNF-037, CNF-044, CAS-008, REF-022, UXQ-004, MIG-006, MIG-021, RHS-008, RHS-009, RHS-010, RHS-011 |
 | ADR-08 | Delivery price per distributor per zone: one flat cost per order | 33 | FND-012, PRC-001, PRC-002, PRC-003, PRC-004, PRC-005, PRC-006, PRC-007, PRC-008, PRC-009, PRC-010, PRC-011, PRC-012, PRC-013, PRC-014, PRC-015, PRC-016, PRC-017, PRC-020, PRC-021, FEE-001, CUS-001, CUS-004, CUS-005, CUS-006, CUS-007, ORD-001, ORD-003, SET-005, SET-014, MIG-021, RHS-004, RHS-005 |
-| ADR-09 | Manual bank top-ups, approved once against the bank app | 27 | FND-003, FND-004, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-009, TOP-011, TOP-012, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-025, TOP-026, TOP-027, TOP-029, SET-005, RHS-002, RHS-003 |
+| ADR-09 | Manual bank top-ups, approved once against the bank app | 35 | FND-003, FND-004, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-009, TOP-011, TOP-012, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-025, TOP-026, TOP-027, TOP-029, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, SET-005, RHS-002, RHS-003 |
 | ADR-10 | Wallet correction for genuine mistakes only | 9 | WAL-005, WAL-007, WAL-010, WAL-011, WAL-012, WAL-014, WAL-015, WAL-017, SET-002 |
 | ADR-11 | Opening balances | 3 | WAL-005, SET-002, MIG-003 |
-| ADR-12 | Manual assignment from the distributor's store | 18 | FND-001, FEE-001, FEE-019, ORD-011, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-011, ASG-012, OFF-009, DRV-041, DRV-044, SET-006, RHS-007 |
-| ADR-13 | Cylinder holder rules | 78 | SEC-020, SEC-037, FEE-027, ORD-015, ASG-006, DRV-002, DRV-003, DRV-004, DRV-010, DRV-011, DRV-012, DRV-013, DRV-015, DRV-018, DRV-019, DRV-020, DRV-021, DRV-024, DRV-025, DRV-026, DRV-027, DRV-028, DRV-029, DRV-030, DRV-031, DRV-032, DRV-033, DRV-034, DRV-036, DRV-038, DRV-040, DRV-042, DRV-044, DRV-047, HLD-001, HLD-002, HLD-003, HLD-004, HLD-005, HLD-006, HLD-007, HLD-008, HLD-009, HLD-010, HLD-011, HLD-012, HLD-013, HLD-014, HLD-016, HLD-017, HLD-018, HLD-019, HLD-020, STR-001, STR-002, STR-003, STR-004, STR-006, STR-007, STR-008, STR-009, STR-010, STR-012, STR-013, REF-014, REF-015, REF-016, REF-019, DAY-012, SET-007, RHS-009, RHS-011, RHS-013, RHS-014, RHS-015, RHS-017, RHS-018, RHS-020 |
+| ADR-12 | Manual assignment; one trip carries many orders | 30 | FND-001, FEE-001, FEE-019, FEE-031, ORD-011, ORD-023, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-009, OFF-024, DRV-041, DRV-044, DRV-061, DRV-062, DRV-063, DRV-064, SET-006, RHS-007 |
+| ADR-13 | Cylinder holder rules | 86 | SEC-020, SEC-037, FEE-027, ORD-015, ASG-006, DRV-002, DRV-003, DRV-004, DRV-010, DRV-011, DRV-012, DRV-013, DRV-015, DRV-018, DRV-019, DRV-020, DRV-021, DRV-024, DRV-025, DRV-026, DRV-027, DRV-028, DRV-029, DRV-030, DRV-031, DRV-032, DRV-033, DRV-034, DRV-036, DRV-038, DRV-040, DRV-042, DRV-047, DRV-063, DRV-067, DRV-068, DRV-069, DRV-072, HLD-001, HLD-002, HLD-003, HLD-004, HLD-005, HLD-006, HLD-007, HLD-008, HLD-009, HLD-010, HLD-011, HLD-012, HLD-013, HLD-014, HLD-016, HLD-017, HLD-018, HLD-019, HLD-020, HLD-026, HLD-027, HLD-028, STR-001, STR-002, STR-003, STR-004, STR-006, STR-007, STR-008, STR-009, STR-010, STR-012, STR-013, STR-014, REF-014, REF-015, REF-016, REF-019, DAY-012, SET-007, RHS-009, RHS-011, RHS-013, RHS-014, RHS-015, RHS-017, RHS-018, RHS-020 |
 | ADR-14 | Expenses | 17 | EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-008, EXP-009, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, MIG-004 |
-| ADR-15 | Customer confirmation is a record only, and optional | 31 | DRV-022, CNF-001, CNF-002, CNF-003, CNF-005, CNF-007, CNF-011, CNF-012, CNF-013, CNF-018, CNF-020, CNF-034, CNF-037, CNF-038, CNF-040, CNF-043, CNF-044, CNF-045, CAS-001, CAS-002, CAS-005, CAS-008, CAS-010, CAS-011, CAS-012, MSG-007, MSG-014, MSG-015, MSG-022, RHS-012, RHS-014 |
+| ADR-15 | Customer confirmation is a record only, and optional | 44 | DRV-022, CNF-001, CNF-002, CNF-003, CNF-005, CNF-007, CNF-011, CNF-012, CNF-013, CNF-018, CNF-020, CNF-034, CNF-037, CNF-038, CNF-040, CNF-043, CNF-044, CNF-045, CNF-060, CAS-001, CAS-002, CAS-005, CAS-008, CAS-010, CAS-011, CAS-012, CAS-014, CAS-016, CAS-017, CAS-018, CAS-019, CAS-020, MSG-007, MSG-014, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-040, MSG-042, MIG-024, RHS-012, RHS-014 |
 | ADR-16 | Refills | 30 | FND-003, TOP-027, FEE-028, REF-001, REF-002, REF-003, REF-004, REF-005, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-022, REF-023, REF-024, REF-025, REF-026, REF-027, REF-028, RHS-016, RHS-017 |
-| ADR-17 | Day-end Excel | 21 | FEE-028, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-019, DAY-020, DAY-021, RHS-018, RHS-019 |
+| ADR-17 | Day-end Excel | 23 | FEE-028, HLD-029, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-019, DAY-020, DAY-021, DAY-028, RHS-018, RHS-019 |
 | ADR-18 | English now, Urdu-ready | 9 | FND-005, FND-008, FND-009, REF-030, DAY-022, UXQ-004, UXQ-005, UXQ-011, UXQ-026 |
 | ADR-19 | Prisma migrations made without a database | 6 | MIG-001, MIG-002, MIG-008, MIG-009, MIG-010, MIG-014 |
-| ADR-20 | Provider interfaces | 6 | PRC-012, CNF-030, MSG-001, MSG-002, MSG-003, MSG-014 |
+| ADR-20 | Provider interfaces | 17 | PRC-012, CNF-030, MSG-001, MSG-002, MSG-003, MSG-014, MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-033, MSG-034 |
 | ADR-21 | Business day | 17 | FND-001, FND-028, FND-029, FND-033, FND-034, WAL-016, WAL-024, FEE-024, ORD-010, EXP-006, EXP-012, OFF-002, DRV-043, DAY-015, DAY-017, UXQ-004, UXQ-005 |
-| ADR-22 | Human numbers | 12 | FND-027, TOP-030, OFF-004, OFF-005, OFF-006, OFF-007, HLD-016, REF-013, SET-005, SET-007, UXQ-004, MIG-002 |
+| ADR-22 | Human numbers | 13 | FND-027, FND-046, TOP-030, OFF-004, OFF-005, OFF-006, OFF-007, HLD-016, REF-013, SET-005, SET-007, UXQ-004, MIG-002 |
 | ADR-23 | Keep it small | 1 | FND-002 |
+| ADR-24 | Customer contacts and who answered | 25 | CUS-015, CUS-016, CUS-017, CUS-018, CUS-019, OFF-026, OFF-027, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CNF-060, CNF-061, CNF-062, CNF-063, CAS-021, MSG-041, MSG-043, MIG-025, RHS-012, RHS-014 |
+| ADR-25 | Text replies | 15 | OFF-026, MSG-014, MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-033, MSG-034, MIG-025, RHS-012 |
+| ADR-26 | Fewer at the door, Undo, "Customer had none" | 26 | OFF-025, DRV-021, DRV-065, DRV-066, DRV-067, DRV-068, DRV-069, DRV-070, DRV-071, DRV-072, DRV-073, DRV-074, HLD-026, HLD-027, HLD-028, HLD-029, STR-015, CNF-059, CAS-010, CAS-012, CAS-014, CAS-015, CAS-016, CAS-020, MIG-023, RHS-011 |
+| ADR-27 | Cylinder identity | 29 | FND-046, HLD-004, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, CYL-020, CYL-021, STR-001, REF-014, DAY-028, SET-012, SET-015, MIG-022 |
+| ADR-28 | Attachments can be added later | 11 | SEC-027, SEC-039, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019 |
 
 ### API_CONTRACT sections → cases
 
 | Section | Title | Cases | Case IDs |
 |---|---|---:|---|
-| §1.1 | Money, time, numbers | 19 | FND-001, FND-005, FND-024, FND-025, FND-026, FND-027, FND-028, FND-029, WAL-001, WAL-012, WAL-019, TOP-003, TOP-028, PRC-004, FEE-024, CUS-001, EXP-006, DRV-032, REF-013 |
+| §1.1 | Money, time, numbers | 21 | FND-001, FND-005, FND-024, FND-025, FND-026, FND-027, FND-028, FND-029, FND-046, WAL-001, WAL-012, WAL-019, TOP-003, TOP-028, PRC-004, FEE-024, CUS-001, EXP-006, DRV-032, CYL-006, REF-013 |
 | §1.2 | Headers | 15 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
 | §1.3 | Lists | 13 | FND-012, FND-036, FND-038, WAL-008, WAL-019, CUS-001, ORD-009, ORD-010, ORD-016, EXP-011, OFF-010, REF-032, REF-033 |
 | §1.4 | Words the server derives | 18 | FND-030, FND-045, WAL-005, WAL-006, TOP-002, TOP-011, FEE-001, ORD-001, ORD-005, ORD-008, ASG-005, ASG-009, OFF-020, OFF-021, DRV-016, REF-001, DAY-001, MIG-003 |
 | §1.5 | Reason code lists | 13 | WAL-012, TOP-012, TOP-021, TOP-024, FEE-012, FEE-017, FEE-020, FEE-027, ORD-007, ORD-012, DRV-007, DRV-009, DRV-029 |
-| §1.6 | allowedActions | 7 | SEC-031, TOP-013, FEE-016, FEE-029, ORD-007, ORD-011, ASG-012 |
+| §1.6 | allowedActions | 8 | SEC-031, TOP-013, FEE-016, FEE-029, ORD-007, ORD-011, ASG-012, ASG-014 |
 | §2.1 | Envelope | 16 | FND-005, FND-006, FND-007, FND-008, FND-009, FND-019, FND-023, SEC-002, SEC-004, FEE-002, CUS-002, ORD-016, CNF-023, CNF-028, REF-030, UXQ-013 |
 | §2.2 | Mapping | 16 | FND-005, FND-006, FND-007, FND-038, FND-039, FND-041, FND-043, WAL-012, PRC-004, ORD-012, ORD-020, EXP-006, DRV-002, CNF-048, CAS-006, MIG-014 |
-| §2.3 | Catalogue | 92 | FND-002, FND-003, FND-004, FND-007, FND-008, FND-016, FND-020, SEC-002, SEC-003, SEC-006, SEC-007, SEC-009, SEC-023, SEC-024, SEC-025, WAL-007, WAL-011, WAL-012, TOP-001, TOP-003, TOP-004, TOP-005, TOP-006, TOP-016, TOP-017, TOP-018, TOP-025, PRC-004, PRC-009, PRC-011, PRC-014, FEE-002, FEE-004, FEE-014, FEE-016, CUS-002, CUS-008, CUS-011, ORD-002, ASG-003, EXP-002, EXP-004, EXP-006, EXP-007, OFF-001, OFF-005, OFF-013, OFF-014, OFF-015, DRV-004, DRV-011, DRV-012, DRV-016, DRV-019, DRV-029, DRV-033, DRV-038, DRV-040, DRV-041, DRV-042, HLD-009, HLD-018, HLD-020, STR-004, STR-011, CNF-002, CNF-006, CNF-014, CNF-017, CNF-047, CAS-007, MSG-009, MSG-012, REF-002, REF-005, REF-012, REF-015, REF-024, REF-030, REF-031, DAY-004, DAY-005, DAY-006, DAY-008, DAY-010, DAY-013, DAY-014, DAY-020, SET-004, UXQ-013, UXQ-015, UXQ-026 |
+| §2.3 | Catalogue | 99 | FND-002, FND-003, FND-004, FND-007, FND-008, FND-016, FND-020, SEC-002, SEC-003, SEC-006, SEC-007, SEC-009, SEC-023, SEC-024, SEC-025, WAL-007, WAL-011, WAL-012, TOP-001, TOP-003, TOP-004, TOP-005, TOP-006, TOP-016, TOP-017, TOP-018, TOP-025, TOP-032, PRC-004, PRC-009, PRC-011, PRC-014, FEE-002, FEE-004, FEE-014, FEE-016, CUS-002, CUS-008, CUS-011, ORD-002, ASG-003, EXP-002, EXP-004, EXP-006, EXP-007, OFF-001, OFF-005, OFF-013, OFF-014, OFF-015, DRV-004, DRV-011, DRV-012, DRV-016, DRV-019, DRV-029, DRV-033, DRV-038, DRV-040, DRV-041, DRV-042, DRV-065, DRV-066, DRV-068, HLD-009, HLD-018, HLD-020, HLD-028, CYL-003, CYL-004, STR-004, STR-011, CNF-002, CNF-006, CNF-014, CNF-017, CNF-047, CAS-007, MSG-009, MSG-012, REF-002, REF-005, REF-012, REF-015, REF-024, REF-030, REF-031, DAY-004, DAY-005, DAY-006, DAY-008, DAY-010, DAY-013, DAY-014, DAY-020, SET-004, UXQ-013, UXQ-015, UXQ-026 |
 | §3.1 | Roles | 28 | FND-014, SEC-004, SEC-005, SEC-008, SEC-011, SEC-012, SEC-022, SEC-023, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-010, ORD-010, ASG-003, EXP-013, DRV-001, DRV-005, DRV-047, HLD-006, STR-006, CAS-009, REF-005, REF-018, REF-023, DAY-016, SET-001 |
-| §3.2 | Ownership policies | 34 | FND-017, FND-022, SEC-013, SEC-014, SEC-031, SEC-033, WAL-007, TOP-008, PRC-007, FEE-012, CUS-002, CUS-009, CUS-010, CUS-013, ORD-006, ORD-009, ASG-004, ASG-008, DRV-005, DRV-047, DRV-055, HLD-015, STR-005, CNF-040, CNF-041, CAS-009, REF-006, REF-011, REF-018, DAY-005, DAY-007, DAY-016, SET-012, RHS-006 |
+| §3.2 | Ownership policies | 37 | FND-017, FND-022, SEC-013, SEC-014, SEC-031, SEC-033, WAL-007, TOP-008, PRC-007, FEE-012, CUS-002, CUS-009, CUS-010, CUS-013, ORD-006, ORD-009, ASG-004, ASG-008, DRV-005, DRV-047, DRV-055, HLD-015, CYL-016, CYL-017, STR-005, CNF-040, CNF-041, CAS-009, MSG-038, REF-006, REF-011, REF-018, DAY-005, DAY-007, DAY-016, SET-012, RHS-006 |
 | §3.3 | Sessions | 16 | SEC-001, SEC-003, SEC-005, SEC-009, SEC-010, SEC-015, SEC-023, SEC-024, SEC-026, SEC-032, SEC-033, SEC-034, OFF-006, OFF-014, OFF-016, OFF-018 |
-| §3.4 | Feature switches | 8 | FND-012, SEC-020, SEC-035, EXP-018, OFF-012, HLD-002, CNF-002, DAY-018 |
+| §3.4 | Feature switches | 10 | FND-012, SEC-020, SEC-035, EXP-018, OFF-012, HLD-002, CYL-015, CNF-002, MSG-038, DAY-018 |
 | §3.5 | Secrets never leave | 13 | SEC-001, SEC-017, SEC-025, SEC-026, SEC-027, ORD-009, OFF-004, OFF-013, OFF-015, HLD-014, CNF-042, REF-006, SET-006 |
-| §3.6 | Rate limits | 6 | FND-040, SEC-007, SEC-038, EXP-007, CNF-026, MSG-023 |
-| §3.7 | Boot guards | 9 | SEC-018, SEC-019, SEC-036, TOP-025, CNF-030, SET-011, MIG-011, MIG-013, MIG-017 |
+| §3.6 | Rate limits | 11 | FND-040, SEC-007, SEC-038, EXP-007, CNF-026, MSG-009, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039 |
+| §3.7 | Boot guards | 10 | SEC-018, SEC-019, SEC-036, TOP-025, CNF-030, MSG-033, SET-011, MIG-011, MIG-013, MIG-017 |
 | §4 | Atomic and idempotent patterns | 41 | FND-012, FND-014, FND-019, FND-020, FND-021, FND-022, FND-037, SEC-024, WAL-018, TOP-030, FEE-026, CUS-003, CUS-012, ORD-004, ORD-014, ORD-015, ORD-019, ASG-006, ASG-007, EXP-009, EXP-010, OFF-004, DRV-007, DRV-015, DRV-020, DRV-022, HLD-004, HLD-010, HLD-019, STR-003, CNF-004, CNF-018, CAS-004, CAS-007, MSG-004, MSG-008, REF-007, REF-008, REF-011, REF-021, UXQ-010 |
 | §4.1 | Atomic and idempotent patterns: State guard | 10 | WAL-014, WAL-017, TOP-020, PRC-006, FEE-006, FEE-010, FEE-015, REF-016, REF-023, DAY-011 |
 | §4.2 | Atomic and idempotent patterns: Create idempotency | 13 | FND-035, WAL-010, WAL-013, TOP-002, TOP-007, TOP-010, TOP-015, TOP-019, TOP-029, FEE-001, FEE-005, FEE-009, REF-013 |
 | §4.3 | Atomic and idempotent patterns: Repeating a finished action | 6 | TOP-019, TOP-020, TOP-021, FEE-010, REF-017, DAY-011 |
 | §4.4 | Atomic and idempotent patterns: Balances | 3 | WAL-014, WAL-017, FEE-006 |
+| §5 | Modules and service interfaces | 1 | CNF-060 |
 | §5.1 | Ownership | 4 | FND-014, PRC-017, EXP-014, CNF-038 |
 | §5.2 | SettingsService | 16 | FND-001, FND-002, FND-003, FND-004, SEC-005, WAL-004, TOP-001, TOP-027, FEE-022, ORD-002, OFF-008, OFF-010, DRV-033, HLD-017, CNF-021, SET-005 |
 | §5.3 | AuditLogService | 7 | FND-002, FND-004, FND-013, FND-014, FND-041, OFF-010, CNF-039 |
 | §5.4 | WalletService | 23 | FND-014, FND-019, FND-021, WAL-005, WAL-010, WAL-011, WAL-014, WAL-016, WAL-017, WAL-018, WAL-020, TOP-015, FEE-001, FEE-002, FEE-003, FEE-004, FEE-006, FEE-009, FEE-010, FEE-023, REF-001, MIG-003, RHS-020 |
-| §5.5 | OrdersFeePolicy | 23 | FEE-001, FEE-003, FEE-009, FEE-013, FEE-014, FEE-016, FEE-019, FEE-021, FEE-022, FEE-023, FEE-027, FEE-029, ORD-011, DRV-003, DRV-008, DRV-014, STR-009, CNF-037, REF-022, MIG-006, RHS-008, RHS-009, RHS-010 |
+| §5.5 | OrdersFeePolicy | 25 | FEE-001, FEE-003, FEE-009, FEE-013, FEE-014, FEE-016, FEE-019, FEE-021, FEE-022, FEE-023, FEE-027, FEE-029, FEE-031, ORD-011, DRV-003, DRV-008, DRV-014, DRV-070, STR-009, CNF-037, REF-022, MIG-006, RHS-008, RHS-009, RHS-010 |
 | §5.6 | PricingService and DeliveryFeeStrategy | 11 | PRC-002, PRC-003, PRC-008, PRC-010, PRC-012, PRC-017, PRC-020, CUS-004, CUS-005, SET-003, RHS-005 |
 | §5.7 | PaymentProvider and TopupService | 2 | TOP-001, TOP-025 |
 | §5.8 | FilesService | 6 | FND-015, FND-017, FND-018, TOP-004, TOP-008, EXP-007 |
 | §5.9 | Inc 2 interfaces | 7 | DRV-002, HLD-002, STR-007, CNF-037, CNF-038, MSG-001, REF-014 |
-| §6 | Settings registry | 51 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
+| §6 | Settings registry | 53 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
 | §7 | Increment 1 endpoints | 1 | ORD-011 |
 | §7.1 | App and auth | 18 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, OFF-001, SET-001, UXQ-013, UXQ-015 |
-| §7.2 | Safety table for existing routes | 47 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, HLD-002, HLD-015, HLD-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
-| §7.3 | Distributors and their one store | 14 | FND-031, SEC-003, SEC-011, WAL-001, WAL-002, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, SET-005 |
-| §7.4 | Customers | 22 | FND-031, SEC-011, PRC-005, PRC-009, CUS-001, CUS-002, CUS-003, CUS-005, CUS-006, CUS-007, CUS-008, CUS-009, CUS-010, CUS-012, CUS-014, ORD-016, MSG-011, MSG-013, SET-006, SET-012, MIG-005, RHS-004 |
+| §7.2 | Safety table for existing routes | 49 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
+| §7.3 | Distributors and their one store | 15 | FND-031, SEC-003, SEC-011, WAL-001, WAL-002, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, CYL-001, SET-005 |
+| §7.4 | Customers | 25 | FND-031, SEC-011, PRC-005, PRC-009, CUS-001, CUS-002, CUS-003, CUS-005, CUS-006, CUS-007, CUS-008, CUS-009, CUS-010, CUS-012, CUS-014, CUS-015, CUS-016, CUS-017, ORD-016, MSG-011, MSG-013, SET-006, SET-012, MIG-005, RHS-004 |
 | §7.5 | Delivery prices and quotes | 29 | FND-002, PRC-001, PRC-002, PRC-003, PRC-004, PRC-005, PRC-006, PRC-007, PRC-008, PRC-009, PRC-010, PRC-013, PRC-016, PRC-020, PRC-021, FEE-007, FEE-008, CUS-001, CUS-004, CUS-005, CUS-006, CUS-007, ORD-001, ORD-002, ORD-003, SET-003, SET-005, SET-014, RHS-004 |
-| §7.6 | Orders | 93 | FND-002, FND-012, FND-019, FND-020, FND-022, FND-029, FND-035, SEC-011, SEC-012, SEC-013, SEC-017, SEC-031, WAL-017, PRC-003, PRC-005, PRC-010, PRC-011, PRC-013, PRC-014, PRC-015, PRC-020, PRC-021, FEE-001, FEE-002, FEE-004, FEE-005, FEE-007, FEE-008, FEE-009, FEE-010, FEE-011, FEE-012, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-026, FEE-029, CUS-010, ORD-001, ORD-002, ORD-005, ORD-006, ORD-007, ORD-008, ORD-009, ORD-010, ORD-011, ORD-012, ORD-013, ORD-014, ORD-015, ORD-016, ORD-019, ORD-020, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-010, ASG-011, ASG-012, OFF-016, DRV-005, DRV-007, DRV-008, DRV-013, DRV-014, DRV-015, DRV-041, HLD-004, HLD-005, HLD-006, HLD-020, REF-022, SET-006, SET-012, MIG-006, RHS-005, RHS-006, RHS-007, RHS-008, RHS-010, RHS-014 |
+| §7.6 | Orders | 100 | FND-002, FND-012, FND-019, FND-020, FND-022, FND-029, FND-035, SEC-011, SEC-012, SEC-013, SEC-017, SEC-031, WAL-017, PRC-003, PRC-005, PRC-010, PRC-011, PRC-013, PRC-014, PRC-015, PRC-020, PRC-021, FEE-001, FEE-002, FEE-004, FEE-005, FEE-007, FEE-008, FEE-009, FEE-010, FEE-011, FEE-012, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-026, FEE-029, FEE-031, CUS-010, ORD-001, ORD-002, ORD-005, ORD-006, ORD-007, ORD-008, ORD-009, ORD-010, ORD-011, ORD-012, ORD-013, ORD-014, ORD-015, ORD-016, ORD-019, ORD-020, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-010, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-016, DRV-005, DRV-007, DRV-008, DRV-013, DRV-014, DRV-015, DRV-041, DRV-070, HLD-004, HLD-005, HLD-006, HLD-020, REF-022, SET-006, SET-012, MIG-006, RHS-005, RHS-006, RHS-007, RHS-008, RHS-010, RHS-014 |
 | §7.7 | Trips and the legacy scan route | 17 | SEC-011, SEC-035, FEE-013, FEE-015, FEE-021, ASG-005, ASG-006, ASG-008, ASG-009, ASG-012, DRV-001, DRV-002, DRV-003, DRV-004, HLD-002, HLD-008, HLD-019 |
 | §7.8 | Wallet | 23 | FND-012, FND-014, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, WAL-004, WAL-005, WAL-006, WAL-007, WAL-008, WAL-009, WAL-010, WAL-011, WAL-012, WAL-013, WAL-017, WAL-019, WAL-022, WAL-023, WAL-024, SET-002 |
-| §7.9 | Top-ups | 39 | FND-003, FND-004, FND-018, FND-020, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-005, TOP-006, TOP-007, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-026, TOP-028, TOP-029, TOP-030, FEE-024, SET-005, RHS-002, RHS-003 |
-| §7.10 | Files | 9 | FND-015, FND-016, FND-017, FND-018, FND-035, TOP-008, TOP-009, EXP-005, EXP-007 |
+| §7.9 | Top-ups | 44 | FND-003, FND-004, FND-018, FND-020, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-005, TOP-006, TOP-007, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-026, TOP-028, TOP-029, TOP-030, TOP-032, TOP-033, TOP-034, TOP-035, TOP-039, FEE-024, SET-005, RHS-002, RHS-003 |
+| §7.10 | Files | 12 | FND-015, FND-016, FND-017, FND-018, FND-035, SEC-039, TOP-008, TOP-009, TOP-033, EXP-005, EXP-007, EXP-019 |
 | §7.11 | Refills | 17 | FND-044, SEC-011, HLD-020, REF-001, REF-002, REF-003, REF-005, REF-006, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-032, REF-033, RHS-016 |
-| §7.12 | Expenses | 22 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, MIG-004 |
-| §7.13 | Settings, audit, admin summary, reports | 23 | FND-002, FND-003, FND-013, FND-029, SEC-012, TOP-003, TOP-027, TOP-028, FEE-022, FEE-024, OFF-002, OFF-003, OFF-008, OFF-009, OFF-010, OFF-011, CNF-021, CNF-045, CAS-002, REF-003, REF-004, DAY-017, RHS-019 |
+| §7.12 | Expenses | 23 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, EXP-019, MIG-004 |
+| §7.13 | Settings, audit, admin summary, reports | 26 | FND-002, FND-003, FND-013, FND-029, SEC-012, TOP-003, TOP-027, TOP-028, TOP-032, TOP-039, FEE-022, FEE-024, OFF-002, OFF-003, OFF-008, OFF-009, OFF-010, OFF-011, CNF-021, CNF-045, CAS-002, CAS-020, REF-003, REF-004, DAY-017, RHS-019 |
 | §7.14 | Socket /drivers | 5 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018 |
 | §8.1 | Order | 22 | FEE-001, FEE-003, FEE-009, FEE-011, FEE-013, FEE-016, FEE-019, FEE-020, FEE-021, FEE-023, FEE-026, ORD-001, ORD-011, ORD-014, ORD-015, ORD-017, ORD-019, ASG-002, ASG-004, DRV-007, MIG-006, RHS-005 |
-| §8.2 | Top-up | 7 | TOP-002, TOP-012, TOP-015, TOP-019, TOP-020, TOP-021, RHS-003 |
+| §8.2 | Top-up | 8 | TOP-002, TOP-012, TOP-015, TOP-019, TOP-020, TOP-021, TOP-033, RHS-003 |
 | §8.3 | Trip and stop | 9 | FEE-009, ORD-014, ASG-002, ASG-004, ASG-005, ASG-007, ASG-009, ASG-010, DRV-003 |
 | §8.4 | Refill | 4 | REF-001, REF-007, REF-008, REF-011 |
 | §8.5 | Jobs and switch-over | 30 | FND-004, FND-033, FND-044, FND-045, SEC-022, SEC-033, SEC-035, SEC-036, WAL-016, WAL-020, WAL-023, WAL-026, ORD-017, ASG-001, OFF-020, OFF-023, DRV-043, REF-029, SET-001, SET-002, MIG-003, MIG-006, MIG-012, MIG-015, MIG-016, MIG-017, MIG-018, MIG-019, MIG-020, RHS-020 |
 | §8.6 | Contract tests that gate Inc 1 | 40 | FND-008, FND-021, SEC-004, SEC-008, SEC-010, SEC-012, SEC-015, SEC-016, SEC-017, SEC-032, WAL-016, WAL-018, WAL-020, TOP-017, TOP-018, TOP-019, TOP-020, TOP-025, PRC-003, PRC-009, PRC-011, FEE-002, FEE-005, FEE-006, FEE-010, FEE-013, FEE-014, FEE-015, FEE-019, FEE-020, CUS-010, ORD-014, ASG-008, EXP-014, DRV-001, DRV-005, DRV-015, REF-008, REF-030, MIG-019 |
-| §9.2 | Holder rules | 54 | FEE-027, DRV-010, DRV-011, DRV-012, DRV-013, DRV-014, DRV-018, DRV-019, DRV-020, DRV-024, DRV-026, DRV-027, DRV-028, DRV-029, DRV-032, DRV-033, DRV-036, DRV-037, DRV-039, DRV-044, HLD-001, HLD-002, HLD-003, HLD-004, HLD-005, HLD-008, HLD-009, HLD-010, HLD-011, HLD-012, HLD-013, HLD-016, HLD-022, HLD-023, STR-001, STR-002, STR-003, STR-004, STR-005, STR-007, STR-009, REF-014, REF-016, REF-018, REF-020, REF-021, REF-022, DAY-015, SET-007, RHS-009, RHS-011, RHS-013, RHS-014, RHS-015 |
-| §9.3 | Driver endpoints | 37 | FEE-027, ORD-019, ASG-009, DRV-010, DRV-011, DRV-013, DRV-016, DRV-018, DRV-019, DRV-021, DRV-022, DRV-023, DRV-026, DRV-029, DRV-030, DRV-037, DRV-038, DRV-039, DRV-042, DRV-045, DRV-047, DRV-049, DRV-055, HLD-011, HLD-021, HLD-023, STR-007, STR-008, STR-009, CNF-001, CNF-003, CNF-004, CNF-040, MSG-004, RHS-009, RHS-011, RHS-013 |
-| §9.4 | Store endpoints | 24 | CUS-013, ASG-012, DRV-032, HLD-001, HLD-013, HLD-014, HLD-015, HLD-022, HLD-023, HLD-024, STR-001, STR-002, STR-005, STR-006, STR-008, STR-012, CAS-009, CAS-012, MSG-011, REF-018, REF-021, SET-012, RHS-013, RHS-015 |
-| §9.5 | Office endpoints | 17 | SEC-037, ORD-015, ORD-019, ASG-009, ASG-010, DRV-040, DRV-041, DRV-044, HLD-004, HLD-005, HLD-006, HLD-016, HLD-018, HLD-020, CNF-005, SET-007, RHS-007 |
-| §9.6 | Cases | 12 | CAS-001, CAS-003, CAS-005, CAS-006, CAS-007, CAS-008, CAS-009, CAS-010, CAS-011, CAS-012, CAS-013, RHS-012 |
-| §9.7 | Confirmation | 16 | CNF-001, CNF-002, CNF-003, CNF-006, CNF-013, CNF-022, CNF-040, CNF-041, CNF-042, MSG-007, MSG-009, MSG-010, MSG-012, MSG-014, MSG-023, RHS-012 |
-| §9.8 | State machines | 15 | FEE-027, ASG-010, DRV-008, DRV-015, DRV-016, DRV-022, DRV-038, STR-008, CNF-005, CNF-013, CNF-018, CNF-019, CNF-020, CNF-037, RHS-010 |
+| §9.2 | Holder rules | 61 | FEE-027, FEE-031, DRV-010, DRV-011, DRV-012, DRV-013, DRV-014, DRV-018, DRV-019, DRV-020, DRV-024, DRV-026, DRV-027, DRV-028, DRV-029, DRV-032, DRV-033, DRV-036, DRV-037, DRV-039, DRV-044, DRV-067, DRV-068, DRV-069, HLD-001, HLD-002, HLD-003, HLD-004, HLD-005, HLD-008, HLD-009, HLD-010, HLD-011, HLD-012, HLD-013, HLD-016, HLD-022, HLD-023, HLD-027, CYL-002, CYL-005, STR-001, STR-002, STR-003, STR-004, STR-005, STR-007, STR-009, REF-014, REF-016, REF-018, REF-020, REF-021, REF-022, DAY-015, SET-007, RHS-009, RHS-011, RHS-013, RHS-014, RHS-015 |
+| §9.3 | Driver endpoints | 43 | FEE-027, ORD-019, ASG-009, DRV-010, DRV-011, DRV-013, DRV-016, DRV-018, DRV-019, DRV-021, DRV-022, DRV-023, DRV-026, DRV-029, DRV-030, DRV-037, DRV-038, DRV-039, DRV-042, DRV-045, DRV-047, DRV-049, DRV-055, DRV-061, DRV-065, DRV-066, HLD-011, HLD-021, HLD-023, HLD-026, STR-007, STR-008, STR-009, CNF-001, CNF-003, CNF-004, CNF-040, CAS-014, CAS-015, MSG-004, RHS-009, RHS-011, RHS-013 |
+| §9.4 | Store endpoints | 35 | CUS-013, CUS-015, CUS-016, CUS-017, CUS-018, ASG-012, DRV-032, DRV-063, DRV-064, HLD-001, HLD-013, HLD-014, HLD-015, HLD-022, HLD-023, HLD-024, HLD-027, CYL-005, CYL-013, STR-001, STR-002, STR-005, STR-006, STR-008, STR-012, STR-014, CAS-009, CAS-012, CAS-020, MSG-011, REF-018, REF-021, SET-012, RHS-013, RHS-015 |
+| §9.5 | Office endpoints | 23 | SEC-037, ORD-015, ORD-019, ASG-009, ASG-010, ASG-013, ASG-016, ASG-017, OFF-024, DRV-040, DRV-041, DRV-044, HLD-004, HLD-005, HLD-006, HLD-016, HLD-018, HLD-020, HLD-028, CYL-005, CNF-005, SET-007, RHS-007 |
+| §9.6 | Cases | 20 | CNF-058, CAS-001, CAS-003, CAS-005, CAS-006, CAS-007, CAS-008, CAS-009, CAS-010, CAS-011, CAS-012, CAS-013, CAS-014, CAS-016, CAS-017, CAS-018, CAS-019, CAS-020, CAS-021, RHS-012 |
+| §9.7 | Confirmation | 47 | OFF-026, CNF-001, CNF-002, CNF-003, CNF-006, CNF-013, CNF-022, CNF-040, CNF-041, CNF-042, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CNF-060, CNF-063, CAS-017, CAS-018, CAS-019, CAS-021, MSG-007, MSG-009, MSG-010, MSG-012, MSG-014, MSG-021, MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-034, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-043, RHS-012 |
+| §9.8 | State machines | 17 | FEE-027, ORD-023, ASG-010, ASG-015, DRV-008, DRV-015, DRV-016, DRV-022, DRV-038, STR-008, CNF-005, CNF-013, CNF-018, CNF-019, CNF-020, CNF-037, RHS-010 |
 | §9.9 | Jobs | 7 | FND-033, OFF-022, DRV-043, DRV-056, HLD-023, HLD-025, CNF-020 |
-| §9.10 | Legacy routes in Inc 2 | 4 | ASG-009, ASG-012, DRV-023, DRV-024 |
+| §9.10 | Legacy routes in Inc 2 | 6 | ASG-009, ASG-012, DRV-023, DRV-024, DRV-073, CAS-015 |
 | §9.11 | Contract tests that gate Inc 2 | 18 | FEE-027, DRV-011, DRV-014, DRV-020, DRV-021, DRV-027, DRV-038, HLD-003, HLD-012, CNF-012, CNF-017, CNF-018, CNF-037, CNF-040, CAS-001, CAS-003, CAS-008, MSG-003 |
-| §9.12 | As built | 6 | ORD-014, OFF-022, DRV-056, DRV-058, HLD-021, CNF-049 |
-| §9.13 | Read additions for the Inc 2/3 screens | 2 | DRV-058, HLD-021 |
-| §10.1 | Refills on QR scans | 16 | FEE-028, REF-008, REF-013, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-021, REF-022, REF-023, REF-024, RHS-016, RHS-017 |
-| §10.2 | Day-end | 27 | FEE-028, HLD-022, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-011, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-017, DAY-019, DAY-021, DAY-023, DAY-024, DAY-026, RHS-018, RHS-019, RHS-020 |
-| §10.3 | Pilot setup and reset CLI | 13 | SET-003, SET-004, SET-005, SET-006, SET-007, SET-008, SET-009, SET-010, SET-011, SET-013, SET-014, MIG-011, RHS-001 |
+| §9.12 | As built | 7 | ORD-014, OFF-022, DRV-056, DRV-058, HLD-021, HLD-026, CNF-049 |
+| §9.13 | Read additions for the Inc 2/3 screens | 8 | ORD-023, ASG-015, DRV-058, DRV-063, HLD-021, HLD-026, CYL-008, CNF-062 |
+| §10.1 | Refills on QR scans | 18 | FEE-028, CYL-005, CYL-008, REF-008, REF-013, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-021, REF-022, REF-023, REF-024, RHS-016, RHS-017 |
+| §10.2 | Day-end | 31 | FEE-028, HLD-022, HLD-029, CYL-008, CYL-018, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-011, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-017, DAY-019, DAY-021, DAY-023, DAY-024, DAY-026, DAY-028, RHS-018, RHS-019, RHS-020 |
+| §10.3 | Pilot setup and reset CLI | 15 | CYL-018, SET-003, SET-004, SET-005, SET-006, SET-007, SET-008, SET-009, SET-010, SET-011, SET-013, SET-014, SET-015, MIG-011, RHS-001 |
 | §10.4 | Retirements and tests | 7 | FEE-028, REF-016, REF-019, REF-020, REF-031, DAY-012, SET-012 |
 | §10.5 | As built | 8 | SEC-038, HLD-023, HLD-025, REF-032, DAY-023, DAY-024, DAY-025, SET-013 |
-| Appendix A | Compatibility for the installed APKs | 26 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, WAL-019, TOP-026, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, REF-002, REF-024 |
-| Appendix B | Audit actions | 66 | FND-002, FND-004, FND-014, SEC-003, SEC-005, SEC-010, SEC-022, SEC-023, SEC-026, SEC-027, WAL-004, WAL-010, TOP-002, TOP-015, TOP-021, PRC-002, PRC-005, FEE-001, FEE-009, FEE-011, FEE-022, CUS-013, ORD-001, ORD-012, ORD-013, ORD-015, EXP-002, EXP-003, EXP-005, EXP-008, EXP-009, OFF-006, OFF-008, OFF-011, OFF-014, OFF-015, OFF-016, OFF-017, DRV-007, DRV-032, DRV-039, DRV-040, HLD-004, HLD-016, CNF-021, CNF-022, CNF-039, CAS-002, CAS-005, CAS-007, MSG-010, MSG-011, REF-003, REF-007, REF-020, REF-023, DAY-008, DAY-009, DAY-013, DAY-014, SET-001, SET-005, SET-007, SET-009, MIG-003, MIG-005 |
+| §11.1 | Multi-order trips | 18 | FEE-031, ORD-023, ASG-009, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-024, DRV-041, DRV-044, DRV-061, DRV-062, DRV-063, DRV-064, HLD-026, STR-014, RHS-007 |
+| §11.2 | Fewer at the door and Undo | 22 | FND-001, OFF-025, DRV-021, DRV-065, DRV-066, DRV-067, DRV-068, DRV-069, DRV-070, DRV-071, DRV-072, DRV-073, HLD-007, HLD-026, HLD-027, HLD-028, HLD-029, STR-015, CNF-059, MSG-004, MIG-023, RHS-011 |
+| §11.3 | "Customer had none" | 11 | OFF-025, STR-015, CAS-009, CAS-010, CAS-011, CAS-012, CAS-014, CAS-015, CAS-016, CAS-020, MIG-023 |
+| §11.4 | Finish without answer and the trip-end net | 14 | CNF-037, CNF-045, CAS-007, CAS-009, CAS-010, CAS-011, CAS-012, CAS-017, CAS-018, CAS-019, CAS-020, MSG-017, MSG-042, MIG-024 |
+| §11.5 | Text replies | 22 | SEC-012, OFF-026, CNF-025, CNF-030, CNF-037, CNF-039, CNF-045, MSG-014, MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-033, MSG-034, MIG-025, RHS-001, RHS-012 |
+| §11.6 | Who sends the link | 30 | SEC-012, OFF-026, CNF-001, CNF-006, CNF-022, CNF-028, CNF-037, CNF-040, CNF-042, CNF-044, CNF-045, CNF-063, MSG-004, MSG-009, MSG-010, MSG-011, MSG-017, MSG-021, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-040, MSG-042, MSG-043, MIG-024, RHS-001, RHS-012, RHS-014 |
+| §11.7 | Customer contacts and who answered | 33 | SEC-012, SEC-013, CUS-013, CUS-015, CUS-016, CUS-017, CUS-018, CUS-019, OFF-026, OFF-027, CNF-025, CNF-028, CNF-039, CNF-044, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CNF-060, CNF-061, CNF-062, CNF-063, CAS-021, MSG-011, MSG-041, MIG-025, RHS-004, RHS-012, RHS-014 |
+| §11.8 | Cylinder identity | 39 | FND-001, FND-046, SEC-012, DRV-032, DRV-034, HLD-004, HLD-007, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, STR-001, STR-012, REF-014, DAY-001, DAY-007, DAY-019, DAY-020, DAY-028, SET-007, SET-012, SET-015, MIG-022, RHS-001 |
+| §11.9 | Attachments can be added later | 18 | SEC-012, SEC-027, SEC-039, TOP-002, TOP-008, TOP-026, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019, OFF-002, RHS-001, RHS-002 |
+| Appendix A | Compatibility for the installed APKs | 28 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, WAL-019, TOP-026, TOP-035, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, DRV-073, REF-002, REF-024 |
+| Appendix B | Audit actions | 72 | FND-002, FND-004, FND-014, SEC-003, SEC-005, SEC-010, SEC-022, SEC-023, SEC-026, SEC-027, WAL-004, WAL-010, TOP-002, TOP-015, TOP-021, PRC-002, PRC-005, FEE-001, FEE-009, FEE-011, FEE-022, CUS-013, ORD-001, ORD-012, ORD-013, ORD-015, EXP-002, EXP-003, EXP-005, EXP-008, EXP-009, OFF-006, OFF-008, OFF-011, OFF-014, OFF-015, OFF-016, OFF-017, OFF-027, DRV-007, DRV-032, DRV-039, DRV-040, HLD-004, HLD-016, HLD-027, CYL-002, CYL-007, CNF-021, CNF-022, CNF-039, CNF-056, CNF-060, CAS-002, CAS-005, CAS-007, MSG-010, MSG-011, REF-003, REF-007, REF-020, REF-023, DAY-008, DAY-009, DAY-013, DAY-014, SET-001, SET-005, SET-007, SET-009, MIG-003, MIG-005 |
 
 ## Spec questions and how they were settled
 
@@ -14800,13 +17764,13 @@ The simple-UX pass of 2026-10-23 changed some of the screen words these decision
 
 The owner decision of 2026-10-26 made the delivery cost one amount per order, whatever cylinders it holds; G03-02 and G03-04 now say so, and no decision keeps a per-size amount.
 
+The owner's changes of 8 Dec 2026 amended some decisions; each amendment says "Changed 2026-12-08 (change N)". G16-02, the last question left for the owner, is answered by change 8: a cylinder is known by maker and stamped serial.
+
 "Settled (a default; the owner may change it)" marks a decision that reads an owner decision as faithfully as it can; the cases test that default until the owner says otherwise. "Settled (the docs already said so)" means no doc had to change.
 
 ### Still open for the owner
 
-Each question has a default the build uses now. The owner can change it; until then, the cases test the default.
-
-- **G16-02.** Cylinder labels will show numbers like AG-C0042 (C for cylinder), so a cylinder can never be mistaken for an order like AG-0142. Drivers can still type just 42. Is that fine before we print the labels? **The build uses:** Cylinder numbers get their own form AG-C0042: formatNo(code, 'CYLINDER', n) = code + '-C' + n zero-padded to 4 digits (printed in full past 9999), while orders stay AG-0142, top-ups AG-T031 and refills AG-R007 (README and ADR-22 already say so). Typed cylinder numbers everywhere (driver and store scans, the office's manual delivery, Find cylinder, GET /cylinders/:code/history, the day-end sheet) go through one parseCylinderNo(text, distributorCode?) in shared-utils, which accepts '42', '0042', 'C0042' and 'AG-C0042' in any letter case, spaces ignored, Arabic-Indic or Urdu digits allowed, 1–6 digits with a value of at least 1, and returns { code, shortNo } or null. A written code must be the distributor in context (the run's for a driver scan, the caller's for the shop, the order's for the office's manual delivery); with no distributor in context (the office's Find cylinder and cylinder history) only the full AG-C0042 form or the QR value resolves, and anything else, including the order-style AG-0042 or another distributor's code, is SCAN_CYLINDER_UNKNOWN for a scan or 404 NOT_FOUND for a lookup. The owner can veto the form before labels are printed.
+None: every question was settled.
 
 ### Money, wallet and corrections
 
@@ -14857,11 +17821,11 @@ Each question has a default the build uses now. The owner can change it; until t
 - **G05-01.** Trip auto-start vs the LOADING stage: API_CONTRACT §8.3 says the first load scan starts the trip, and §8.1 says ASSIGNED -> IN_TRANSIT on 'trip start'. If a start triggered by a load scan counts, orders jump to ON_THE_WAY and the LOADING stage (§1.4) never shows in Inc 1. **Settled:** Starting a trip (the driver's PATCH /trips/:id/status IN_PROGRESS, the first arrive, the first load scan, or the auto-start of a PLANNED trip on the Delivered tap) only sets the trip IN_PROGRESS with startedAt; it never changes the trip's orders. An order moves ASSIGNED → IN_TRANSIT (setting onTheWayAt) only when its trip's STORE_PICKUP stop departs (Inc 1: PATCH /trips/stops/:id/depart, which the installed DeliveryStepsScreen calls when loading is done; Inc 2: the "Done loading" finish) or by the driver's legacy PATCH /orders/:id/status IN_TRANSIT on their own trip. So Inc 1 shows the same stages as Inc 2: DRIVER_ASSIGNED → LOADING (first load scan) → ON_THE_WAY (left the store) → DELIVERED.
 - **G05-02.** An office abort of a trip (API_CONTRACT §7.7, §8.3) doesn't say what happens to its orders (back to PENDING / Needs a driver, or left ASSIGNED on an aborted trip). **Settled:** The office may abort a trip (PATCH /trips/:id/status { status: 'ABORTED', reason 5–300 }) only while nothing has happened on it: no cylinder event with its trip_id, no stop with arrivedAt or departedAt, and every order on it ASSIGNED with loadStartedAt null (or CANCELLED); otherwise 409 TRIP_INVALID_TRANSITION {currentStatus}. One transaction locks the trip's orders, then the trip, sets the trip ABORTED and every open stop CANCELLED, and sends each ASSIGNED order back to PENDING with trip_id and assigned_at cleared (stage NEEDS_DRIVER, listed under "Needs a driver" again), so the order is exactly as it was before assignment under every orders.deliveryStartedAt value; no money moves. It writes one audit row trip.abort\* {orderIds}; a repeat on an ABORTED trip answers 200 with X-Already-Applied, and the system's own abort (the trip's last open order cancelled or reassigned) writes no trip.abort row, because the order.cancel or order.reassign row covers it.
 - **G05-03.** assign-driver (API_CONTRACT §7.6) has no Idempotency-Key and no rule that repeating the same driver does nothing, so a double submit is treated as a reassign (the trip just made is aborted and a new one created), although UX_ADMIN §1.7 sends a key with every mutation. **Settled:** assign-driver locks the order row FOR UPDATE before anything else. After the status rule, if the order is already ASSIGNED on a PLANNED or IN_PROGRESS trip of the same driver, nothing changes and the answer is 200 with X-Already-Applied and the current { tripId, driverId, originStoreId }, with no audit row; a different driver is a reassign under rule 4. An Idempotency-Key header, if sent, is not read: the repeat is detected from the order's state (§4 pattern 3).
-- **G05-04.** The ASSIGN_ORDER_LOADED message (API_CONTRACT §2.3) says 'Ask the store to scan them back in first'. But §7.6 assign-driver rule 4 refuses whenever any load scan or loadStartedAt exists, so a store scan-in can never allow the reassignment (DRV-041). **Settled (a default; the owner may change it):** ADR-12, as it now reads, is permanent: once the order's trip has any load scan, or the order has loadStartedAt, assign-driver answers 409 ASSIGN_ORDER_LOADED {plateNo}, even after the store has scanned every cylinder back in. The message stops suggesting a store scan-in and becomes "Cylinders are already loaded on {{plateNo}}, so this order can't change driver."
+- **G05-04.** The ASSIGN_ORDER_LOADED message (API_CONTRACT §2.3) says 'Ask the store to scan them back in first'. But §7.6 assign-driver rule 4 refuses whenever any load scan or loadStartedAt exists, so a store scan-in can never allow the reassignment (DRV-041). **Settled (a default; the owner may change it):** ADR-12, as it now reads, is permanent: once the order's trip has any load scan, or the order has loadStartedAt, assign-driver answers 409 ASSIGN_ORDER_LOADED {plateNo}, even after the store has scanned every cylinder back in. The message stops suggesting a store scan-in and becomes "Cylinders are already loaded on {{plateNo}}, so this order can't change driver." Changed 2026-12-08 (change 1): ASSIGN_ORDER_LOADED is per order: loads made on the trip before the order joined it don't block its change of driver (ASG-014, DRV-041).
 - **G05-05.** Double scan with a NEW scanId: API_CONTRACT §9.2 step 4 defines a replay only by scanId. §7.7 (legacy) says a repeat of the same move returns alreadyRecorded, and STORE_RECEIVE gives a soft ALREADY_RECORDED, but LOAD, HANDOVER and TAKE_BACK say nothing. A re-scan would therefore hit SCAN_NOT_AT_STORE or SCAN_NOT_ON_YOUR_VAN, while UX_MOBILE §7.1 expects 'Already scanned'. HLD-008 and DRV-017 assume ALREADY_RECORDED. **Settled:** A scan that repeats a move already recorded, sent with a new scanId, answers 200 with result ALREADY_RECORDED and X-Already-Applied: true and writes nothing (no event, no stop row, no typed-entry audit); a resend with the same scanId answers 200 ALREADY_RECORDED with Idempotent-Replay: true, even if the rules would now refuse it. A move counts as already recorded when: LOAD — the cylinder's last move is a LOAD on this trip and it is still on the trip's van; HANDOVER — it has a GIVEN row on this stop; TAKE_BACK — it has a TAKEN_BACK row on this stop (the first returnState stays); STORE_RECEIVE — it is already in the caller's store; refill PICKUP — it has an open line on this refill; refill FILL — its line already has filled_at. The legacy POST /custody/scan applies the same test (the cylinder's last event is the same event type on the same trip, and the same order, and the cylinder is still at that event's destination) and answers 200 with X-Already-Applied and its usual body plus alreadyRecorded: true.
 - **G05-06.** The order of checks when several scan rules fail is not given (API_CONTRACT §9.2). Examples: a DB cylinder recorded at Bilal Gas's store (SCAN_NOT_AT_STORE or SCAN_WRONG_OWNER?), and a load at a finished store stop (SCAN_STOP_CLOSED or SCAN_LOAD_NOT_NEEDED?). SCAN_STOP_CLOSED appears only in the LOAD row, yet it should cover every driver scan. **Settled:** Every scan (driver, store, refill and the legacy route) runs its checks in one fixed order and stops at the first failure: body (400) → context and ownership (404) → resend by scanId (200 Idempotent-Replay, or 409 SCAN_ID_REUSED) → trip, stop and action fit (SCAN_TRIP_CLOSED; SCAN_STOP_CLOSED for every driver scan; SCAN_EVENT_NOT_ALLOWED; refills REFILL_WRONG_STEP) → typed-entry switch (FEATURE_DISABLED) → resolve the code (SCAN_CYLINDER_UNKNOWN) → lock the cylinder → owner (SCAN_WRONG_OWNER) → the same move again (200 ALREADY_RECORDED) → FAULTY or LOST (SCAN_CYLINDER_BLOCKED) → the action's own rules in the order its table row lists them. A LOAD (and a legacy SCAN_OUT) locks the trip's orders before it reads the trip, and every path locks orders first, then the trip, then the cylinder, so a cancel or a reassign racing a load always gives one winner. So another distributor's cylinder gives SCAN_WRONG_OWNER wherever it is, any scan at a finished stop gives SCAN_STOP_CLOSED, and a legacy SCAN_OUT after "Done loading" (Inc 2) gives SCAN_STOP_CLOSED.
 - **G05-07.** No error code exists for a scan whose action doesn't fit the stop type, such as LOAD at a DELIVERY stop or HANDOVER/TAKE_BACK at the STORE_PICKUP stop (API_CONTRACT §9.2, §9.3). **Settled:** A scan whose action doesn't fit the stop — LOAD with a DELIVERY stopId, HANDOVER or TAKE_BACK with the STORE_PICKUP stopId — and a PUT of unlabelled returns on the STORE_PICKUP stop answer 403 SCAN_EVENT_NOT_ALLOWED ("This scan isn't allowed.") and change nothing. It is checked with the trip-open and stop-open checks (§9.2 step 3, after the resend lookup); no new code is needed, because the apps only send the action of the screen they are on.
-- **G05-08.** With custody.typedEntry.enabled=false, the server's answer to a TYPED scan is not specified (API_CONTRACT §6, §9.2); FEATURE_DISABLED is assumed (DRV-033). The accepted typed formats are not stated either: §1.1 shows only '0042', not '42' or 'AG-0042'. **Settled (a default; the owner may change it):** A TYPED scan (driver, store or refill) while custody.typedEntry.enabled is false answers 403 FEATURE_DISABLED before any lookup; QR scans keep working, and the office's manual delivery and Find cylinder are not governed by the switch. Typed entry accepts a cylinder number as 42, 0042, C0042 or AG-C0042 in any letter case (parseCylinderNo in shared-utils, as in G16-02), resolved within the run's distributor (driver, refill) or the caller's (store); another distributor's code part, the order-style AG-0042, or no match answers 404 SCAN_CYLINDER_UNKNOWN. The AG-C0042 form is the fixed choice of principle 8, and the owner can veto it before labels are printed.
+- **G05-08.** With custody.typedEntry.enabled=false, the server's answer to a TYPED scan is not specified (API_CONTRACT §6, §9.2); FEATURE_DISABLED is assumed (DRV-033). The accepted typed formats are not stated either: §1.1 shows only '0042', not '42' or 'AG-0042'. **Settled (a default; the owner may change it):** A TYPED scan (driver, store or refill) while custody.typedEntry.enabled is false answers 403 FEATURE_DISABLED before any lookup; QR scans keep working, and the office's manual delivery and Find cylinder are not governed by the switch. Typed entry accepts a cylinder number as 42, 0042, C0042 or AG-C0042 in any letter case (parseCylinderNo in shared-utils, as in G16-02), resolved within the run's distributor (driver, refill) or the caller's (store); another distributor's code part, the order-style AG-0042, or no match answers 404 SCAN_CYLINDER_UNKNOWN. The AG-C0042 form is the fixed choice of principle 8, and the owner can veto it before labels are printed. Changed 2026-12-08 (change 8): typed entry is "Type serial". The serial and label forms resolve first; the old short forms (42, 0042, C0042) work only in context, as before (DRV-032).
 - **G05-09.** trip.allowFinishWithLeftovers on but no leftoverReason: §9.3 gives no error code and no reason length. The day-cutoff-van-check (§9.9) 'after a finished run' can only happen with this setting on, and that finish already raised VAN_NOT_EMPTY. Deduplication is not stated (DRV-039, DRV-043). **Settled:** POST /trips/:tripId/finish takes leftoverReason as 5–300 characters after trimming (else 400 VALIDATION_FAILED). With the van not empty: trip.allowFinishWithLeftovers off → 409 TRIP_VAN_NOT_EMPTY with details.leftoversAllowed false whatever the body; on without a reason → the same 409 with leftoversAllowed true, so the app asks for one; on with a reason → 200, the trip COMPLETED with leftover_reason, the cylinders stay on the van, and a VAN_NOT_EMPTY alert. VAN_NOT_EMPTY (WARNING) is kept to one unresolved (OPEN or ACKNOWLEDGED) alert per van: a new raise by a finish or by the 03:00 day-cutoff-van-check only updates its context {vehicleId, plateNo, count, tripId, leftoverReason}, and it stays until the office resolves it. The job raises it for every van that holds at least one cylinder not on an open refill line, whatever its trips (a run still in progress at 03:00 is worth seeing too).
 - **G05-10.** Strict body validation of unknown fields (e.g. toCustodyId) is stated only for the legacy route (API_CONTRACT §7.7). §5.9 says clients can never pass a destination, but §9.3 and §9.4 don't say whether POST /trips/:id/scans and POST /store/scans reject such fields or strip them. **Settled:** Every scan body — the legacy POST /custody/scan, POST /trips/:tripId/scans, POST /store/scans and POST /filling-orders/:id/scans — refuses toCustodyType and toCustodyId with 400 VALIDATION_FAILED (field code NOT_ALLOWED), as the built custodyScanSchema already does, and drops any other unknown field rather than refusing it. The holder a scan moves to is always derived on the server.
 - **G05-11.** Repeat semantics for stop finish, trip finish and manual delivery v2 are not restated (API_CONTRACT §9.3, §9.5); the general §4 pattern 3 (200 X-Already-Applied) is assumed. **Settled:** Repeats follow §4 pattern 3. A stop finish on a stop already DONE returns 200 with X-Already-Applied and the same body whatever the new body ({ order: null, nextStopId } for the STORE_PICKUP stop), and a CANCELLED or FAILED stop gives 409 SCAN_STOP_CLOSED {currentStatus}. A trip finish, or a legacy PATCH /trips/:id/status that repeats the status the trip already has by a caller who may make that change (the driver: IN_PROGRESS or COMPLETED; the office: ABORTED), returns 200 with X-Already-Applied, while an ABORTED trip gives 409 TRIP_INVALID_TRANSITION {currentStatus}; Inc 1 stop arrive and depart repeats return 200 with X-Already-Applied. The legacy PATCH COMPLETED maps to the Inc 2 finish with its reason used as leftoverReason, and manual delivery repeats follow G06-09.
@@ -14869,7 +17833,7 @@ Each question has a default the build uses now. The owner can change it; until t
 
 ### Holder rules, store receive and manual delivery
 
-- **G06-01.** Unlabelled returns (API_CONTRACT §9.3; DATA_MODEL §4.3, §4.4): (a) do they count toward 'taken' for TAKE_BACK_SHORT, StopProgress.takeBack.count and 'Took back N' (UX_MOBILE R5)? (b) does a count of 0 in the PUT delete the row or get refused (CHECK count > 0)? (c) how do they reach the store? README Inc 2 says the store scans IN what comes back, but there is no store-side count, and TRIP_VAN_NOT_EMPTY covers only labelled cylinders. The automated confirmation cases expect no returns to stay clear of (a); RHS-011 and MSG-022 still finish visits with only unlabelled returns against an expected take-back. **Settled (a default; the owner may change it):** As ADR-13 now reads, unlabelled and other-brand returns count as taken back: StopProgress.takeBack.count is the labelled TAKEN_BACK rows plus the stop's unlabelled counts, byState includes both, and TAKE_BACK_SHORT and "Took back N" compare that total with the order's Σ expectedReturnCount (more than expected is fine). PUT …/unlabelled-returns replaces the stop's whole list — at most 20 items { cylinderTypeId, state EMPTY | PART_FILLED | FULL, count 0–30 }, one per size and state (else 400 VALIDATION_FAILED, DUPLICATE_ITEM) — where a count of 0 or a pair left out means none and no row is kept (so CHECK count > 0 holds); it works only at an open DELIVERY stop of the caller's open trip (403 SCAN_EVENT_NOT_ALLOWED at the store stop, 409 SCAN_STOP_CLOSED or SCAN_TRIP_CLOSED once closed), an unknown size gives 404 NOT_FOUND {field}, and the first PUT at a PENDING stop sets arrivedAt like a first scan. Unlabelled returns never get a holder: they aren't on the van, in GET /store/incoming, in TRIP_VAN_NOT_EMPTY or on the day-end sheet; the driver hands them over by hand, and the shop and the office see their counts on the order.
+- **G06-01.** Unlabelled returns (API_CONTRACT §9.3; DATA_MODEL §4.3, §4.4): (a) do they count toward 'taken' for TAKE_BACK_SHORT, StopProgress.takeBack.count and 'Took back N' (UX_MOBILE R5)? (b) does a count of 0 in the PUT delete the row or get refused (CHECK count > 0)? (c) how do they reach the store? README Inc 2 says the store scans IN what comes back, but there is no store-side count, and TRIP_VAN_NOT_EMPTY covers only labelled cylinders. The automated confirmation cases expect no returns to stay clear of (a); RHS-011 and a messaging case (retired on 2026-12-08, when the driver app got its send step, MSG-040) still finished visits with only unlabelled returns against an expected take-back. **Settled (a default; the owner may change it):** As ADR-13 now reads, unlabelled and other-brand returns count as taken back: StopProgress.takeBack.count is the labelled TAKEN_BACK rows plus the stop's unlabelled counts, byState includes both, and TAKE_BACK_SHORT and "Took back N" compare that total with the order's Σ expectedReturnCount (more than expected is fine). PUT …/unlabelled-returns replaces the stop's whole list — at most 20 items { cylinderTypeId, state EMPTY | PART_FILLED | FULL, count 0–30 }, one per size and state (else 400 VALIDATION_FAILED, DUPLICATE_ITEM) — where a count of 0 or a pair left out means none and no row is kept (so CHECK count > 0 holds); it works only at an open DELIVERY stop of the caller's open trip (403 SCAN_EVENT_NOT_ALLOWED at the store stop, 409 SCAN_STOP_CLOSED or SCAN_TRIP_CLOSED once closed), an unknown size gives 404 NOT_FOUND {field}, and the first PUT at a PENDING stop sets arrivedAt like a first scan. Unlabelled returns never get a holder: they aren't on the van, in GET /store/incoming, in TRIP_VAN_NOT_EMPTY or on the day-end sheet; the driver hands them over by hand, and the shop and the office see their counts on the order.
 - **G06-02.** Responsible driver after the cylinder leaves the van: API_CONTRACT §9.2 says 'the actor of the last event that moved it onto a van'. DATA_MODEL §4.2 says 'its actor, when the move was onto a van'. The owner's notes say 'whoever last scanned it IN', which after the store's SCAN_IN would be the store user. So holder.responsible (§9.4) is undefined for a cylinder with a customer or in the store, yet UX_ADMIN §3.5 shows it for a customer-held cylinder. **Settled (a default; the owner may change it):** As ADR-13 now reads, holder.responsible is the driver of the trip or refill of the latest event that moved the cylinder onto a van (LOAD, TAKE_BACK, refill PICKUP, or an office manual take-back onto the trip's van) since the cylinder last entered a store, sent as { userId, name, role: 'DRIVER' }. It is null while the cylinder is in a store (the store's scan IN ends it) and when no such event exists (registered and never loaded, or handed straight from the store by an office manual delivery); so a cylinder on a van or with a customer names the driver who last scanned it IN. It is read from cylinder_events (the newest onto-van event newer than the newest into-store event), not from last_event_id alone.
 - **G06-03.** Hand-over of a cylinder still on the van from an earlier run (possible with trip.allowFinishWithLeftovers): ADR-13 forbids it, but the HANDOVER row in API_CONTRACT §9.2 names no error code for 'loaded on another trip'. HLD-011 assumes SCAN_NOT_ON_YOUR_VAN. **Settled:** A HANDOVER of a cylinder that is on this trip's van but whose last move onto the van was a LOAD on another trip (a leftover from an earlier run, possible with trip.allowFinishWithLeftovers) answers 409 SCAN_NOT_ON_YOUR_VAN, as ADR-13's "on this run" requires; the same code refuses a cylinder picked up for a refill. The leftover can't be loaded again either (SCAN_NOT_AT_STORE): the store must receive it first, and until then a trip finish lists it as came SPARE.
 - **G06-04.** Load progress after the store scans a just-loaded cylinder back in: §9.3 doesn't say whether 'loaded' counts LOAD events or this trip's cylinders still on the van. LOAD_INCOMPLETE and SCAN_LOAD_NOT_NEEDED depend on it (STR-009). **Settled:** For the STORE_PICKUP stop, per size: needed = Σ fullCount of the trip's orders that aren't CANCELLED or FAILED, and loaded (StopProgress lines[].done) = the cylinders whose latest LOAD is on this trip and that haven't gone back into a store since (still on the van, or handed over on this trip); LOAD events are not counted, so a cylinder the store has taken back off no longer counts. LOAD gives SCAN_LOAD_NOT_NEEDED when loaded ≥ needed for its size, and "Done loading" needs loaded ≥ needed for every size, else 409 LOAD_INCOMPLETE { total: Σ needed, done: Σ min(loaded, needed), lines }, so spares from an order cancelled after loading never block it. load_started_at, once stamped, is never cleared.
@@ -14887,22 +17851,22 @@ Each question has a default the build uses now. The owner can change it; until t
 - **G07-04.** Unreachable CANCELLED state: API_CONTRACT §9.8 says PENDING → CANCELLED happens when 'the order is reversed after issue'. But §7.6 and §8.1 allow no cancel or reversal of a DELIVERED order. So the 410 'This link is no longer active' page (CUSTOMER_PAGE §4, §6) and the card's 'Not needed' pill (§10) can never be reached. **Settled:** ConfirmationStatus CANCELLED is reserved: no pilot route writes it, because a DELIVERED order can't be cancelled or reversed. Its 410 page "This link is closed" and the card's "Not needed" pill stay so a reserved value renders safely, and share and new-link treat it as closed (CONFIRM_CLOSED). The same 410 page is what a known link shows while confirmation.enabled is off (G07-07). CUSTOMER_PAGE §10 already marks it reserved; API_CONTRACT §9.8 and DATA_MODEL §4.1 are left. (Words updated by the simple-UX pass, 2026-10-23.)
 - **G07-05.** Mock provider vs test mode: CUSTOMER_PAGE §1 and §8 don't say which check runs first under the pilot defaults (MESSAGING_PROVIDER=mock, messaging.testMode=true, empty allowlist). The row's errorCode could be MOCK_PROVIDER or NOT_A_TEST_PHONE. **Settled (the docs already said so):** The test-mode check runs before the provider: with messaging.testMode on and the number not in messaging.allowlist, the row ends SKIPPED with NOT_A_TEST_PHONE and the provider isn't called; otherwise the provider runs and the mock answers SKIPPED MOCK_PROVIDER. Under the pilot defaults (MESSAGING_PROVIDER=mock, test mode on, empty allowlist) every SMS row is therefore SKIPPED NOT_A_TEST_PHONE. CUSTOMER_PAGE §1 and §8 already say this; no doc edit is left.
 - **G07-06.** Manual delivery issuing a link: CUSTOMER_PAGE §1 implies office manual deliveries issue a confirmation ('delivery_method SCANNED or MANUAL'). API_CONTRACT §9.5 and DATA_MODEL §4.5 (which mentions only 'Stop finish') don't say so. **Settled:** From Inc 2 every write that sets an order DELIVERED issues the confirmation in its own transaction when confirmation.enabled is on: the DELIVERY stop finish (and the legacy PATCH /orders/:id/status DELIVERED, which maps to it) and the office manual delivery v2. For a manual delivery the snapshot lists the named cylinders as delivered and its takenBack list as taken back (grouped by size and state, with no unlabelled counts); the SMS row and the after-commit send are the same as for a finish. CUSTOMER_PAGE §1 and §8 already say this; API_CONTRACT §9.5 and DATA_MODEL §4.5 are left.
-- **G07-07.** Turning the setting on or off while links exist: the docs don't say what /c/:token does for links already sent once confirmation.enabled is switched off (API_CONTRACT §9.7 lists the public routes under 'only when confirmation.enabled'). They also don't say whether the expiry job keeps running, or what GET /orders/:id/confirmation returns for orders delivered while the setting was off. CONFIRM_NOT_READY says 'isn't delivered yet', and there is no back-fill. **Settled (a default; the owner may change it):** confirmation.enabled is one switch, and turning it off deletes nothing. While it is false: no delivery issues a confirmation; GET /orders/:id/confirmation, share and new-link answer 403 FEATURE_DISABLED with X-Feature-Disabled: confirmations for every caller and method (a setting switch, §3.4, checked right after sign-in); the public page answers a known, well-formed token with 410 and the page "This link is closed" (CONFIRM_LINK_INACTIVE) and records nothing, while bad or unknown tokens stay 404; the confirmation-expiry job keeps running. Switching it on never back-fills: an order delivered while it was off has confirmation null, its card stays hidden, and GET /orders/:id/confirmation answers 404 NOT_FOUND. Check order for the three routes: the switch 403; a driver or another distributor 404; not DELIVERED 409 CONFIRM_NOT_READY; no row 404 NOT_FOUND; then the route's own rules. This follows ADR-15 (Default) and CUSTOMER_PAGE's intro, which already state the behaviour; the owner can still change it. The full §9.7 replacement below also carries G07-01's heading, G07-08, G07-09 and G07-10. (Words updated by the simple-UX pass, 2026-10-23.)
-- **G07-08.** Missing new-link rules (CUSTOMER_PAGE §2, §10; API_CONTRACT §9.7): (1) is it refused once the link is answered or expired? CONFIRM_CLOSED is stated only for share. (2) Does it honour Idempotency-Key? A retried new-link {send:'SMS'} rotates again and kills the link it just texted. (3) Does it copy an edited customer phone into delivery_confirmations.phone_e164? (4) Does the CLIENT_PHONE_INVALID check run before the rotation? **Settled:** POST /orders/:id/confirmation/new-link {send?: 'SMS'} takes an Idempotency-Key. After the common checks (G07-07), in order: the same key as the last rotation (new column delivery_confirmations.last_new_link_key) answers 200 with the current ConfirmationView and Idempotent-Replay: true, changing and sending nothing (the body isn't compared); a status other than PENDING, or now >= expiresAt, answers 409 CONFIRM_CLOSED; send 'SMS' while the customer's current phone isn't a Pakistani mobile answers 400 CLIENT_PHONE_INVALID before any change. Then one transaction: lock the row FOR UPDATE and re-check PENDING; tokenVersion + 1 and a new token_hash (the old link shows "We can't find this link"); phone_e164 refreshed from the customer's current phone (NULL if it isn't a mobile); last_new_link_key = the key (NULL without one, so every keyless call rotates); audit confirmation.new_link (resourceType Order); with SMS a QUEUED row confirm:\<orderId>:v\<n>:sms, sent after commit. It answers 200 with the ConfirmationView, and expiresAt never changes. CUSTOMER_PAGE §10 already says this; the API_CONTRACT §9.7 text is in the G07-07 replacement; §5.9 and DATA_MODEL §4.3 are left.
-- **G07-09.** Share idempotency: DATA_MODEL §4.3 sets outbound_messages.idempotency_key to 'share:\<uuid>' but doesn't say whether the uuid is the request's Idempotency-Key (API_CONTRACT §1.2, §4). If it isn't, a retried share writes a second row. **Settled:** share uses the request's Idempotency-Key: the share row's idempotency_key is share:\<orderId>:\<Idempotency-Key>, or share:\<orderId>:\<new uuid> when none is sent. A repeat with the same key finds the row and answers 200 with the same body (re-derived, no rotation) and Idempotent-Replay: true, writing nothing; the same key with another via answers 409 IDEMPOTENCY_CONFLICT. After the common checks, in order: the replay; answered, expired or cancelled 409 CONFIRM_CLOSED; 20 share rows for the order created in the last 60 minutes 429 RATE_LIMITED {minutes: until the oldest of them is an hour old, rounded up, at least 1}; then the row is written. A replay is never limited. A concurrent duplicate fails on outbound_messages_idempotency_key_key and is answered as the replay. The API_CONTRACT §9.7 text is in the G07-07 replacement; DATA_MODEL §4.3 and the via conflict in CUSTOMER_PAGE §10 are left.
-- **G07-10.** Messaging webhook: API_CONTRACT §9.7 says POST /webhooks/messaging/:provider returns 410, but §2.3 defines no error code for it (PAYMENT_WEBHOOK_DISABLED is for payments only). **Settled:** There is no messaging webhook in the pilot: no provider sends delivery reports, so POST /api/v1/webhooks/messaging/:provider is not registered and answers like any unknown path (404 NOT_FOUND, JSON), changing nothing. No new error code is needed. The route arrives with a provider that sends delivery reports (after the pilot), behind that provider's own signature check; PAYMENT_WEBHOOK_DISABLED stays payments-only. The API_CONTRACT §9.7 text (its last bullet) is in the G07-07 replacement.
+- **G07-07.** Turning the setting on or off while links exist: the docs don't say what /c/:token does for links already sent once confirmation.enabled is switched off (API_CONTRACT §9.7 lists the public routes under 'only when confirmation.enabled'). They also don't say whether the expiry job keeps running, or what GET /orders/:id/confirmation returns for orders delivered while the setting was off. CONFIRM_NOT_READY says 'isn't delivered yet', and there is no back-fill. **Settled (a default; the owner may change it):** confirmation.enabled is one switch, and turning it off deletes nothing. While it is false: no delivery issues a confirmation; GET /orders/:id/confirmation, share and new-link answer 403 FEATURE_DISABLED with X-Feature-Disabled: confirmations for every caller and method (a setting switch, §3.4, checked right after sign-in); the public page answers a known, well-formed token with 410 and the page "This link is closed" (CONFIRM_LINK_INACTIVE) and records nothing, while bad or unknown tokens stay 404; the confirmation-expiry job keeps running. Switching it on never back-fills: an order delivered while it was off has confirmation null, its card stays hidden, and GET /orders/:id/confirmation answers 404 NOT_FOUND. Check order for the three routes: the switch 403; a driver or another distributor 404; not DELIVERED 409 CONFIRM_NOT_READY; no row 404 NOT_FOUND; then the route's own rules. This follows ADR-15 (Default) and CUSTOMER_PAGE's intro, which already state the behaviour; the owner can still change it. The full §9.7 replacement below also carries G07-01's heading, G07-08, G07-09 and G07-10. (Words updated by the simple-UX pass, 2026-10-23.) Changed 2026-12-08 (changes 4 and 6): while it is off, the driver's send and no-answer routes also answer 403 FEATURE_DISABLED (CNF-002).
+- **G07-08.** Missing new-link rules (CUSTOMER_PAGE §2, §10; API_CONTRACT §9.7): (1) is it refused once the link is answered or expired? CONFIRM_CLOSED is stated only for share. (2) Does it honour Idempotency-Key? A retried new-link {send:'SMS'} rotates again and kills the link it just texted. (3) Does it copy an edited customer phone into delivery_confirmations.phone_e164? (4) Does the CLIENT_PHONE_INVALID check run before the rotation? **Settled:** POST /orders/:id/confirmation/new-link {send?: 'SMS'} takes an Idempotency-Key. After the common checks (G07-07), in order: the same key as the last rotation (new column delivery_confirmations.last_new_link_key) answers 200 with the current ConfirmationView and Idempotent-Replay: true, changing and sending nothing (the body isn't compared); a status other than PENDING, or now >= expiresAt, answers 409 CONFIRM_CLOSED; send 'SMS' while the customer's current phone isn't a Pakistani mobile answers 400 CLIENT_PHONE_INVALID before any change. Then one transaction: lock the row FOR UPDATE and re-check PENDING; tokenVersion + 1 and a new token_hash (the old link shows "We can't find this link"); phone_e164 refreshed from the customer's current phone (NULL if it isn't a mobile); last_new_link_key = the key (NULL without one, so every keyless call rotates); audit confirmation.new_link (resourceType Order); with SMS a QUEUED row confirm:\<orderId>:v\<n>:sms, sent after commit. It answers 200 with the ConfirmationView, and expiresAt never changes. CUSTOMER_PAGE §10 already says this; the API_CONTRACT §9.7 text is in the G07-07 replacement; §5.9 and DATA_MODEL §4.3 are left. Changed 2026-12-08 (change 6): new-link is office-only (a shop gets 403). On an unanswered link that has expired it reopens the link: PENDING again, with expiresAt now + confirmation.linkTtlHours, audited with reopened; answered and cancelled links still answer 409 CONFIRM_CLOSED (MSG-039).
+- **G07-09.** Share idempotency: DATA_MODEL §4.3 sets outbound_messages.idempotency_key to 'share:\<uuid>' but doesn't say whether the uuid is the request's Idempotency-Key (API_CONTRACT §1.2, §4). If it isn't, a retried share writes a second row. **Settled:** share uses the request's Idempotency-Key: the share row's idempotency_key is share:\<orderId>:\<Idempotency-Key>, or share:\<orderId>:\<new uuid> when none is sent. A repeat with the same key finds the row and answers 200 with the same body (re-derived, no rotation) and Idempotent-Replay: true, writing nothing; the same key with another via answers 409 IDEMPOTENCY_CONFLICT. After the common checks, in order: the replay; answered, expired or cancelled 409 CONFIRM_CLOSED; 20 share rows for the order created in the last 60 minutes 429 RATE_LIMITED {minutes: until the oldest of them is an hour old, rounded up, at least 1}; then the row is written. A replay is never limited. A concurrent duplicate fails on outbound_messages_idempotency_key_key and is answered as the replay. The API_CONTRACT §9.7 text is in the G07-07 replacement; DATA_MODEL §4.3 and the via conflict in CUSTOMER_PAGE §10 are left. Changed 2026-12-08 (change 6): share is office-only and deprecated. The send route keys the driver's and the office's sends; the office has no count, only a flood guard of 30 sends per office user per order per hour, which replaces the 20-share limit (MSG-009, MSG-039).
+- **G07-10.** Messaging webhook: API_CONTRACT §9.7 says POST /webhooks/messaging/:provider returns 410, but §2.3 defines no error code for it (PAYMENT_WEBHOOK_DISABLED is for payments only). **Settled:** There is no messaging webhook in the pilot: no provider sends delivery reports, so POST /api/v1/webhooks/messaging/:provider is not registered and answers like any unknown path (404 NOT_FOUND, JSON), changing nothing. No new error code is needed. The route arrives with a provider that sends delivery reports (after the pilot), behind that provider's own signature check; PAYMENT_WEBHOOK_DISABLED stays payments-only. The API_CONTRACT §9.7 text (its last bullet) is in the G07-07 replacement. Changed 2026-12-08 (change 5): an inbound reply route now exists for text replies, POST /api/v1/webhooks/messaging/:provider/inbound, behind a shared secret. There are still no delivery reports (MSG-014, MSG-026).
 - **G07-11.** CONFIRM_LINK_INVALID, CONFIRM_LINK_EXPIRED and CONFIRM_NOTE_REQUIRED are in the API_CONTRACT §2.3 catalogue, but the public page never returns JSON (CUSTOMER_PAGE §4-§5). Where these codes surface (perhaps only as page selectors in PublicPageExceptionFilter) isn't stated. **Settled:** The public-page codes are page selectors, never JSON. The service and controller throw AppError, and PublicPageExceptionFilter renders the page with the code's status: CONFIRM_LINK_INVALID 404 "We can't find this link"; CONFIRM_LINK_INACTIVE (new code: HTTP 410, English 'This link is no longer active.', no params) "This link is closed"; CONFIRM_LINK_EXPIRED 410 "This link has expired"; CONFIRM_ALREADY_ANSWERED 409 "You already answered"; CONFIRM_NOTE_REQUIRED 400, the Other page with its error; VALIDATION_FAILED 400, the main page with "Please tap one answer below."; RATE_LIMITED 429 "Too many tries"; anything else 500. A GET of an ANSWERED or PENDING link renders its 200 page directly. The JSON routes use only CONFIRM_NOT_READY and CONFIRM_CLOSED. CUSTOMER_PAGE §5 already has this mapping; API_CONTRACT §2.3 is left. (Words updated by the simple-UX pass, 2026-10-23.)
-- **G07-12.** Failed-message words: UX_ADMIN §3.2's link status list (Not sent · Message sent · Shared · Answered · Expired) has no failed state, yet CUSTOMER_PAGE §8 defines 'Didn't send — {reason}' for 'shop app and web'. The CUSTOMER_PAGE §10 card table has no failed row either: not sent, SMS failed and skipped all use confirm.ask.smsOff ('Text messages are not switched on yet'). That text becomes wrong once SMS is live. **Settled:** One set of status words, built from reach and lastMessage of the current link version (G07-15). Shop card while PENDING: NOT_SENT, whatever the reason (no SMS row, a lost send, text messages off), reads "Link not sent yet · {{name}}, {{phone}}"; SMS_FAILED reads "Text didn't send: {{reason}}." with the §8 reasons; both keep "Send on WhatsApp" as the one main button. The website drawer uses the CUSTOMER_PAGE §8 words: 'Sending text…', 'Not sent', 'Not sent · text messages are off', 'Text sent {time}', 'Text delivered {time}' (later), 'Text didn't send · {reason}', 'Shared {time} by {byName} ({via})'; once closed, 'Answered {time}' or 'Expired'. CUSTOMER_PAGE §8 and §10 and UX_ADMIN §3.2 have these. (Words updated by the simple-UX pass, 2026-10-23.)
+- **G07-12.** Failed-message words: UX_ADMIN §3.2's link status list (Not sent · Message sent · Shared · Answered · Expired) has no failed state, yet CUSTOMER_PAGE §8 defines 'Didn't send — {reason}' for 'shop app and web'. The CUSTOMER_PAGE §10 card table has no failed row either: not sent, SMS failed and skipped all use confirm.ask.smsOff ('Text messages are not switched on yet'). That text becomes wrong once SMS is live. **Settled:** One set of status words, built from reach and lastMessage of the current link version (G07-15). Shop card while PENDING: NOT_SENT, whatever the reason (no SMS row, a lost send, text messages off), reads "Link not sent yet · {{name}}, {{phone}}"; SMS_FAILED reads "Text didn't send: {{reason}}." with the §8 reasons; both keep "Send on WhatsApp" as the one main button. The website drawer uses the CUSTOMER_PAGE §8 words: 'Sending text…', 'Not sent', 'Not sent · text messages are off', 'Text sent {time}', 'Text delivered {time}' (later), 'Text didn't send · {reason}', 'Shared {time} by {byName} ({via})'; once closed, 'Answered {time}' or 'Expired'. CUSTOMER_PAGE §8 and §10 and UX_ADMIN §3.2 have these. (Words updated by the simple-UX pass, 2026-10-23.) Changed 2026-12-08 (change 6): the shop's card is view-only, with the new last-send lines ("WhatsApp to Sana · 4:12 pm"). The office's send log names the sender and the recipient (MSG-017, MSG-021).
 - **G07-13.** QUEUED display: CUSTOMER_PAGE §8 maps QUEUED to 'Waiting to send', but also says a row left QUEUED after a crash 'shows as Not sent'. Nothing says how to tell the two apart. ConfirmationView.reach (§10) has no value for SKIPPED or QUEUED; NOT_SENT is assumed. **Settled (the docs already said so):** reach comes from the newest message row of the current link version: none, SKIPPED, or an SMS still QUEUED 2 minutes or more after it was written gives NOT_SENT; QUEUED under 2 minutes gives SMS_SENDING (the card reads 'Sending text…' with 'Send again'); SENT or DELIVERED gives SMS_SENT; FAILED gives SMS_FAILED; a share gives SHARED. sendQueued gives the provider 15 seconds: no answer is FAILED TIMEOUT, a thrown error FAILED UNKNOWN (the detail only in the log). CUSTOMER_PAGE §8 and §10 already say this; no doc edit is left. (Words updated by the simple-UX pass, 2026-10-23.)
-- **G07-14.** Missing copy keys: the {{via}} words in confirm.shared ('Link given at {{time}} ({{via}})') and {name} in 'Given to {name} to send' (CUSTOMER_PAGE §8, §10). UX_MOBILE §7.3 S15 doesn't say what the '{{n}} customer problems' line opens when tapped. **Settled (the docs already said so):** The {{via}} words come from confirm.via.\*: WHATSAPP 'WhatsApp', SMS 'text message', SHARE_SHEET 'other app', COPY 'copied' (the website uses the same words). The sharer is lastMessage.byName ('Shared {time} by {byName} ({via})'), which replaces 'Given to {name} to send'. The shop Home line is home.problems / home.problems_plural ('{{count}} customer problem' / '{{count}} customer problems') while GET /alerts/mine has open cases; tapping it opens the order when there is one case, else the Customer problems list (UX_MOBILE S15: the customer's name, '{{shortCode}} · “{{comment}}”', the time on the right and the answer chip), each row opening its order. The shop card says 'Shared {{time}} · {{via}}. Check it was sent.'. No new API. CUSTOMER_PAGE §10 and UX_MOBILE §7.3 S15 already say this; no doc edit is left. (Words updated by the simple-UX pass, 2026-10-23.)
-- **G07-15.** Stale card after a new link: CUSTOMER_PAGE §10 builds reach and lastMessage from the last message. After 'Make a new link' the card can still say 'Link given at …' about the old link, which no longer works. **Settled:** Every outbound_messages row records the link version it carried (new column token_version, set on SMS and share rows). reach and lastMessage read only rows of the confirmation's current token_version, so right after a new link without SMS the view has reach NOT_SENT and lastMessage null, and the card is back to 'Link not sent yet · {{name}}, {{phone}}' (confirm.notSent). CUSTOMER_PAGE §10 already says this; DATA_MODEL §4.3 is left. (Words updated by the simple-UX pass, 2026-10-23.)
+- **G07-14.** Missing copy keys: the {{via}} words in confirm.shared ('Link given at {{time}} ({{via}})') and {name} in 'Given to {name} to send' (CUSTOMER_PAGE §8, §10). UX_MOBILE §7.3 S15 doesn't say what the '{{n}} customer problems' line opens when tapped. **Settled (the docs already said so):** The {{via}} words come from confirm.via.\*: WHATSAPP 'WhatsApp', SMS 'text message', SHARE_SHEET 'other app', COPY 'copied' (the website uses the same words). The sharer is lastMessage.byName ('Shared {time} by {byName} ({via})'), which replaces 'Given to {name} to send'. The shop Home line is home.problems / home.problems_plural ('{{count}} customer problem' / '{{count}} customer problems') while GET /alerts/mine has open cases; tapping it opens the order when there is one case, else the Customer problems list (UX_MOBILE S15: the customer's name, '{{shortCode}} · “{{comment}}”', the time on the right and the answer chip), each row opening its order. The shop card says 'Shared {{time}} · {{via}}. Check it was sent.'. No new API. CUSTOMER_PAGE §10 and UX_MOBILE §7.3 S15 already say this; no doc edit is left. (Words updated by the simple-UX pass, 2026-10-23.) Changed 2026-12-08 (change 6): the shop's card is view-only, with the new last-send lines ("WhatsApp to Sana · 4:12 pm"). The office's send log names the sender and the recipient (MSG-017, MSG-021).
+- **G07-15.** Stale card after a new link: CUSTOMER_PAGE §10 builds reach and lastMessage from the last message. After 'Make a new link' the card can still say 'Link given at …' about the old link, which no longer works. **Settled:** Every outbound_messages row records the link version it carried (new column token_version, set on SMS and share rows). reach and lastMessage read only rows of the confirmation's current token_version, so right after a new link without SMS the view has reach NOT_SENT and lastMessage null, and the card is back to 'Link not sent yet · {{name}}, {{phone}}' (confirm.notSent). CUSTOMER_PAGE §10 already says this; DATA_MODEL §4.3 is left. (Words updated by the simple-UX pass, 2026-10-23.) Changed 2026-12-08 (change 6): the shop's card is view-only, with the new last-send lines ("WhatsApp to Sana · 4:12 pm"). The office's send log names the sender and the recipient (MSG-017, MSG-021).
 - **G07-16.** Wrong date examples: CUSTOMER_PAGE §3 has deliveredAt 2026-10-21T11:12Z, which is Wed 21 Oct, 4:12 pm PKT, but §6 shows 'Tue 21 Oct, 4:12 pm' (21 Oct was a Tuesday in 2025, not 2026). The skeleton's 'You can answer until Thu 24 Oct, 4:12 pm' is not 72 h after either reading (that would be Fri 24 Oct 2025 or Sat 24 Oct 2026). Snapshot tests copied from the skeleton would encode wrong weekdays. **Settled:** Date examples are 2026 dates and equal formatPkDateTime output (built in shared-utils): 2026-10-21T11:12Z is 'Wed 21 Oct, 4:12 pm', 72 hours later is 'Sat 24 Oct, 4:12 pm', and 19 Oct 2026 is a Monday. Snapshot tests are built from formatPkDateTime output, never copied from doc examples. CUSTOMER_PAGE and UX_ADMIN §1.6, §2.1 and §2.2 are already fixed; UX_ADMIN §4.3 still says 'Tue 21 Oct' twice.
 - **G07-17.** Expiry wording: CUSTOMER_PAGE §6 doesn't say how '{3 days}' is written for linkTtlHours values that aren't whole days (24–168 is allowed, so 36 is possible). §2 and §11 also don't say whether a lifetime change affects links already issued. CNF-021 assumes it doesn't, since expiresAt is stored at issue. **Settled (the docs already said so):** expiresAt = deliveredAt + confirmation.linkTtlHours, read when the link is issued and stored; a setting change affects only links issued after it, and a new link never extends it. The expired page states the link's own lifetime (expires_at - snapshot.deliveredAt, in whole hours): a multiple of 24 reads '1 day' or '{n} days' (72 -> '3 days'), anything else '{n} hours' (36 -> '36 hours'). CUSTOMER_PAGE §2 and §6 already say this; no doc edit is left.
 - **G07-18.** support.phone unset: the 404 page needs support.phone (CUSTOMER_PAGE §6), whose default is null (API_CONTRACT §6). The page text with no number isn't defined, and neither is whether the number is a tel: link. **Settled:** With support.phone null the 404 page shows only 'Please open the full link from your newest message.': the 'Need help? Call Smart Fleet support: …' sentence is left out, with no placeholder. When set, the number is a tel: link: the href is the E.164 form when normalizePkPhone accepts it (shown with formatPkPhone 'local'), else the stored value with spaces, dashes and brackets removed, keeping a leading + (shown as stored). Ops sets support.phone before switching confirmation on. CUSTOMER_PAGE §6 already has the page rule; API_CONTRACT §9.1 gains the ops line.
 - **G07-19.** Input rules: CUSTOMER_PAGE §4 strips control characters from the comment, which also removes line breaks typed in the textarea and joins words. No page or status is defined for an invalid or missing 'answer' value; only OTHER without a note has a defined 400. **Settled (the docs already said so):** The comment is cleaned in this order: each CRLF, CR, LF and tab becomes one space; other control characters (U+0000-U+001F, U+007F-U+009F) are removed; runs of spaces become one; the text is trimmed and cut to 300 code points (never splitting one); empty is stored NULL. OTHER's 3-character minimum applies to the cleaned text. The answer must be exactly YES, PARTLY, NO or OTHER (case-sensitive); a missing or other value on a PENDING link gets the main page again with 400 and 'Please tap one answer below.' (role='alert'), recording nothing; the hidden v is ignored; the state order runs before body checks. CUSTOMER_PAGE §4 already says this; no doc edit is left. (Words updated by the simple-UX pass, 2026-10-23.)
 - **G07-20.** Best-effort case: CUSTOMER_PAGE §7 raises the case after commit with no retry or sweeper. If that fails, a 'Not received' answer ends with no case while the shop card still says 'The office will look into it.' **Settled:** The CUSTOMER_PROBLEM case is written in the answer's own transaction: AlertsService.raise gains an optional tx and ConfirmationsService.record passes it; confirmation.caseOnAnswers is read at answer time. If raising fails, the whole answer rolls back: the row stays PENDING, no audit row is written, the customer gets the 500 page ('Your answer was not saved. Please try again.') and its 'Try again' records answer and case together. So an answer that needs a case never ends without one, and the shop card's 'The office will look into it.' is always true. No sweeper; the dedupe (resource Order + order id + CUSTOMER_PROBLEM) is unchanged. CUSTOMER_PAGE §1 and §7 already say this; DATA_MODEL §4.5 is left.
-- **G07-21.** Problems list scope: UX_ADMIN §3.3 queries GET /alerts?type=CUSTOMER_PROBLEM with no status, while API_CONTRACT §9.6 adds status=OPEN, so it's unclear whether resolved cases are listed. The empty-state text names only 'Not received' and 'Other', even when PARTLY is in caseOnAnswers. **Settled:** The Problems page lists open cases only. GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN|RESOLVED&cursor (office) answers {items: CaseDto[], nextCursor}; status defaults to OPEN; OPEN lists oldest first, RESOLVED newest-resolved first. Any other type, or none, keeps the legacy array, which leaves CUSTOMER_PROBLEM alerts out (they live on the Problems page). GET /alerts/mine (DISTRIBUTOR exact, the one non-office /alerts route) answers {items: CaseDto[], nextCursor} with the caller's OPEN cases, oldest first. CaseDto = {id, status, order {id, shortCode}, answer, comment, customerName, distributor {id, businessName}, openedAt, resolvedAt, resolvedBy {id, name} | null, resolutionNote, allowedActions ('RESOLVE')[]}. The empty state no longer names answers, since caseOnAnswers can add Partly: one line, 'No customer problems'. (Words updated by the simple-UX pass, 2026-10-23.)
-- **G07-22.** Missing office copy: UX_ADMIN §2.9 has no Activity sentence for confirmation.answer, confirmation.new_link or case.resolve, and no display rule for actor kind CUSTOMER (only 'System'). §2.1 Today has no customer-problems card, though its all-clear text mentions problems. §1.3 'Orders (badge … Inc 2 adds problems)' doesn't make clear which badge counts cases. No toast text is given for 'Mark as sorted'. **Settled:** Office copy. Activity sentences: confirmation.answer 'Customer answered “{{answer}}” for {{no}}' (the answer label words), confirmation.new_link 'Made a new customer link for {{no}}', case.resolve 'Marked the problem on {{no}} as sorted'. The Who column shows CUSTOMER actors as 'Customer' (the link label is never shown) and SYSTEM actors as 'System'. The 'Mark as sorted' toast is 'Problem on {{no}} marked as sorted.' From Inc 2, GET /admin/summary adds problems {open, oldestOpenAt}, which feeds the Today card 'Customer problems', the Problems badge (open cases) and the Today badge (top-ups to check + orders needing a driver + open cases); UX_ADMIN §1.3 and §2.1 already describe the badges, the card and the all-clear text by increment.
+- **G07-21.** Problems list scope: UX_ADMIN §3.3 queries GET /alerts?type=CUSTOMER_PROBLEM with no status, while API_CONTRACT §9.6 adds status=OPEN, so it's unclear whether resolved cases are listed. The empty-state text names only 'Not received' and 'Other', even when PARTLY is in caseOnAnswers. **Settled:** The Problems page lists open cases only. GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN|RESOLVED&cursor (office) answers {items: CaseDto[], nextCursor}; status defaults to OPEN; OPEN lists oldest first, RESOLVED newest-resolved first. Any other type, or none, keeps the legacy array, which leaves CUSTOMER_PROBLEM alerts out (they live on the Problems page). GET /alerts/mine (DISTRIBUTOR exact, the one non-office /alerts route) answers {items: CaseDto[], nextCursor} with the caller's OPEN cases, oldest first. CaseDto = {id, status, order {id, shortCode}, answer, comment, customerName, distributor {id, businessName}, openedAt, resolvedAt, resolvedBy {id, name} | null, resolutionNote, allowedActions ('RESOLVE')[]}. The empty state no longer names answers, since caseOnAnswers can add Partly: one line, 'No customer problems'. (Words updated by the simple-UX pass, 2026-10-23.) Changed 2026-12-08 (changes 3 and 4): the problems lists show every kind with the case-list type (type=CASES): customer answers, "Customer had none" and "Not confirmed". The shop's /alerts/mine without a type still lists customer answers only, as the 0.1.1 app asks (CAS-020).
+- **G07-22.** Missing office copy: UX_ADMIN §2.9 has no Activity sentence for confirmation.answer, confirmation.new_link or case.resolve, and no display rule for actor kind CUSTOMER (only 'System'). §2.1 Today has no customer-problems card, though its all-clear text mentions problems. §1.3 'Orders (badge … Inc 2 adds problems)' doesn't make clear which badge counts cases. No toast text is given for 'Mark as sorted'. **Settled:** Office copy. Activity sentences: confirmation.answer 'Customer answered “{{answer}}” for {{no}}' (the answer label words), confirmation.new_link 'Made a new customer link for {{no}}', case.resolve 'Marked the problem on {{no}} as sorted'. The Who column shows CUSTOMER actors as 'Customer' (the link label is never shown) and SYSTEM actors as 'System'. The 'Mark as sorted' toast is 'Problem on {{no}} marked as sorted.' From Inc 2, GET /admin/summary adds problems {open, oldestOpenAt}, which feeds the Today card 'Customer problems', the Problems badge (open cases) and the Today badge (top-ups to check + orders needing a driver + open cases); UX_ADMIN §1.3 and §2.1 already describe the badges, the card and the all-clear text by increment. Changed 2026-12-08 (changes 1 to 9): the new Activity sentences: among them the undone delivery, the no-answer mark, a problem closed by the customer's answer, a screenshot added to a top-up, and added stamps and makers.
 - **G07-23.** Partly tone differs: neutral on the web board (UX_ADMIN §3.1), warning in the shop app (UX_MOBILE §3.4, CUSTOMER_PAGE §10). **Settled:** Partly received is a warning everywhere: the website chip becomes warning, like the shop app (UX_MOBILE §3.4) and the shop card (CUSTOMER_PAGE §10). Tones: Yes success, Partly warning, No danger, Other warning, Pending warning (the amber clock), Expired neutral. The lead kept this point on 2026-10-23, when the UX specs proposed Partly and Other red; Partly and Other take the warning icon, never the clock, and Pending moved from neutral to the amber clock (UX_PRINCIPLES §4.1, §4.2).
 - **G07-24.** SMS-safe names: CUSTOMER_PAGE §9 doesn't define how a business name is 'made GSM-safe', or what an Urdu-only name becomes. **Settled (the docs already said so):** smsShopName(name): decompose accents and drop the marks; ’ ‘ become ', – — become -, … becomes ...; other spaces become a space; “ ” are removed; keep only A-Z, a-z, 0-9, space and . , - & ' ( ) ! ? /; collapse spaces, trim, cut to 20, trim; if nothing is left (an Urdu-only name) use 'Smart Fleet'. renderSms may shorten it further from the end. Only the SMS and share text use it; the page shows the full, escaped business name. CUSTOMER_PAGE §9 already says this; no doc edit is left.
 - **G07-25.** Rate-limit details (CUSTOMER_PAGE §5): the 429 page always says 'wait 10 minutes', even for the 1-minute GET window. It isn't stated whether bad-format tokens count toward the unknown-token limit, or whether an IP over that limit can still open a valid link. **Settled (the docs already said so):** Checks, in order: (1) the per-IP limit on every /c/ request (GET and HEAD 60 per minute, POST 20 per minute); (2) an IP with 30 unknown-token misses in its current 10-minute window gets 429 on every /c/ request, valid links included, without a lookup (a lookup would still tell valid from unknown, so the limit only slows guessing if it skips the lookup); (3) the format check: a bad format is 404 with no lookup and is not a miss; (4) for POST, 6 per 10 minutes per normalised token, counted before the lookup (refused 400s count); (5) the lookup, where a well-formed unknown token adds a miss. The 429 page reads 'Please wait {minutes} minutes, then try again.' ('Please wait 1 minute, then try again.' for 1), from Retry-After rounded up. Limits fail open when Redis is down. CUSTOMER_PAGE §5 and §6 already say this; no doc edit is left.
@@ -14926,7 +17890,7 @@ Each question has a default the build uses now. The owner can change it; until t
 - **G09-01.** Day-end row errors (API_CONTRACT §10.2): 422 DAY_SHEET_ROW_ERRORS is listed as an upload error, yet the upload response also returns errors[] and 'Row errors block' the submit. Which route returns the code, and whether an upload with row errors bumps the version, is ambiguous. **Settled:** Row problems refuse the upload; they are never stored. POST /day-end/:date/upload answers 422 DAY_SHEET_ROW_ERRORS {rows: [{sheet: 'CYLINDERS' | 'EXTRA', row, code, message}], total} when any row can't be read: row is the Excel row number (the header is row 1), each row gets the code of the first rule it breaks, at most 100 rows are listed in sheet then row order, and total counts them all. A refused upload stores nothing: the version, the lines and the stage stay as they were. A successful upload answers 200 {version, differences, summary} with no errors array, so a submit can never meet row errors and the catalogue text ('Some rows couldn't be read. Fix them and upload again.') reads right. Row codes and English (shared-types DAY_END_ROW_ERROR_EN, shop key dayEnd.rowError.\<code>): PLACE_UNKNOWN, STATE_UNKNOWN, REASON_REQUIRED, NOT_ON_LIST, DUPLICATE_NUMBER, NUMBER_INVALID, OTHER_SHOP_NUMBER, ON_LIST, SIZE_UNKNOWN, with the texts in the §10.2 replacement. That replacement (this gap's edit) also carries the decisions of G09-02 to G09-13.
 - **G09-02.** DAY_ALREADY_SUBMITTED (API_CONTRACT §2.3) is tied to no route in §10.2, e.g. an upload while SUBMITTED. If uploads are refused while SUBMITTED, DAY_VERSION_CHANGED can only happen after a send-back and resubmit by someone else. **Settled:** While a day is SUBMITTED the shop can't change it: the sheet download and the upload answer 409 DAY_ALREADY_SUBMITTED (on an APPROVED day, 409 DAY_LOCKED). Submit {version, note? (at most 300)} checks, in order: a bad or future date 404 DAY_NOT_FOUND; APPROVED 409 DAY_LOCKED; SUBMITTED with this version 200 with X-Already-Applied and nothing written, with another version 409 DAY_ALREADY_SUBMITTED; stage not READY (no upload from the newest sheet since the last send-back or reopen) 409 DAY_SHEET_NOT_UPLOADED, a new code (HTTP 409, English 'Upload the filled sheet first.', no params); version different from upload_version 409 DAY_VERSION_CHANGED. Then one transaction: OPEN -> SUBMITTED with submitted_at, alert DAY_END_SUBMITTED (resource the day, deduplicated; approve and send-back resolve it), and audit day.submit with the note as its reason; it answers 200 with the day. So DAY_VERSION_CHANGED arises at approval only when the office's page is stale (a send-back and a new upload happened since it was loaded).
 - **G09-03.** Approved fixes per place (API_CONTRACT §10.2; DATA_MODEL §5.3–5.4): 'On driver's van' and 'With customer' name no van or customer (DayCloseLine has no reported holder), and 'Missing' (NOT_FOUND) has no defined result (state LOST? which holder?). What 'approve all fixes' does to such rows is undefined. **Settled (a default; the owner may change it):** Approval applies every fix the sheet can name (ADR-17, Default; the owner may change it). Each differing line's fix (DayCloseFix, derived from the stored line, not a column) is: MARK_LOST when the sheet says Missing and the app doesn't have it LOST (state LOST, holder unchanged); MOVE_TO_STORE when the sheet says In my store and the app has it on a van, with a customer or LOST (holder the home store; state the sheet's state if given, which a LOST cylinder must give); NOTE_ONLY when the sheet says On driver's van or With customer and the app has it elsewhere (nothing changes: the sheet names no van or customer, so the office checks it by hand); SET_STATE when the place agrees and the state differs (Full FULL, Empty EMPTY, Part-filled PART_FILLED, Damaged FAULTY); REGISTER for an extra number (G09-04). For comparing, a LOST cylinder's app place is Missing (NOT_FOUND). Approval skips NOTE_ONLY lines and lines whose cylinder moved since the sheet, writes one ADJUSTED event (source DAY_END_FIX, the line's reason, actor the approver) or REGISTERED event per applied line in one transaction, and answers {day, registered: [{id, code, shortNo, shortCode, sizeLabel}]} so the new labels can be printed. 'Approve {{n}} fixes' counts fixesToApply. 'App says: where' adds ' · \<plate>' or ' · \<customer name>'.
-- **G09-04.** Extra cylinders (DATA_MODEL §5.4): an unknown cylinder 'with a size' is REGISTERED, but the docs don't say whether it keeps the sheet's number or gets the next short_no, what happens to a row without a size, or how a number owned by another distributor is reported without leaking it. **Settled:** Numbers on both sheets are read like typed entry (parseCylinderNo, G05-08 and G16-02): '42', '0042', 'C0042' and 'AG-C0042' in any letter case are the caller's cylinder 42, and lines store the normal form AG-C0042 as sheet_key. A number with another shop's code ('BG-C0001') is the row error OTHER_SHOP_NUMBER, decided from the code alone: other shops' cylinders are never looked up, so nothing about them leaks. Cylinders sheet: not one of the caller's cylinders NOT_ON_LIST; listed twice DUPLICATE_NUMBER; not a number NUMBER_INVALID; a deleted row counts as matching. Extra sheet: one of the caller's cylinders ON_LIST; listed twice DUPLICATE_NUMBER; an unknown number needs a size from the list (SIZE_UNKNOWN) and a state (STATE_UNKNOWN) and becomes an UNKNOWN_CYLINDER line with fix REGISTER. On approval it is registered in the home store with the row's size and state and the next short number (for example AG-C0036), not the sheet's number, so the counter stays the only source of numbers; its label must be printed (the approval answer lists it). Like any row error, an OTHER_SHOP_NUMBER row refuses the upload (G09-01): the shop removes the row and calls the office.
+- **G09-04.** Extra cylinders (DATA_MODEL §5.4): an unknown cylinder 'with a size' is REGISTERED, but the docs don't say whether it keeps the sheet's number or gets the next short_no, what happens to a row without a size, or how a number owned by another distributor is reported without leaking it. **Settled:** Numbers on both sheets are read like typed entry (parseCylinderNo, G05-08 and G16-02): '42', '0042', 'C0042' and 'AG-C0042' in any letter case are the caller's cylinder 42, and lines store the normal form AG-C0042 as sheet_key. A number with another shop's code ('BG-C0001') is the row error OTHER_SHOP_NUMBER, decided from the code alone: other shops' cylinders are never looked up, so nothing about them leaks. Cylinders sheet: not one of the caller's cylinders NOT_ON_LIST; listed twice DUPLICATE_NUMBER; not a number NUMBER_INVALID; a deleted row counts as matching. Extra sheet: one of the caller's cylinders ON_LIST; listed twice DUPLICATE_NUMBER; an unknown number needs a size from the list (SIZE_UNKNOWN) and a state (STATE_UNKNOWN) and becomes an UNKNOWN_CYLINDER line with fix REGISTER. On approval it is registered in the home store with the row's size and state and the next short number (for example AG-C0036), not the sheet's number, so the counter stays the only source of numbers; its label must be printed (the approval answer lists it). Like any row error, an OTHER_SHOP_NUMBER row refuses the upload (G09-01): the shop removes the row and calls the office. Changed 2026-12-08 (change 8): day-end sheet format 2 has no Extra cylinders sheet: a cylinder found in the store is added in the shop app. Days uploaded in format 1 keep their extra lines, which still register on approval (DAY-007, DAY-028).
 - **G09-05.** Day-end reasons: API_CONTRACT §1.5 has no reason-code list for 'Why different', while DAY_END_FIX events need a reason (DATA_MODEL §5.1 and the §4.4 CHECK). Whether a blank reason on a differing row is a row error isn't stated. **Settled:** 'Why different' is free text; there is no reason-code list in the pilot (day_close_lines.reason_code stays NULL, reserved). A differing row on the Cylinders sheet needs a reason of at least 3 characters after cleaning (line breaks and tabs become spaces, other control characters are removed, spaces collapse, trimmed), else the row error REASON_REQUIRED; a longer reason is cut to 200 characters. It is stored in day_close_lines.note and becomes the ADJUSTED event's reason, which meets cylinder_events_reason_chk. A reason on a matching row is ignored; extra rows need none.
 - **G09-06.** Sheet identity (API_CONTRACT §10.2, 'No HMAC'): the server checks the distributor and date, but the docs don't say where the sheet records them. DAY_SHEET_WRONG_DATE params are raw YYYY-MM-DD, and §2.1 formats only \*Paisa params. **Settled:** The sheet carries its identity in a hidden worksheet 'About' (exceljs state veryHidden; column A key, column B value): format 'smart-fleet-day-end/1', distributorId, distributorCode, businessDate and sheetFileId. Each download makes a new sheet (a DAY_END_SHEET stored file whose id is chosen before the file is written) and points day_closes.sheet_file_id and sheet_snapshot_at (the sheet time) at it; only that newest sheet can be uploaded, so the sheet time of any upload is known. Upload identity checks, after the file-type checks: no About sheet or another format 422 DAY_SHEET_UNREADABLE; another distributorId 422 DAY_SHEET_WRONG_DISTRIBUTOR; another businessDate 422 DAY_SHEET_WRONG_DATE {sheetDate, date}; a sheetFileId that isn't the day's newest sheet 422 DAY_SHEET_OUTDATED, a new code (HTTP 422, English 'This is an old copy. Download a new sheet and use that.', no params). A line's movedSinceSheet, and the approval skip, mean the cylinder's last event is newer than sheet_snapshot_at. For messages, a details key named date or ending in Date that holds a YYYY-MM-DD value is shown with formatIsoDay ('Tue 20 Oct') under the same name, as Paisa keys are shown with formatRs, so DAY_SHEET_WRONG_DATE reads 'This sheet is for Tue 20 Oct. Upload the sheet for Wed 21 Oct.' while details keep the ISO dates. (Words updated by the simple-UX pass, 2026-10-23.)
 - **G09-07.** Upload limits (API_CONTRACT §10.2): ≤ 2 MB and a magic-byte check, but no codes are named. FILE_TOO_LARGE and FILE_TYPE_NOT_ALLOWED (§2.3 Files) speak of pictures ('Use a JPG, PNG or WebP picture'). **Settled:** The upload takes one multipart field, file, of at most 2 MiB (2,097,152 bytes, the same binary megabyte as the 5 MB picture limit); a bigger file answers 413 FILE_TOO_LARGE {maxMb: 2}. The file must start with the ZIP signature PK\\x03\\x04, else 422 DAY_SHEET_UNREADABLE (never FILE_TYPE_NOT_ALLOWED, whose words are about pictures); a ZIP that isn't a workbook, unzips to more than 20 MB or has more than 20,000 rows on a sheet is also DAY_SHEET_UNREADABLE. An accepted file is stored as a DAY_END_UPLOAD file (upload_file_id); a refused one isn't stored.
@@ -15000,7 +17964,7 @@ Each question has a default the build uses now. The owner can change it; until t
 ### Words, numbers and formats on screen
 
 - **G16-01.** Money signs: API_CONTRACT §1.1 writes '−Rs 330', UX_MOBILE §2.2/§3.7 write '− Rs 330' and '+ Rs 5,000', and UX_ADMIN §1.6 writes '+Rs 5,000'. One formatRs can't produce both. FND-024 follows API_CONTRACT. **Settled:** formatRs writes the sign directly before 'Rs' with no space: '−Rs 330' (U+2212, money out) and, with sign 'always', '+Rs 5,000' (money in); zero is never signed. That is the API_CONTRACT §1.1 form and what the built shared-utils formatRs prints (UX_MOBILE §2.2/§3.7 and UX_ADMIN §1.6 already say so). Copy that writes its own '+ ' before an unsigned amount, such as the price panel's '+ Rs 40 per 11.8 kg cylinder', is copy, not a signed amount, and stays.
-- **G16-02.** Order and cylinder numbers share one format: ADR-22, API_CONTRACT §1.1 and the README format orders (AG-0142) and cylinders (AG-0042) the same way from separate counters, so on a fresh setup order AG-0001 and cylinder AG-0001 look identical. 'Handed to Sana (AG-0001)' is ambiguous, the customer page's 'no cylinder numbers' rule (CUSTOMER_PAGE §3, §12) can't be tested with a pattern, and customers, testers and support calls can confuse the two (the blueprint's open question about AG-C0042). **Settled (a default; the owner may change it):** Cylinder numbers get their own form AG-C0042: formatNo(code, 'CYLINDER', n) = code + '-C' + n zero-padded to 4 digits (printed in full past 9999), while orders stay AG-0142, top-ups AG-T031 and refills AG-R007 (README and ADR-22 already say so). Typed cylinder numbers everywhere (driver and store scans, the office's manual delivery, Find cylinder, GET /cylinders/:code/history, the day-end sheet) go through one parseCylinderNo(text, distributorCode?) in shared-utils, which accepts '42', '0042', 'C0042' and 'AG-C0042' in any letter case, spaces ignored, Arabic-Indic or Urdu digits allowed, 1–6 digits with a value of at least 1, and returns { code, shortNo } or null. A written code must be the distributor in context (the run's for a driver scan, the caller's for the shop, the order's for the office's manual delivery); with no distributor in context (the office's Find cylinder and cylinder history) only the full AG-C0042 form or the QR value resolves, and anything else, including the order-style AG-0042 or another distributor's code, is SCAN_CYLINDER_UNKNOWN for a scan or 404 NOT_FOUND for a lookup. The owner can veto the form before labels are printed.
+- **G16-02.** Order and cylinder numbers share one format: ADR-22, API_CONTRACT §1.1 and the README format orders (AG-0142) and cylinders (AG-0042) the same way from separate counters, so on a fresh setup order AG-0001 and cylinder AG-0001 look identical. 'Handed to Sana (AG-0001)' is ambiguous, the customer page's 'no cylinder numbers' rule (CUSTOMER_PAGE §3, §12) can't be tested with a pattern, and customers, testers and support calls can confuse the two (the blueprint's open question about AG-C0042). **Settled:** Owner decision 2026-12-08 (change 8): a cylinder is identified by maker + stamped serial; its QR holds the serial; the label is "ALP 240225". AG-C0042 stays only as the old label of a cylinder without stamps, still typed as 42, 0042, C0042 or AG-C0042 in context (parseCylinderNo, FND-027). The labels and serials are FND-046, the cylinders CYL-001 to CYL-017.
 - **G16-03.** formatNo (ADR-22, API_CONTRACT §1.1): the kind names and the result past 9999 (AG-10000?) are not stated. **Settled:** formatNo(code, kind, n) has four kinds: ORDER (4 digits), TOPUP ('T' + 3), REFILL ('R' + 3) and CYLINDER ('C' + 4, G16-02). n must be a whole number ≥ 0 (else RangeError); it is zero-padded to the width and printed in full when longer (AG-10000, AG-T1000, AG-C10000) so numbers stay unique, and with no code only the part after the dash is returned, all as built apart from the C (ADR-22 already says so). Past 9999 the SMS still fits: order numbers up to ABCDEF-99999 are 12 characters, worst case 151 of 160 (CUSTOMER_PAGE §9 already says so).
 - **G16-04.** Copy has no singular forms, although UX_MOBILE §3.3 says plurals use \_plural: UX_ADMIN §2.2 'Approved today: … · 3 top-ups', §2.3 '2 of 10 zones have no price', §2.1 '2 zones have no delivery price' and §4.3 'Approve {{n}} fixes and lock the day'; UX_MOBILE S20 '{{n}} differences' and 'Send for approval ({{n}} differences)', and §7.3 S15 '{{n}} customer problems'; and the driver strings TRIP_VAN_NOT_EMPTY, VEHICLE_HAS_CYLINDERS, '{{count}} scans are not saved' and 'Trip · {{count}} customers'. **Settled:** Every UI string that shows a count has a singular and a plural form and takes the count as 'count': the apps use i18next v3 keys key / key_plural (compatibilityJSON 'v3', as built) and the website i18next 23 keys key_one / key_other (UX_MOBILE §3.3 and UX_ADMIN §1.6 already say so, with the driver, shop, Today, top-up, prices and expenses strings). Error texts stay one English string per code (ERROR_MESSAGE_EN), so every counted one is reworded to read right for any count: RATE_LIMITED 'Too many tries. Please wait {{minutes}} min and try again.', ORDER_TOO_MANY_CYLINDERS 'Too many cylinders. An order can have at most {{max}}.', LOAD_INCOMPLETE 'Load every cylinder first: {{done}} of {{total}} loaded so far.', VEHICLE_HAS_CYLINDERS 'This van still has cylinders on it ({{count}}). Unload at the store first.', TOPUP_TOO_MANY_PENDING 'Top-ups being checked: {{count}}. Wait for them before sending another.', REFILL_TOO_MANY 'Too many cylinders. A refill can have at most {{max}}.', REFILL_COUNT_REACHED 'All picked up: {{requested}} of {{requested}}.' (TRIP_VAN_NOT_EMPTY in G16-05); params are unchanged. The website strings still missing a singular get one: the unsaved-settings bar, the vans message and the day-end approve button and dialog. (Words updated by the simple-UX pass, 2026-10-23.)
 - **G16-05.** TRIP_VAN_NOT_EMPTY wording differs: ERROR_MESSAGE_EN (API_CONTRACT §2.3) says 'The store still needs to scan in {{count}} cylinders from your van.', while UX_MOBILE §7.2 R3 says 'The shop still needs to receive {{count}} cylinders from your van.' **Settled:** API_CONTRACT wins: the driver app shows TRIP_VAN_NOT_EMPTY as errors.TRIP_VAN_NOT_EMPTY, the one catalogue text, worded for any count (G16-04) as 'The store must scan in {{count}} more from your van.', which UX_MOBILE §5 and §7.2 R3 quote instead of their own wording. (Words updated by the simple-UX pass, 2026-10-23.)

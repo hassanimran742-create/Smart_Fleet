@@ -153,7 +153,8 @@ export function addressBlock(address: ClientAddressDto | null | undefined): Addr
 
 /**
  * Customer search on the phone (GET /clients has no search): part of the name or area in any letter
- * case, or 3+ digits of the mobile in either form ("1234567", "0300", "+92300").
+ * case, or 3+ digits of the mobile in either form ("1234567", "0300", "+92300"). b1208 (change 7): the
+ * second number matches the same way.
  */
 export function matchesCustomer(client: ClientDto, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -162,9 +163,12 @@ export function matchesCustomer(client: ClientDto, query: string): boolean {
   if ((client.area ?? '').toLowerCase().includes(q)) return true;
   const digits = toAsciiDigits(q).replace(/\D/g, '');
   if (digits.length < 3) return false;
-  const stored = client.phone.replace(/\D/g, '');
-  const local = formatPkPhone(client.phone, 'compact').replace(/\D/g, '');
-  return stored.includes(digits) || local.includes(digits);
+  return [client.phone, client.secondPhone].some((phone) => {
+    if (!phone) return false;
+    const stored = phone.replace(/\D/g, '');
+    const local = formatPkPhone(phone, 'compact').replace(/\D/g, '');
+    return stored.includes(digits) || local.includes(digits);
+  });
 }
 
 /** Customers by name, A–Z, ignoring letter case. */

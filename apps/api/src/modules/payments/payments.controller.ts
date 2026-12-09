@@ -5,6 +5,7 @@ import {
   approveTopupSchema,
   bankProofSchema,
   rejectTopupSchema,
+  topupProofSchema,
   topupRequestSchema,
   topupSchema,
   verifyPaymentSchema,
@@ -12,6 +13,7 @@ import {
   type BankProofInput,
   type RejectTopupInput,
   type TopupInput,
+  type TopupProofInput,
   type TopupRequestInput,
   type VerifyPaymentInput,
 } from '@smartfleet/shared-validation';
@@ -137,16 +139,39 @@ export class PaymentsController {
     return asRepeat(await this.topups.reject(actor, id, body));
   }
 
-  /** Legacy `POST /payments/:id/bank-proof` (DISTRIBUTOR exact): the screenshot of an own request being checked. */
+  /**
+   * b1208 (uploads.md §2.4) `POST /payments/:id/proof` (DISTRIBUTOR exact, no office bypass) `{ proofFileId }`: the
+   * screenshot of an own request being checked, added later or changed. The same file again answers 200 with
+   * X-Already-Applied (the file is the natural key; an Idempotency-Key, if sent, must be a UUID and is otherwise
+   * ignored). Audited `topup.proof_add`; no money moves.
+   */
+  @Post(':id/proof')
+  @HttpCode(200)
+  @ExactRoles(UserRole.DISTRIBUTOR)
+  async addProof(
+    @CurrentActor() actor: UserActor,
+    @Param('id') id: string,
+    @Body(new ZodBody(topupProofSchema)) body: TopupProofInput,
+    @IdempotencyKey() _idempotencyKey: string | undefined,
+  ): Promise<PaymentDto | IdempotentResponse<PaymentDto>> {
+    ownDistributorId(actor);
+    return asRepeat(await this.topups.addProof(actor, id, { fileId: body.proofFileId }));
+  }
+
+  /**
+   * Legacy `POST /payments/:id/bank-proof` (DISTRIBUTOR exact): the screenshot of an own request being checked, for
+   * the installed 0.1.0 app. b1208: it runs the `POST /payments/:id/proof` rules with the file found from `proofUrl`,
+   * so it is audited and a repeat of the same file answers X-Already-Applied. The answer is the same PaymentDto.
+   */
   @Post(':id/bank-proof')
   @HttpCode(200)
   @ExactRoles(UserRole.DISTRIBUTOR)
-  bankProof(
+  async bankProof(
     @CurrentActor() actor: UserActor,
     @Param('id') id: string,
     @Body(new ZodBody(bankProofSchema)) body: BankProofInput,
-  ): Promise<PaymentDto> {
-    return this.topups.attachLegacyProof(actor, id, body.proofUrl);
+  ): Promise<PaymentDto | IdempotentResponse<PaymentDto>> {
+    return asRepeat(await this.topups.addProof(actor, id, { url: body.proofUrl }));
   }
 
   /** Legacy `POST /payments/:id/verify` (office): `false` rejects; `true` needs the new approve route. */

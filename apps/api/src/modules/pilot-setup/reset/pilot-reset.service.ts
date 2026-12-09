@@ -4,6 +4,7 @@ import { formatNo, type HumanNoKind } from '@smartfleet/shared-utils';
 import { systemActor } from '../../../common/auth/actor';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditLogService } from '../../audit-log/audit-log.service';
+import { cylinderLabelOfRow, type CylinderLabelSqlRow } from '../../custody/cylinder-codes';
 import {
   ABOUT_DELETED,
   ANY_TABLE,
@@ -40,7 +41,7 @@ function tableList(tables: readonly string[]): string {
 export interface KeptPointer {
   table: string;
   id: string;
-  /** Its short number (LG-0001, LG-C0003 …) or another name, when it has one. */
+  /** Its short number (LG-0001 …), b1208 a cylinder's label (LG-C0003, ALP 240225), or another name, when it has one. */
   name: string | null;
   column: string;
   targetTable: string;
@@ -241,18 +242,21 @@ export class PilotResetService {
         return row ? numbered(row.code, 'REFILL', row.no) : null;
       }
       case 'cylinders': {
-        const row = await one<{ code: string | null; no: number | null; serial: string }>(Prisma.sql`
-          SELECT d.code, c.short_no AS no, c.serial FROM cylinders c JOIN distributors d ON d.id = c.distributor_id WHERE c.id = ${id}::uuid`);
-        return row ? numbered(row.code, 'CYLINDER', row.no) ?? row.serial : null;
+        // b1208 (change 8): a cylinder is named by its label ("LG-C0003", or "ALP 240225" with a maker).
+        const row = await one<CylinderLabelSqlRow>(Prisma.sql`
+          SELECT m.short_name AS maker_short, c.serial, c.short_no, c.qr_code, d.code AS distributor_code
+          FROM cylinders c JOIN distributors d ON d.id = c.distributor_id LEFT JOIN cylinder_makers m ON m.id = c.maker_id
+          WHERE c.id = ${id}::uuid`);
+        return row ? cylinderLabelOfRow(row) : null;
       }
       case 'cylinder_events': {
-        const row = await one<{ code: string | null; no: number | null; type: string }>(Prisma.sql`
-          SELECT d.code, c.short_no AS no, e.event_type::text AS type
+        const row = await one<CylinderLabelSqlRow & { type: string }>(Prisma.sql`
+          SELECT m.short_name AS maker_short, c.serial, c.short_no, c.qr_code, d.code AS distributor_code, e.event_type::text AS type
           FROM cylinder_events e JOIN cylinders c ON c.id = e.cylinder_id JOIN distributors d ON d.id = c.distributor_id
+          LEFT JOIN cylinder_makers m ON m.id = c.maker_id
           WHERE e.id = ${id}::uuid`);
         if (!row) return null;
-        const cylinder = numbered(row.code, 'CYLINDER', row.no);
-        return cylinder ? `${row.type} of ${cylinder}` : row.type;
+        return `${row.type} of ${cylinderLabelOfRow(row)}`;
       }
       case 'trips': {
         const row = await one<{ plate: string; driver: string }>(Prisma.sql`

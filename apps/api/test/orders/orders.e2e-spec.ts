@@ -220,9 +220,9 @@ describeDb('api-orders: orders', () => {
     const P = await f.x1();
     const A = await f.x1();
     const L = await f.x1();
-    // From Inc 2 an order joins its driver's PLANNED trip while that trip has no load (API_CONTRACT §9.5),
-    // and the first LOAD stamps every open order of the trip: so L is assigned and loaded first, and A, assigned
-    // after it, gets a trip of its own with nothing loaded.
+    // From b1208 (change 1, R2) an order joins its driver's open trip until that trip's "Done loading", and a load scan
+    // stamps only the orders already on the trip (R4): so L is assigned and loaded first, and A, assigned after it,
+    // joins L's trip with nothing of its own loaded (no load_started_at).
     const lTrip = await f.assign(L.id, std.DR1);
     await f.loadScan(std.DR1, lTrip.tripId, 'AG-C0001').expect(201);
     await f.assign(A.id, std.DR1);

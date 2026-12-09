@@ -1,4 +1,5 @@
 import type { IdName, IsoDate, IsoDateTime, Paisa, UUID } from './common.types';
+import type { CylinderMakerRef } from './cylinder.types';
 import type { DayEndRowErrorCode, DaySheetName } from './day-end.types';
 import type { PaymentStatusValue } from './payment.types';
 import type { DeliveryQuote, PricingBlockCode } from './pricing.types';
@@ -60,6 +61,7 @@ const CATALOGUE = {
   CLIENT_ADDRESS_NOT_FOUND: [404, "We couldn't find this address."],
   CLIENT_PHONE_INVALID: [400, 'Enter a number like 300 1234567.'],
   CLIENT_PHONE_EXISTS: [409, '{{name}} already has this number. Pick them from the list.'],
+  CLIENT_PHONE_IS_STAFF: [409, "This is a staff number. Use the customer's own number."], // b1208
   // Pricing
   PRICING_ZONE_NOT_COVERED: [422, 'This location is outside our delivery area.'],
   PRICING_PRICE_NOT_SET: [422, 'No delivery price is set for {{zoneName}} yet. Ask the office to set it.'],
@@ -84,6 +86,8 @@ const CATALOGUE = {
   TRIP_ORDERS_OPEN: [409, 'Finish or close every order on this trip first.'],
   DELIVERY_SCANS_INCOMPLETE: [409, 'Scan every cylinder before you finish the visit.'], // Inc 2
   TAKE_BACK_SHORT: [409, 'The customer gave back {{taken}} of {{expected}}. Say why to finish.'], // Inc 2
+  GIVE_SHORT: [409, 'You delivered {{given}} of {{ordered}}. Say why to finish.'], // b1208
+  DELIVERY_NONE_GIVEN: [409, 'Nothing delivered yet. Deliver one, or use Could not deliver.'], // b1208
   MANUAL_DELIVERY_CYLINDERS_MISMATCH: [409, "The cylinders don't match the order."], // Inc 2
   TRIP_STOPS_OPEN: [409, 'Finish every stop first.'], // Inc 2
   TRIP_VAN_NOT_EMPTY: [409, 'The store must scan in {{count}} more from your van.'], // Inc 2
@@ -106,10 +110,19 @@ const CATALOGUE = {
   SCAN_COUNT_REACHED: [409, 'You already have all {{needed}} × {{sizeLabel}}.'], // Inc 2
   SCAN_LOAD_NOT_NEEDED: [409, "This size isn't needed on this trip any more."], // Inc 2
   SCAN_NOT_WITH_THIS_CUSTOMER: [409, "Our records don't show this cylinder with this customer."],
-  SCAN_GIVEN_THIS_VISIT: [409, "You just delivered this one. You can't take it back now."],
+  SCAN_GIVEN_THIS_VISIT: [409, 'You just delivered this one. Given by mistake? Tap Undo.'], // b1208: reworded
+  SCAN_NOT_GIVEN_THIS_VISIT: [409, "This cylinder wasn't delivered on this visit."], // b1208
   SCAN_RETURN_STATE_REQUIRED: [400, 'Choose Empty, Part-filled or Full first.'], // Inc 2
   SCAN_NOT_ON_A_VAN: [409, "This cylinder isn't on a van."], // Inc 2
   SCAN_ID_REUSED: [409, 'This scan was already used for something else. Scan again.'], // Inc 2
+  // Cylinders [b1208]
+  CYLINDER_PICK_MAKER: [409, 'More than one maker uses this serial. Pick the maker.'],
+  CYLINDER_ALREADY_REGISTERED: [409, '{{label}} is already added.'],
+  CYLINDER_STAMPS_LOCKED: [409, 'This cylinder has moved. Ask the office to fix it.'],
+  CYLINDER_MAKER_ARCHIVED: [409, '{{name}} is archived. Pick another maker.'],
+  CYLINDER_MAKER_NAME_TAKEN: [409, "There's already a maker called {{name}}."],
+  CYLINDER_MAKER_SHORT_TAKEN: [409, '{{shortName}} is already used. Pick another short name.'],
+  CYLINDER_MAKER_SHORT_LOCKED: [409, '{{shortName}} is on cylinders already, so it stays.'],
   // Customer confirmation and cases [Inc 2]
   CONFIRM_LINK_INVALID: [404, "This link isn't valid."],
   CONFIRM_LINK_EXPIRED: [410, 'This link has expired.'],
@@ -118,6 +131,7 @@ const CATALOGUE = {
   CONFIRM_NOTE_REQUIRED: [400, 'Please write a few words.'],
   CONFIRM_NOT_READY: [409, "This order isn't delivered yet."],
   CONFIRM_CLOSED: [409, 'The customer can no longer answer for this order.'],
+  CONFIRM_SEND_LIMIT: [409, 'Sent {{limit}} times already. The office can send it again.'], // b1208
   CASE_ALREADY_RESOLVED: [409, 'This problem was already sorted by {{by}}.'],
   // Top-ups and wallet
   TOPUP_AMOUNT_TOO_SMALL: [400, 'The minimum top-up is {{min}}.'],
@@ -125,6 +139,7 @@ const CATALOGUE = {
   TOPUP_WOULD_EXCEED_CAP: [409, "Your balance can't go above {{cap}}. You can add up to {{maxNow}} now."],
   TOPUP_TOO_MANY_PENDING: [409, 'Top-ups being checked: {{count}}. Wait for them before sending another.'],
   TOPUP_NOT_PENDING: [409, 'This request was already handled.'],
+  TOPUP_PROOF_REQUIRED: [409, "Waiting for the shop's screenshot."], // b1208
   TOPUP_BANK_REFERENCE_REQUIRED: [400, 'Type the bank reference from the company bank app.'],
   TOPUP_BANK_REFERENCE_USED: [409, 'Already used for {{paymentShortCode}} ({{distributorName}}). Check it, or reject as a duplicate.'],
   TOPUP_BANK_TIME_IN_FUTURE: [400, "The bank time can't be in the future."],
@@ -235,10 +250,17 @@ export interface FieldError {
 
 /** A cylinder still on the van when a trip is finished (Inc 2). */
 export interface VanLeftoverCylinder {
+  /** b1208: the cylinder's label ("FAS 240225", or "AG-C0042" for an old label). */
   shortCode: string;
   sizeLabel: string;
   state: string;
   came: 'TAKEN_BACK' | 'NOT_DELIVERED' | 'SPARE';
+  /**
+   * b1208 (trips §2.3): true for a full loaded on this run that an open visit still needs (out for delivery: it
+   * isn't unloaded); always false in `TRIP_VAN_NOT_EMPTY` (every visit is closed by then); absent from an older
+   * server = false.
+   */
+  outForDelivery?: boolean;
 }
 
 /**
@@ -287,7 +309,11 @@ export interface ErrorDetailsMap {
   AUTH_WRONG_APP: { role: UserRoleValue; app: string };
   USER_PHONE_IN_USE: { existingRole?: UserRoleValue };
   DISTRIBUTOR_CODE_IN_USE: { code: string };
+  /** b1208 (contacts §2.4.2): `phone` when the number a confirmation link would go to isn't a mobile (send, recipients). */
+  CLIENT_PHONE_INVALID: { field?: 'phone' };
   CLIENT_PHONE_EXISTS: { clientId: UUID; name: string };
+  /** b1208: which number is a staff login's: the second number, or the number a link would go to. */
+  CLIENT_PHONE_IS_STAFF: { field?: 'secondPhone' | 'phone' };
   PRICING_PRICE_NOT_SET: { zoneId: UUID; zoneName: string };
   PRICING_QUOTE_CHANGED: { totalPaisa: Paisa; quote: DeliveryQuote };
   ORDER_TOO_MANY_CYLINDERS: { max: number };
@@ -300,6 +326,10 @@ export interface ErrorDetailsMap {
   ASSIGN_ORDER_LOADED: { plateNo: string };
   DELIVERY_SCANS_INCOMPLETE: { missing: { sizeLabel: string; needed: number; given: number }[] };
   TAKE_BACK_SHORT: { expected: number; taken: number };
+  /** b1208: a visit (or the office's Mark delivered) gave fewer than ordered without saying why. */
+  GIVE_SHORT: { ordered: number; given: number };
+  /** b1208: nothing was given on the visit (Σ fullCount ordered). */
+  DELIVERY_NONE_GIVEN: { ordered: number };
   /** Every problem with the named cylinders and the counts per size; nothing moves (§9.5). */
   MANUAL_DELIVERY_CYLINDERS_MISMATCH: {
     problems: { code: string; reason: ManualDeliveryProblemReason; holderType?: 'VEHICLE' | 'CLIENT' }[];
@@ -336,9 +366,29 @@ export interface ErrorDetailsMap {
   SCAN_LOAD_NOT_NEEDED: ScanRefusalDetails;
   SCAN_NOT_WITH_THIS_CUSTOMER: ScanRefusalDetails;
   SCAN_GIVEN_THIS_VISIT: ScanRefusalDetails;
+  /** b1208: an undo of a cylinder that isn't on this visit's given list. */
+  SCAN_NOT_GIVEN_THIS_VISIT: ScanRefusalDetails;
   SCAN_RETURN_STATE_REQUIRED: ScanRefusalDetails;
   SCAN_NOT_ON_A_VAN: ScanRefusalDetails;
   SCAN_ID_REUSED: ScanRefusalDetails;
+  /**
+   * b1208: one serial, two or more makers (cylinders §5.1 R4): `serial` as read, the makers by name. `code` is the
+   * code the office's manual delivery named; `progress` comes with a driver or refill scan.
+   */
+  CYLINDER_PICK_MAKER: { serial: string; makers: CylinderMakerRef[]; code?: string } & ScanRefusalDetails;
+  /** b1208: `label` is the first conflict's label; `items` names every conflict (`cylinderId` only when `mine`). */
+  CYLINDER_ALREADY_REGISTERED: {
+    label: string;
+    items: { index: number; serial: string; label: string; mine: boolean; needsStamps: boolean; cylinderId?: UUID }[];
+  };
+  /** b1208: the maker's name. */
+  CYLINDER_MAKER_ARCHIVED: { name: string };
+  /** b1208: the existing maker's name. */
+  CYLINDER_MAKER_NAME_TAKEN: { name: string };
+  CYLINDER_MAKER_SHORT_TAKEN: { shortName: string };
+  CYLINDER_MAKER_SHORT_LOCKED: { shortName: string };
+  /** b1208: the driver's sends of this order's link: the limit (`confirmation.driverSendLimit`) and those used. */
+  CONFIRM_SEND_LIMIT: { limit: number; used: number };
   /** `by` is the name of whoever closed it. */
   CASE_ALREADY_RESOLVED: { by: string };
   TOPUP_AMOUNT_TOO_SMALL: { minPaisa: Paisa; maxPaisa: Paisa };
@@ -390,7 +440,9 @@ const DETAIL_KEYS = {
   AUTH_WRONG_APP: ['role', 'app'],
   USER_PHONE_IN_USE: ['existingRole'],
   DISTRIBUTOR_CODE_IN_USE: ['code'],
+  CLIENT_PHONE_INVALID: ['field'],
   CLIENT_PHONE_EXISTS: ['clientId', 'name'],
+  CLIENT_PHONE_IS_STAFF: ['field'],
   PRICING_PRICE_NOT_SET: ['zoneId', 'zoneName'],
   PRICING_QUOTE_CHANGED: ['totalPaisa', 'quote'],
   ORDER_TOO_MANY_CYLINDERS: ['max'],
@@ -401,6 +453,8 @@ const DETAIL_KEYS = {
   ASSIGN_ORDER_LOADED: ['plateNo'],
   DELIVERY_SCANS_INCOMPLETE: ['missing'],
   TAKE_BACK_SHORT: ['expected', 'taken'],
+  GIVE_SHORT: ['ordered', 'given'],
+  DELIVERY_NONE_GIVEN: ['ordered'],
   MANUAL_DELIVERY_CYLINDERS_MISMATCH: ['problems', 'sizes'],
   TRIP_VAN_NOT_EMPTY: ['count', 'cylinders', 'leftoversAllowed'],
   LOAD_INCOMPLETE: ['total', 'done', 'lines'],
@@ -422,9 +476,17 @@ const DETAIL_KEYS = {
   SCAN_LOAD_NOT_NEEDED: ['progress'],
   SCAN_NOT_WITH_THIS_CUSTOMER: ['progress'],
   SCAN_GIVEN_THIS_VISIT: ['progress'],
+  SCAN_NOT_GIVEN_THIS_VISIT: ['progress'],
   SCAN_RETURN_STATE_REQUIRED: ['progress'],
   SCAN_NOT_ON_A_VAN: ['progress'],
   SCAN_ID_REUSED: ['progress'],
+  CYLINDER_PICK_MAKER: ['serial', 'makers', 'code', 'progress'],
+  CYLINDER_ALREADY_REGISTERED: ['label', 'items'],
+  CYLINDER_MAKER_ARCHIVED: ['name'],
+  CYLINDER_MAKER_NAME_TAKEN: ['name'],
+  CYLINDER_MAKER_SHORT_TAKEN: ['shortName'],
+  CYLINDER_MAKER_SHORT_LOCKED: ['shortName'],
+  CONFIRM_SEND_LIMIT: ['limit', 'used'],
   CASE_ALREADY_RESOLVED: ['by'],
   TOPUP_AMOUNT_TOO_SMALL: ['minPaisa', 'maxPaisa'],
   TOPUP_AMOUNT_TOO_LARGE: ['minPaisa', 'maxPaisa'],
@@ -451,7 +513,7 @@ const DETAIL_KEYS = {
 
 /**
  * The documented `details` keys of each code: a runtime copy of {@link ErrorDetailsMap}. `progress` on
- * the scan codes is the §2.3 rule "scan refusals carry progress (§9.3)".
+ * the scan codes is the §2.3 rule "scan refusals, and `CYLINDER_PICK_MAKER` on a scan, carry progress (§9.3)".
  */
 export const ERROR_DETAIL_KEYS: Readonly<Partial<Record<ErrorCode, readonly string[]>>> = DETAIL_KEYS;
 

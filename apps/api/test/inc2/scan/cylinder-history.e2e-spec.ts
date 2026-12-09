@@ -1,11 +1,15 @@
 /**
  * [Inc 2] Cylinder history and the responsible driver (API_CONTRACT §9.2, §9.4, G06-02), registration
- * (§9.5) and the reserved custody settings (§6): HLD-013 to HLD-017.
+ * (§9.5) and the reserved custody settings (§6): HLD-013 to HLD-017. b1208 (change 8): the history's `:code` goes
+ * through the one resolver (a serial, a label "ALP 240225", an old number or QR value), one serial of two makers
+ * asks which maker (409 CYLINDER_PICK_MAKER, `?makerId=`), and the answer carries the label, the stamps and the
+ * owning shop (STR-012, the office's Find cylinder).
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../../helpers/app';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
+import { createStampedCylinder } from '../../helpers/factories';
 import { buildWorld, X1, type PlacedOrder, type Trip, type World } from './support/world';
 
 jest.setTimeout(180_000);
@@ -85,6 +89,9 @@ describeDb('inc2 scan: cylinder history, registration and custody settings', () 
 
     const res = await scans.cylinderHistory(std.DA, 'AG-C0001').expect(200);
     expect(res.body.cylinder).toMatchObject({ shortCode: 'AG-C0001', shortNo: 1, size: { label: '11.8 kg' }, state: 'EMPTY' });
+    // b1208: an old label's stamps are still to add; the owning shop is named.
+    expect(res.body.cylinder.stamps).toEqual({ maker: null, serial: null, testDate: null, tareKg: null, needsStamps: true, oldLabel: 'AG-C0001' });
+    expect(res.body.cylinder.distributor).toEqual({ id: std.DA.id, code: 'AG', businessName: 'Ahmed Gas' });
     expect(res.body.holder).toMatchObject({ type: 'STORE', label: 'Ahmed Gas Store' });
     const moves = res.body.events.map((e: Record<string, unknown>) => ({
       action: e.action,
@@ -133,10 +140,40 @@ describeDb('inc2 scan: cylinder history, registration and custody settings', () 
       expect(res.status).toBe(403);
       expect(res.body.code).toBe('PERMISSION_DENIED');
     }
+
+    // b1208: a cylinder of Ahmed Gas's registered by maker + serial is unknown to Bilal Gas by its label or serial,
+    // even with the maker named; the office's which-maker question names the makers only, never a shop.
+    const stamp = (makerId: string) =>
+      createStampedCylinder(w.db, { distributorId: std.DA.id, makerId, serial: '240225', cylinderTypeId: std.sizes.kg11_8, testDate: '2025-12', tareKg: 13.5 });
+    const alp = await stamp(std.makers.ALP.id);
+    await stamp(std.makers.BET.id);
+    for (const [code, makerId] of [
+      ['ALP 240225', undefined],
+      ['240225', undefined],
+      ['240225', std.makers.ALP.id],
+    ] as const) {
+      const res = await w.as(std.DB).get(`/cylinders/${encodeURIComponent(code)}/history${makerId ? `?makerId=${makerId}` : ''}`);
+      expect({ typed: code, makerId, answer: strip(res.body), status: res.status }).toEqual({ typed: code, makerId, answer: strip(nobody.body), status: 404 });
+    }
+    const question = await scans.cylinderHistory(std.SA2, '240225').expect(409);
+    expect(question.body).toMatchObject({
+      code: 'CYLINDER_PICK_MAKER',
+      message: 'More than one maker uses this serial. Pick the maker.',
+      details: {
+        serial: '240225',
+        makers: [
+          { id: std.makers.ALP.id, name: 'Alpha Cylinders', shortName: 'ALP' },
+          { id: std.makers.BET.id, name: 'Beta Cylinders', shortName: 'BET' },
+        ],
+      },
+    });
+    expect(JSON.stringify(question.body)).not.toMatch(/Ahmed|AG-|distributor/i);
+    expect((await w.as(std.SA2).get(`/cylinders/240225/history?makerId=${std.makers.ALP.id}`).expect(200)).body.cylinder.id).toBe(alp.id);
   });
 
   it('HLD-016 Registering new cylinders gives them the store as their first holder and the next short numbers', async () => {
     const { std, scans } = w;
+    // b1208: the legacy bulk register (test data; not on the website) still makes old-style AG-C labels.
     const body = { distributorId: std.DA.id, cylinderTypeId: std.sizes.kg11_8, quantity: 2, state: 'FULL' as const };
     const res = await scans.bulkRegister(std.SA1, body).expect(201);
     expect(res.body).toEqual([
@@ -164,6 +201,79 @@ describeDb('inc2 scan: cylinder history, registration and custody settings', () 
     const audits = await w.db.auditLog.findMany({ where: { action: 'cylinders.bulk_register' } });
     expect(audits).toHaveLength(1);
     expect(audits[0].actorUserId).toBe(std.SA1.id);
+    expect(audits[0].diff).toMatchObject({ from: 'AG-C0036', to: 'AG-C0037', count: 2 });
+    for (const row of res.body as Array<{ id: string; code: string }>) {
+      expect(await w.db.cylinder.findUniqueOrThrow({ where: { id: row.id }, select: { makerId: true, qrCode: true, serial: true } })).toEqual({
+        makerId: null,
+        qrCode: row.code,
+        serial: row.code,
+      });
+    }
+  });
+
+  it('STR-012 Find cylinder shows the label, the stamps and the owning shop, and asks which maker for a serial of two', async () => {
+    const { std, scans } = w;
+    // Ahmed Gas added ALP 240225 by a typed serial and BET 240225 by a QR scan (their REGISTERED events).
+    const stamp = (makerId: string, tareKg: number, source: 'SCAN' | 'TYPED') =>
+      createStampedCylinder(w.db, {
+        distributorId: std.DA.id,
+        makerId,
+        serial: '240225',
+        cylinderTypeId: std.sizes.kg11_8,
+        testDate: '2025-12',
+        tareKg,
+        registered: { actorUserId: std.DA.userId, source },
+      });
+    const alp = await stamp(std.makers.ALP.id, 13.5, 'TYPED');
+    const bet = await stamp(std.makers.BET.id, 13.8, 'SCAN');
+
+    // The serial alone names two: the office and the shop are asked which maker.
+    for (const caller of [std.SA1, std.DA]) {
+      const res = await scans.cylinderHistory(caller, '240225').expect(409);
+      expect(res.body.details).toEqual({
+        serial: '240225',
+        makers: [
+          { id: std.makers.ALP.id, name: 'Alpha Cylinders', shortName: 'ALP' },
+          { id: std.makers.BET.id, name: 'Beta Cylinders', shortName: 'BET' },
+        ],
+      });
+    }
+    // The label, a typed form of it or the maker picked names one.
+    for (const [code, makerId] of [
+      ['ALP 240225', undefined],
+      ['alp-240225', undefined],
+      ['240225', std.makers.ALP.id],
+    ] as const) {
+      const res = await w.as(std.SA1).get(`/cylinders/${encodeURIComponent(code)}/history${makerId ? `?makerId=${makerId}` : ''}`).expect(200);
+      expect(res.body.cylinder).toEqual({
+        id: alp.id,
+        code: '240225',
+        shortNo: null,
+        shortCode: 'ALP 240225',
+        size: { id: std.sizes.kg11_8, label: '11.8 kg' },
+        state: 'FULL',
+        stamps: {
+          maker: { id: std.makers.ALP.id, name: 'Alpha Cylinders', shortName: 'ALP' },
+          serial: '240225',
+          testDate: '2025-12',
+          tareKg: 13.5,
+          needsStamps: false,
+          oldLabel: null,
+        },
+        distributor: { id: std.DA.id, code: 'AG', businessName: 'Ahmed Gas' },
+      });
+      expect(res.body.holder).toMatchObject({ type: 'STORE', label: 'Ahmed Gas Store' });
+      expect(res.body.events).toEqual([expect.objectContaining({ action: 'REGISTERED', source: 'TYPED', to: 'Ahmed Gas Store', actor: { name: 'Ahmed Gas', role: 'DISTRIBUTOR' } })]);
+    }
+    const scanned = await scans.cylinderHistory(std.DA, 'BET 240225').expect(200);
+    expect(scanned.body.cylinder).toMatchObject({ id: bet.id, shortCode: 'BET 240225', stamps: { tareKg: 13.8 } });
+    expect(scanned.body.events[0]).toMatchObject({ action: 'REGISTERED', source: 'SCAN' });
+    // A maker named that doesn't make it, or a serial nobody has: not found.
+    const other = await createStampedCylinder(w.db, { distributorId: std.DA.id, makerId: std.makers.ALP.id, serial: '240226', cylinderTypeId: std.sizes.kg11_8, testDate: '2025-12', tareKg: 13.6 });
+    expect((await w.as(std.SA1).get(`/cylinders/240226/history?makerId=${std.makers.BET.id}`).expect(404)).body.code).toBe('NOT_FOUND');
+    expect((await w.as(std.SA1).get(`/cylinders/240226/history`).expect(200)).body.cylinder.id).toBe(other.id);
+    expect((await scans.cylinderHistory(std.SA1, '999999').expect(404)).body.code).toBe('NOT_FOUND');
+    expect((await w.as(std.SA1).get(`/cylinders/240225/history?makerId=nope`).expect(400)).body.code).toBe('VALIDATION_FAILED');
   });
 
   it('HLD-017 Reserved custody settings can\'t be changed over the API', async () => {

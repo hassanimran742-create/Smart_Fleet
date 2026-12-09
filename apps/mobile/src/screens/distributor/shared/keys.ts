@@ -23,6 +23,14 @@ export const shopKeys = {
    * list the differences again, so Check and send reads them from here (set by the upload, no fetch).
    */
   dayEndUpload: (date: string) => ['dayEndUpload', date] as const,
+  /** b1208 (change 7) `GET /clients/:id/contacts`: under `qk.clients`, so saving a customer reaches it. */
+  clientContacts: (clientId: string) => [...qk.clients, 'contacts', clientId] as const,
+  /** b1208 (change 8) `GET /cylinder-makers`: the office's list, rarely changes. */
+  cylinderMakers: ['cylinderMakers'] as const,
+  /** b1208 (change 8) `GET /store/stock` (S21): a register or stamps call refreshes it. */
+  storeStock: ['store', 'stock'] as const,
+  /** b1208 (change 8) `GET /cylinders/:code/history` of one of the shop's own cylinders (the Fix sheet). */
+  cylinderHistory: (code: string) => ['cylinderHistory', code] as const,
 } as const;
 
 /** Cylinder sizes change only when the office adds one. */

@@ -230,6 +230,9 @@ describeDb('api-orders: assignment and trips', () => {
       expect(trip.status === 'ABORTED' && cylinder.custodyType === 'VEHICLE').toBe(false);
       // Put the round's order out of the way.
       await f.cancel(x1.id, { reasonCode: 'OTHER', note: 'Race round done' }).expect(200);
+      // b1208 (change 1): a loaded trip stays open, and the next round's order for Kashif would join it while its
+      // loading isn't done (R2): "Done loading" (the old app's depart) ends it, so each round starts a trip of its own.
+      if (trip.status !== 'ABORTED') await f.as(std.DR1).patch(`/trips/stops/${(await storeStopOf(T1))?.id}/depart`).expect(200);
     }
   });
 

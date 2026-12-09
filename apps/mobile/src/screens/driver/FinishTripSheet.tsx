@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQueryClient } from '@tanstack/react-query';
-import { toApiError } from '../../api/errors';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toApiError, type ApiError } from '../../api/errors';
+import { qk } from '../../api/keys';
 import { driver as driverEnglish } from '../../i18n/en/driver';
 import type { DriverStackParams } from '../../navigation/DriverStack';
-import { ConfirmSheet, motion, useToast, type ConfirmInput, type ConfirmReason } from '../../ui';
-import { finishTrip, refreshAfterFinish } from './tripApi';
+import { ConfirmSheet, Text, motion, useToast, type ConfirmInput, type ConfirmReason } from '../../ui';
+import { fetchTrip, finishTrip, refreshAfterFinish } from './tripApi';
+import { unconfirmedCount, type TripDetail } from './tripModel';
 
 /** Why cylinders stay on the van (driver spec R3; DECIDED: picked by tap). */
 const LEFTOVER_REASONS = ['STORE_CLOSED', 'NO_ONE', 'OTHER'] as const;
@@ -53,6 +55,10 @@ export interface TripFinish {
  * `leftoversAllowed`), "Finish with 2 on the van?" opens: a tap on Store closed or No one to scan is
  * enough, and its English words are sent as the leftover reason, whatever the app language; only Other
  * asks what happened (5–300 characters).
+ *
+ * b1208 (U-18, confirm §2.7): "Finish this trip?" adds one neutral line while delivered customers haven't
+ * confirmed ("1 customer hasn't confirmed yet."), read from the trip the screen already shows. It is true whether
+ * the office's trip-end switch is on or off, so no flag; with confirmation off no visit has a customer OK: no line.
  */
 export function useTripFinish(tripId: string): TripFinish {
   const { t } = useTranslation();
@@ -66,6 +72,9 @@ export function useTripFinish(tripId: string): TripFinish {
   const pendingLeftovers = useRef<number | null>(null);
   const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  // The trip as the screen has it (this reads the cache, the screen fetches): who hasn't confirmed yet.
+  const trip = useQuery<TripDetail, ApiError>({ queryKey: qk.trip(tripId), queryFn: () => fetchTrip(tripId), enabled: false });
+  const unconfirmed = trip.data ? unconfirmedCount(trip.data) : 0;
 
   useEffect(() => {
     mounted.current = true;
@@ -148,7 +157,11 @@ export function useTripFinish(tripId: string): TripFinish {
           if (count !== null) swapTimer.current = setTimeout(() => setLeftovers(count), SHEET_SWAP_MS);
         }}
         testID="trip.finishSheet"
-      />
+      >
+        {unconfirmed > 0 ? (
+          <Text testID="trip.finishSheet.unconfirmed">{t('driver.trip.finishUnanswered', { count: unconfirmed })}</Text>
+        ) : null}
+      </ConfirmSheet>
       <ConfirmSheet
         visible={leftovers !== null}
         title={t('driver.trip.leftovers.title', { count: leftovers ?? 0 })}

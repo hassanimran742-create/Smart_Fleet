@@ -10,7 +10,7 @@ import { formatNo } from '@smartfleet/shared-utils';
 import { systemActor } from '../../src/common/auth/actor';
 import { SettingsService } from '../../src/modules/settings/settings.service';
 import { getTestPrisma } from '../helpers/db';
-import type { TestClient, TestDistributor } from '../helpers/factories';
+import { seedProofFile, type TestClient, type TestDistributor } from '../helpers/factories';
 import { DUMMY_COMPANY_ACCOUNT } from '../helpers/standard-data';
 
 /** A deterministic Idempotency-Key for a test step: `key('a', 3)` → 'aaaaaaaa-aaaa-4aaa-8aaa-000000000003'. */
@@ -70,10 +70,14 @@ export async function insertOrder(opts: {
 
 /**
  * A top-up request seeded directly (cases that need more pending requests than the limit allows, or
- * a fixed time), numbered from the distributor's counter.
+ * a fixed time), numbered from the distributor's counter. b1208 (change 9): with its screenshot by default
+ * (`proof`: a TOPUP_PROOF file uploaded by the distributor's user, `seedProofFile`), so the office can approve
+ * it; `proof: false` seeds one sent without (uploads.md §5.2).
  */
 export async function seedTopup(opts: {
-  distributor: Pick<TestDistributor, 'id' | 'code'>;
+  distributor: Pick<TestDistributor, 'id' | 'code'> & { userId?: string };
+  /** b1208: attach a screenshot (default true). */
+  proof?: boolean;
   amountPaisa: bigint;
   payerName?: string | null;
   transactionId?: string | null;
@@ -90,6 +94,12 @@ export async function seedTopup(opts: {
     UPDATE distributors SET next_topup_no = next_topup_no + 1 WHERE id = ${opts.distributor.id}::uuid
     RETURNING next_topup_no - 1 AS no`;
   const bankReference = opts.bankReference ?? null;
+  let proofFileId: string | null = null;
+  if (opts.proof !== false) {
+    const userId =
+      opts.distributor.userId ?? (await db.distributor.findUniqueOrThrow({ where: { id: opts.distributor.id }, select: { userId: true } })).userId;
+    proofFileId = (await seedProofFile(db, { userId, distributorId: opts.distributor.id })).id;
+  }
   const payment = await db.payment.create({
     data: {
       distributorId: opts.distributor.id,
@@ -101,6 +111,7 @@ export async function seedTopup(opts: {
       payerName: opts.payerName === undefined ? 'Ahmed Raza' : opts.payerName,
       payerChannel: 'BANK_APP',
       transactionId: opts.transactionId ?? null,
+      proofFileId,
       bankReference,
       bankReferenceKey: bankReference ? bankReference.toUpperCase().replace(/[^A-Z0-9]/g, '') : null,
       bankAmountPaisa: opts.bankAmountPaisa ?? null,

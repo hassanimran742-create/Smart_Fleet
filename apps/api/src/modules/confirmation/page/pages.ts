@@ -35,7 +35,8 @@ export interface PageLink {
   orderNo: string;
   deliveredAt: Date;
   expiresAt: Date;
-  delivered: { size: string; count: number }[];
+  /** b1208: `ordered` is the order's full count for the size (absent on links made before b1208). */
+  delivered: { size: string; count: number; ordered?: number }[];
   takenBack: { size: string; state: string; count: number; unlabelled: boolean }[];
   response: ConfirmationResponse | null;
   respondedAt: Date | null;
@@ -89,10 +90,21 @@ function orderEyebrow(link: PageLink): string {
   return eyebrow(t('eyebrow', { shop: link.shop, orderNo: link.orderNo }));
 }
 
-/** The 2-row summary: "Delivered" / "Taken back", one line per size (and state), "None" when empty. */
+/** A delivered line: "2 × 11.8 kg", or (b1208) "2 of 3 × 11.8 kg" when fewer came than were ordered. */
+function deliveredLine(line: { size: string; count: number; ordered?: number }): string {
+  if (typeof line.ordered === 'number' && line.ordered > line.count) {
+    return t('lineShort', { count: line.count, ordered: line.ordered, size: line.size });
+  }
+  return t('line', { count: line.count, size: line.size });
+}
+
+/**
+ * The 2-row summary: "Delivered" / "Taken back", one line per size (and state), "None" when empty. Never the
+ * driver's reason for a short delivery (the link can be forwarded).
+ */
 function summary(link: PageLink): string {
   const delivered = link.delivered.length
-    ? link.delivered.map((line) => escapeHtml(t('line', { count: line.count, size: line.size }))).join('<br>')
+    ? link.delivered.map((line) => escapeHtml(deliveredLine(line))).join('<br>')
     : escapeHtml(t('none'));
   const takenBack = link.takenBack.length
     ? link.takenBack

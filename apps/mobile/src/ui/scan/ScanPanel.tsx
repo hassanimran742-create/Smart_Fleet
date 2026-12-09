@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
-import { errorAction, toApiError, toUserMessage } from '../../api/errors';
+import type { CylinderMakerRef } from '@smartfleet/shared-types';
+import { errorAction, isNetworkError, toApiError, toUserMessage } from '../../api/errors';
 import { newRequestId } from '../../api/ids';
 import { useOfficeContact } from '../../hooks/useAppConfig';
 import { ltr } from '../bidi';
@@ -14,15 +16,19 @@ import { Field } from '../Field';
 import { Icon, type IconName } from '../Icon';
 import { Text } from '../Text';
 import { colors, layout, radius, sizes, space, toneSurfaces, type IconTone, type TextTone } from '../tokens';
+import { PickMakerSheet } from './PickMakerSheet';
+import { QrReader } from './QrReader';
 import {
   createScanLoop,
+  pendingReads,
+  type CameraHold,
   type PendingScan,
   type ScanEntryMethod,
   type ScanLoop,
   type ScanLoopState,
   type ScanReturnState,
 } from './scanReducer';
-import { useCompleteBuzz, useScanFeedback } from './useScanFeedback';
+import { playScanFeedback, useCompleteBuzz, useScanFeedback } from './useScanFeedback';
 import { cameraHeightFor } from './cameraHeight';
 
 export { cameraHeightFor };
@@ -57,8 +63,56 @@ export interface ScanRead {
   entryMethod: ScanEntryMethod;
   /** Take back only: the state tapped when the read was made. */
   returnState?: ScanReturnState;
+  /** b1208 (change 8): the maker picked on "Which maker?", sent with the read (`makerId`). */
+  makerId?: string;
+  /**
+   * b1208 (U-12.3): what the step meant the read for when it was made (`readMode.intent`, the Deliver step's undo
+   * mode), kept on a resend. Absent: the step's own action.
+   */
+  intent?: string;
   lat?: number;
   lng?: number;
+}
+
+/** b1208: a refused read, for the screen's `refusalAction`. */
+export interface ScanRefusal {
+  /** The refusal's code (`SCAN_GIVEN_THIS_VISIT`…). */
+  code: string;
+  /** The read as it was sent: its own code, entry method, state and maker. */
+  read: ScanRead;
+  error: unknown;
+}
+
+/**
+ * b1208 (visit §2.6): an action in the red strip for one refusal, where "Call office" sits for others (the take
+ * back's R14 "Undo"). Its answer then shows in the strip.
+ */
+export interface RefusalAction {
+  label: string;
+  icon?: IconName;
+  /** Runs it: resolves with the answer the strip shows, rejects with the error it shows. */
+  run: () => Promise<ScanReply>;
+  /**
+   * b1208 review (MOB-1): running it may take the screen to another step, which removes this panel and the reads it
+   * hasn't saved yet (the take back's Undo of the last one given). With any, the panel asks first (rule 7).
+   */
+  leavesStep?: boolean;
+  testID?: string;
+}
+
+/**
+ * b1208 (U-12.3): while set, the next reads are for something else than the step's action (the Deliver step's
+ * undo mode). The strip shows `hint` until the next answer; each read made meanwhile carries `intent`, so the
+ * screen sends it as that action; the typed field's button says `sendLabel`.
+ */
+export interface ScanReadMode {
+  intent: string;
+  /** "Scan AG-C0042 to put it back on the van." */
+  hint: string;
+  /** "Undo". */
+  sendLabel: string;
+  /** The hint strip's icon (the step's `scan` by default). */
+  icon?: IconName;
 }
 
 /**
@@ -107,11 +161,27 @@ export interface ScanPanelProps {
   beforeCamera?: ReactNode;
   /** The details under the strip and "Not saved", above "Type number": SizeLines, the take-back lists. */
   children?: ReactNode;
+  /** b1208: an action in the red strip for a refusal (the take-back's R14 "Undo"); null for none. */
+  refusalAction?: (refusal: ScanRefusal) => RefusalAction | null;
+  /** b1208 (U-12.3): a different use of the next reads, set by the screen (the Deliver step's undo mode). */
+  readMode?: ScanReadMode | null;
+  /**
+   * b1208 review (MOB-1): the reads not saved yet ("Not saved", waiting, being sent), each time their number changes,
+   * and 0 when the panel goes. A screen that changes step under the panel asks first while it isn't 0.
+   */
+  onPendingChange?: (pending: number) => void;
+  /**
+   * b1208 review (MOB-2): the camera's hold, shared by the panels of one screen's steps (the visit's Deliver and Take
+   * back), so the next step's camera ignores the label still in view. The panel's own by default.
+   */
+  cameraHold?: CameraHold;
   testID?: string;
 }
 
 /** A position older than this isn't attached to a scan. */
 const FIX_MAX_AGE_MS = 5 * 60_000;
+/** b1208 (cylinders §7.1): a typed serial, "S.NO: FAS 240225" included (was 16 for the old number). */
+const TYPED_MAX_LENGTH = 40;
 
 type StripKind = 'idle' | 'checking' | 'recorded' | 'already' | 'refused';
 
@@ -141,26 +211,6 @@ function useAppActive(): boolean {
   return activeNow;
 }
 
-/**
- * Keeps the screen on while mounted (rulebook §9.3). `expo-keep-awake` is in the 0.1.0 binary as a
- * dependency of `expo`; the require is guarded the way expo's own dev tools load it, so a build
- * without the native module only loses the keep-awake, never the camera.
- */
-const useKeepScreenOn: () => void = (() => {
-  try {
-    const { useKeepAwake } = require('expo-keep-awake') as typeof import('expo-keep-awake');
-    // No tag: each panel gets its own, so one leaving never turns off the next one's.
-    return () => useKeepAwake(undefined, { suppressDeactivateWarnings: true });
-  } catch {
-    return () => undefined;
-  }
-})();
-
-function KeepScreenOn() {
-  useKeepScreenOn();
-  return null;
-}
-
 /** No answer (no signal, or our server down): the read waits on the "Not saved" list. */
 function failureOf(error: unknown): { kind: 'notSent' } | { kind: 'refused'; code: string } {
   const apiError = toApiError(error);
@@ -171,25 +221,75 @@ function outcomeOf(reply: ScanReply): ScanOutcome {
   return typeof reply === 'string' ? reply : reply.outcome;
 }
 
-/** One loop per panel: made once, fed the latest `onScan` through a ref, stopped when the panel goes. */
-function useScanLoop(onScan: (read: ScanRead) => Promise<ScanReply>): [ScanLoop<ScanReply>, ScanLoopState<ScanReply>] {
+/** The read as the screen gets it (`onScan`), from the loop's read: the maker and the intent only when set. */
+function readOf(scan: PendingScan): ScanRead {
+  return {
+    scanId: scan.scanId,
+    code: scan.code,
+    entryMethod: scan.entryMethod,
+    returnState: scan.returnState,
+    ...(scan.makerId ? { makerId: scan.makerId } : {}),
+    ...(scan.intent ? { intent: scan.intent } : {}),
+    lat: scan.lat,
+    lng: scan.lng,
+  };
+}
+
+/** The makers a CYLINDER_PICK_MAKER refusal names, and its serial; null when it names none to pick from. */
+function pickMakerOf(error: unknown, code: string): { serial: string; makers: CylinderMakerRef[] } | null {
+  const details = toApiError(error).details;
+  const makers = (Array.isArray(details.makers) ? details.makers : []).filter(
+    (maker): maker is CylinderMakerRef =>
+      typeof maker === 'object' &&
+      maker !== null &&
+      typeof (maker as CylinderMakerRef).id === 'string' &&
+      typeof (maker as CylinderMakerRef).name === 'string' &&
+      typeof (maker as CylinderMakerRef).shortName === 'string',
+  );
+  if (makers.length === 0) return null;
+  return { serial: typeof details.serial === 'string' && details.serial ? details.serial : code, makers };
+}
+
+/** The strip's answer while a refusal action runs or after it, until the loop's next answer. */
+type ActionOutcome =
+  | { seq: number; status: 'running'; action: RefusalAction }
+  | { seq: number; status: 'done'; reply: ScanReply }
+  | { seq: number; status: 'failed'; error: unknown; action: RefusalAction };
+
+/**
+ * b1208 review (MOB-1): rule 7's question before reads not saved yet are lost (leaving the screen, or a step change
+ * that removes the panel): "1 scan not saved · Leave now and it's lost." True to leave, false to stay and retry.
+ */
+export async function askLeaveUnsaved(count: number, t: TFunction): Promise<boolean> {
+  const { confirmed } = await confirm({
+    title: t('scan.unsaved.title', { count }),
+    body: t('scan.unsaved.body', { count }),
+    confirmLabel: t('scan.unsaved.leave'),
+    confirmTone: 'danger',
+    cancelLabel: t('scan.unsaved.stay'),
+  });
+  return confirmed;
+}
+
+/**
+ * One loop per panel: made once, fed the latest `onScan` through a ref, stopped when the panel goes. b1208 review
+ * (MOB-2): it holds the label in view in the screen's `cameraHold` when one is given.
+ */
+function useScanLoop(
+  onScan: (read: ScanRead) => Promise<ScanReply>,
+  cameraHold: CameraHold | undefined,
+): [ScanLoop<ScanReply>, ScanLoopState<ScanReply>] {
   const onScanRef = useRef(onScan);
   onScanRef.current = onScan;
   const loopRef = useRef<ScanLoop<ScanReply> | null>(null);
   if (loopRef.current === null) {
     loopRef.current = createScanLoop<ScanReply>({
-      send: (scan: PendingScan) =>
-        onScanRef.current({
-          scanId: scan.scanId,
-          code: scan.code,
-          entryMethod: scan.entryMethod,
-          returnState: scan.returnState,
-          lat: scan.lat,
-          lng: scan.lng,
-        }),
+      // b1208: a resend keeps the read's maker and intent (they are on the read itself).
+      send: (scan: PendingScan) => onScanRef.current(readOf(scan)),
       outcomeOf,
       failureOf,
       newScanId: newRequestId,
+      hold: cameraHold,
     });
   }
   const loop = loopRef.current;
@@ -218,6 +318,18 @@ function useScanLoop(onScan: (read: ScanRead) => Promise<ScanReply>): [ScanLoop<
  *   with their first scan ids. Leaving the screen with any asks first (rule 7).
  * - When the step's count is reached the camera stops; "Type number" stays for a label the camera
  *   can't read, and opens on its own when the camera is blocked.
+ * - b1208 (cylinders §7.1): "Type serial" types the stamped serial (S.NO) on the number pad, with an ABC / 123
+ *   toggle for letters ("FAS 240225"); old numbers still work. A read refused CYLINDER_PICK_MAKER pauses the camera
+ *   and opens "Which maker?": a tap reads the same code again with the maker (a deliberate read, with the same
+ *   entry method, state and intent); "Not now" leaves the red strip.
+ * - b1208 (visit §2.6, U-12.3): `refusalAction` puts the screen's action in a refusal's strip (the take back's R14
+ *   "Undo"); `readMode` gives the next reads another use (the Deliver step's undo mode) and the strip its hint.
+ * - b1208 review (MOB-1): the reads not saved yet count those being sent too; the panel reports them
+ *   (`onPendingChange`), so a screen asks before a step change removes them, and asks itself before an action that
+ *   leaves the step (`leavesStep`).
+ * - b1208 review (MOB-2, MOB-X1): the label held in view stays held across the camera's stops: "Which maker?" closed
+ *   (a pick or "Not now") holds the label it was about, so the camera that comes back ignores it until it leaves the
+ *   view, and asks nothing again. The visit's steps share the hold (`cameraHold`).
  */
 export function ScanPanel({
   step,
@@ -229,6 +341,10 @@ export function ScanPanel({
   resultFirst = false,
   beforeCamera,
   children,
+  refusalAction,
+  readMode = null,
+  onPendingChange,
+  cameraHold,
   testID,
 }: ScanPanelProps) {
   const { t } = useTranslation();
@@ -242,13 +358,32 @@ export function ScanPanel({
   const [asking, setAsking] = useState(false);
   const [typedOpen, setTypedOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  // b1208: the typed field's keyboard: the number pad, or letters (ABC) for serials with letters.
+  const [typedLetters, setTypedLetters] = useState(false);
   const typedScanId = useRef<string | null>(null);
-  const [loop, state] = useScanLoop(onScan);
+  const [loop, state] = useScanLoop(onScan, cameraHold);
+  // Reads not saved yet: "Not saved", waiting, and the one being sent (b1208 review MOB-1). Leaving loses them.
+  const pending = pendingReads(state);
+  // The loop's latest answer, for a refusal action started after a question.
+  const seqRef = useRef(state.seq);
+  seqRef.current = state.seq;
+  // b1208: "Which maker?" for the refusal of that loop answer (its `seq`).
+  const [pick, setPick] = useState<{ seq: number; scan: PendingScan; serial: string; makers: CylinderMakerRef[] } | null>(null);
+  const pickSeen = useRef(state.seq);
+  // b1208: a refusal action running or done, shown in the strip until the loop's next answer.
+  const [actionOutcome, setActionOutcome] = useState<ActionOutcome | null>(null);
 
   const fix = useRef<{ lat: number; lng: number } | null>(null);
   const mounted = useRef(true);
   const returnStateRef = useRef(returnState);
   returnStateRef.current = returnState;
+  const intentRef = useRef(readMode?.intent);
+  intentRef.current = readMode?.intent;
+  // The loop answer the read mode started at: its hint shows until the next answer.
+  const modeKey = readMode ? `${readMode.intent}\n${readMode.hint}` : null;
+  const modeStart = useRef<{ key: string; seq: number } | null>(null);
+  if (modeKey === null) modeStart.current = null;
+  else if (modeStart.current?.key !== modeKey) modeStart.current = { key: modeKey, seq: state.seq };
 
   useEffect(() => {
     mounted.current = true;
@@ -280,11 +415,17 @@ export function ScanPanel({
   }, [refreshFix, state.seq]);
 
   const onRead = useCallback(
-    (result: BarcodeScanningResult) => {
-      loop.read(result.data ?? '', { entryMethod: 'QR', returnState: returnStateRef.current, ...(fix.current ?? {}) });
+    (text: string) => {
+      loop.read(text, {
+        entryMethod: 'QR',
+        returnState: returnStateRef.current,
+        intent: intentRef.current,
+        ...(fix.current ?? {}),
+      });
     },
     [loop],
   );
+  const onCameraFailed = useCallback(() => setCameraFailed(true), []);
 
   const sendTyped = () => {
     const code = typed.trim();
@@ -292,23 +433,104 @@ export function ScanPanel({
     typedScanId.current = loop.read(code, {
       entryMethod: 'TYPED',
       returnState: returnStateRef.current,
+      intent: intentRef.current,
       ...(fix.current ?? {}),
     });
   };
 
-  // A typed number clears once it is answered or waits on "Not saved"; an unknown number stays, to fix it.
+  // A typed number clears once it is answered or waits on "Not saved"; an unknown number stays, to fix it, and so
+  // does a serial two makers share (b1208), so "Not now" leaves it to send again.
   useEffect(() => {
     const id = typedScanId.current;
     if (!id) return;
     const last = state.last;
     if (last && last.scan.scanId === id) {
       typedScanId.current = null;
-      if (!(last.kind === 'refused' && last.code === 'SCAN_CYLINDER_UNKNOWN')) setTyped('');
+      if (!(last.kind === 'refused' && (last.code === 'SCAN_CYLINDER_UNKNOWN' || last.code === 'CYLINDER_PICK_MAKER'))) setTyped('');
     } else if (state.unsaved.some((scan) => scan.scanId === id) && state.inFlight?.scanId !== id) {
       typedScanId.current = null;
       setTyped('');
     }
   }, [state]);
+
+  // b1208 (cylinders §7.1): a read refused CYLINDER_PICK_MAKER opens "Which maker?" once, with the refusal's makers.
+  useEffect(() => {
+    if (pickSeen.current === state.seq) return;
+    pickSeen.current = state.seq;
+    const last = state.last;
+    if (!last || last.kind !== 'refused' || last.code !== 'CYLINDER_PICK_MAKER') return;
+    const question = pickMakerOf(last.error, last.scan.code);
+    if (question) setPick({ seq: state.seq, scan: last.scan, ...question });
+  }, [state.seq, state.last]);
+
+  /**
+   * b1208 review (MOB-2, MOB-X1): the sheet closed with the cylinder likely still in front of the camera. Its label (the
+   * QR text, or for a typed read the serial the refusal names, which the QR holds) is held, so the camera that comes
+   * back ignores it until it leaves the view: no new read without the maker, and no second "Which maker?".
+   */
+  const holdAsked = (asked: { scan: PendingScan; serial: string }) => {
+    loop.hold(asked.scan.entryMethod === 'QR' ? asked.scan.code : asked.serial);
+  };
+
+  /** A maker tapped: the same code again, the same way, with the maker: a deliberate read. */
+  const pickMaker = (maker: CylinderMakerRef) => {
+    const asked = pick;
+    setPick(null);
+    if (!asked) return;
+    const id = loop.read(asked.scan.code, {
+      entryMethod: asked.scan.entryMethod,
+      returnState: asked.scan.returnState,
+      intent: asked.scan.intent,
+      makerId: maker.id,
+      deliberate: true,
+      ...(fix.current ?? {}),
+    });
+    holdAsked(asked);
+    // A typed serial clears once this read is answered.
+    if (id && asked.scan.entryMethod === 'TYPED') typedScanId.current = id;
+  };
+
+  /** "Not now", Back or "Call office": the red strip stays, and the label in view is held (MOB-X1). */
+  const closePick = () => {
+    const asked = pick;
+    setPick(null);
+    if (asked) holdAsked(asked);
+  };
+
+  /** Runs a refusal's action: the strip shows it running, then its answer or its error. */
+  const startAction = (action: RefusalAction) => {
+    const seq = seqRef.current;
+    setActionOutcome({ seq, status: 'running', action });
+    action.run().then(
+      (reply) => {
+        if (!mounted.current) return;
+        setActionOutcome({ seq, status: 'done', reply });
+        playScanFeedback(outcomeOf(reply));
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setActionOutcome({ seq, status: 'failed', error, action });
+        playScanFeedback('refused');
+      },
+    );
+  };
+
+  /**
+   * b1208 review (MOB-1): an action that may take the screen to another step (`leavesStep`) asks first while reads
+   * aren't saved, as leaving the screen does; "Stay and retry" leaves the refusal and its action in the strip.
+   */
+  const runAction = (action: RefusalAction) => {
+    if (!action.leavesStep || pending === 0) {
+      startAction(action);
+      return;
+    }
+    setAsking(true);
+    void askLeaveUnsaved(pending, t).then((leave) => {
+      if (!mounted.current) return;
+      setAsking(false);
+      if (leave) startAction(action);
+    });
+  };
 
   // The count is reached: an open typed field folds back to "Type number" (still there for a label the
   // camera can't read), so a complete step shows its tick, not an empty field and an idle send button.
@@ -321,73 +543,109 @@ export function ScanPanel({
     wasComplete.current = complete === true;
   }, [complete]);
 
-  // Leaving with reads that aren't saved yet asks first (rule 7): they would be lost.
-  const pending = state.unsaved.length + state.waiting.length;
+  // Leaving with reads that aren't saved yet asks first (rule 7): they would be lost. b1208 review (MOB-1): the read
+  // being sent counts too: its answer is dropped once the panel has gone.
   useEffect(() => {
     if (pending === 0) return;
     return navigation.addListener('beforeRemove', (event) => {
       event.preventDefault();
       setAsking(true);
-      void confirm({
-        title: t('scan.unsaved.title', { count: pending }),
-        body: t('scan.unsaved.body', { count: pending }),
-        confirmLabel: t('scan.unsaved.leave'),
-        confirmTone: 'danger',
-        cancelLabel: t('scan.unsaved.stay'),
-      }).then(({ confirmed }) => {
+      void askLeaveUnsaved(pending, t).then((leave) => {
         if (mounted.current) setAsking(false);
-        if (confirmed) navigation.dispatch(event.data.action);
+        if (leave) navigation.dispatch(event.data.action);
       });
     });
   }, [pending, navigation, t]);
 
-  // The strip: the read being checked, else the server's last answer, else the hint.
+  // b1208 review (MOB-1): the screen learns how many reads aren't saved yet, and 0 when the panel goes (a step change).
+  const onPendingChangeRef = useRef(onPendingChange);
+  onPendingChangeRef.current = onPendingChange;
+  useEffect(() => {
+    onPendingChangeRef.current?.(pending);
+  }, [pending]);
+  useEffect(
+    () => () => {
+      onPendingChangeRef.current?.(0);
+    },
+    [],
+  );
+
+  /** An answer's words: its own text, else "AG-C0042 · 11.8 kg loaded", "AG-C0012 · Part-filled", "Already scanned". */
+  const answerWords = (reply: ScanReply, outcome: ScanOutcome, scanned?: PendingScan): string => {
+    const answer: ScanAnswer = typeof reply === 'string' ? { outcome: reply } : reply;
+    const shortCode = answer.shortCode ? ltr(answer.shortCode) : null;
+    if (answer.text) return answer.text;
+    if (outcome === 'already') {
+      if (step === 'RECEIVE') return t('scan.step.RECEIVE.already');
+      return shortCode ? t('scan.alreadyCode', { shortCode }) : t('scan.already');
+    }
+    if (shortCode && step === 'TAKE_BACK' && scanned?.returnState) {
+      return t('scan.recordedState', { shortCode, state: t(`scan.state.${scanned.returnState}`) });
+    }
+    if (shortCode && answer.sizeLabel) return t('scan.recorded', { shortCode, size: answer.sizeLabel, verb: t(`scan.verb.${step}`) });
+    return t(`scan.step.${step}.recorded`);
+  };
+
+  // The strip: the read being checked (or a refusal's action running), else that action's answer, else the read
+  // mode's hint (b1208), else the server's last answer, else the step's hint.
   let kind: StripKind;
   let stripText: string;
+  let stripIcon: IconName | null = null;
   let callOffice = false;
+  let action: RefusalAction | null = null;
   const last = state.last;
-  if (state.inFlight) {
+  const outcome = actionOutcome && actionOutcome.seq === state.seq ? actionOutcome : null;
+  const modeHint = readMode && modeStart.current && modeStart.current.seq === state.seq ? readMode : null;
+  if (state.inFlight || outcome?.status === 'running') {
     kind = 'checking';
     stripText = t('scan.checking');
+  } else if (outcome?.status === 'done') {
+    kind = outcomeOf(outcome.reply);
+    stripText = answerWords(outcome.reply, kind);
+  } else if (outcome?.status === 'failed') {
+    kind = 'refused';
+    if (isNetworkError(outcome.error)) {
+      // No answer: the same button sends it again.
+      stripText = t('common.notSent');
+      action = outcome.action;
+    } else {
+      stripText = toUserMessage(outcome.error, t);
+      callOffice = errorAction(outcome.error) === 'CALL_OFFICE';
+    }
+  } else if (modeHint) {
+    kind = 'idle';
+    stripText = modeHint.hint;
+    stripIcon = modeHint.icon ?? null;
   } else if (!last) {
     kind = 'idle';
     stripText = t(`scan.step.${step}.hint`);
   } else if (last.kind === 'refused') {
     kind = 'refused';
     stripText = toUserMessage(last.error, t);
-    callOffice = errorAction(last.error) === 'CALL_OFFICE';
+    action = refusalAction ? refusalAction({ code: last.code, read: readOf(last.scan), error: last.error }) : null;
+    callOffice = !action && errorAction(last.error) === 'CALL_OFFICE';
   } else {
     kind = last.kind;
-    const answer: ScanAnswer = typeof last.reply === 'string' ? { outcome: last.reply } : last.reply;
-    const shortCode = answer.shortCode ? ltr(answer.shortCode) : null;
-    if (answer.text) stripText = answer.text;
-    else if (last.kind === 'already') {
-      stripText =
-        step === 'RECEIVE'
-          ? t('scan.step.RECEIVE.already')
-          : shortCode
-            ? t('scan.alreadyCode', { shortCode })
-            : t('scan.already');
-    } else if (shortCode && step === 'TAKE_BACK' && last.scan.returnState) {
-      stripText = t('scan.recordedState', { shortCode, state: t(`scan.state.${last.scan.returnState}`) });
-    } else if (shortCode && answer.sizeLabel) {
-      stripText = t('scan.recorded', { shortCode, size: answer.sizeLabel, verb: t(`scan.verb.${step}`) });
-    } else {
-      stripText = t(`scan.step.${step}.recorded`);
-    }
+    stripText = answerWords(last.reply, last.kind, last.scan);
   }
   useScanFeedback(state, stripText);
 
   const allowed = permission?.granted === true;
   const blocked = permission !== null && !allowed && !permission.canAskAgain;
-  const cameraOn = allowed && active && appActive && !cameraFailed && !asking && complete !== true;
+  const cameraOn = allowed && active && appActive && !cameraFailed && !asking && complete !== true && pick === null;
+  // b1208 review (MOB-2, MOB-X1): the loop knows when the camera stops and starts again, so the label held in view
+  // stays held across the stop ("Which maker?", a question, a sheet) until it leaves the view.
+  useEffect(() => {
+    loop.camera(cameraOn);
+  }, [loop, cameraOn]);
   const cameraHeight = cameraHeightFor(height, resultFirst);
   const look = STRIP_LOOKS[kind];
   const problem = kind === 'refused';
-  const frameColour = kind === 'recorded' ? colors.scanOk : kind === 'refused' ? colors.scanError : null;
+  const frameTone = kind === 'recorded' ? 'ok' : kind === 'refused' ? 'error' : null;
   // The hint shows once the camera may run (also while a sheet pauses it, so nothing jumps); before the
-  // permission is known, or when the camera failed, the camera block alone speaks. A result always shows.
-  const showStrip = kind !== 'idle' || (allowed && !cameraFailed) || typedOpen;
+  // permission is known, or when the camera failed, the camera block alone speaks. A result always shows, and so
+  // does a read mode's hint (b1208: "Type serial" is the other way to read).
+  const showStrip = kind !== 'idle' || (allowed && !cameraFailed) || typedOpen || modeHint !== null;
   const retrying = state.retrying.length > 0 || state.unsaved.some((scan) => scan.scanId === state.inFlight?.scanId);
 
   const camera =
@@ -425,56 +683,18 @@ export function ScanPanel({
         ) : null}
       </View>
     ) : (
-      <View
-        style={[styles.camera, { height: cameraHeight }]}
-        accessible={cameraOn}
-        accessibilityLabel={cameraOn ? t('scan.camera.label') : undefined}
-      >
-        {cameraOn ? (
-          <>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              enableTorch={torch}
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={onRead}
-              onMountError={() => setCameraFailed(true)}
-            />
-            <KeepScreenOn />
-            {frameColour ? <View pointerEvents="none" style={[styles.frame, { borderColor: frameColour }]} /> : null}
-            <Pressable
-              onPress={() => setTorch((on) => !on)}
-              accessibilityRole="button"
-              accessibilityLabel={torch ? t('scan.torch.turnOff') : t('scan.torch.turnOn')}
-              accessibilityState={{ checked: torch }}
-              hitSlop={sizes.hitSlop}
-              style={[styles.torch, torch ? styles.torchOn : null]}
-            >
-              <Icon name="torch" size={24} tone={torch ? 'brand' : 'onBrand'} />
-            </Pressable>
-          </>
-        ) : (
-          <View style={styles.cameraIdle}>
-            {cameraFailed ? (
-              <>
-                <Icon name="error" size={32} tone="onBrand" />
-                <Text tone="onBrand" align="center">
-                  {t('scan.camera.failed')}
-                </Text>
-              </>
-            ) : allowed ? null : (
-              // Paused (a sheet is open, the screen is hidden) it is a plain dark block; it says
-              // "Starting camera…" only while the permission's answer is awaited.
-              <>
-                <ActivityIndicator color={colors.onBrand} />
-                <Text tone="onBrand" align="center">
-                  {t('scan.camera.starting')}
-                </Text>
-              </>
-            )}
-          </View>
-        )}
-      </View>
+      // b1208: the camera block is QrReader (taken out unchanged, for the shop's Add cylinders).
+      <QrReader
+        active={cameraOn}
+        onRead={onRead}
+        frameTone={frameTone}
+        height={cameraHeight}
+        failed={cameraFailed}
+        onFailed={onCameraFailed}
+        starting={!allowed}
+        torch={torch}
+        onTorchChange={setTorch}
+      />
     );
 
   const strip = showStrip ? (
@@ -488,13 +708,22 @@ export function ScanPanel({
         {kind === 'checking' ? (
           <ActivityIndicator color={colors.brand} style={styles.stripSpinner} />
         ) : (
-          <Icon name={look.icon} size={32} tone={look.iconTone} />
+          <Icon name={stripIcon ?? look.icon} size={32} tone={look.iconTone} />
         )}
         <Text variant="bodyStrong" tone={look.text} numberOfLines={2} style={styles.stripText}>
           {stripText}
         </Text>
       </View>
-      {kind === 'refused' && callOffice && office.phone ? (
+      {kind === 'refused' && action ? (
+        <Button
+          label={action.label}
+          onPress={() => runAction(action as RefusalAction)}
+          icon={action.icon}
+          variant="inverse"
+          fullWidth={false}
+          testID={action.testID ?? (testID ? `${testID}.stripAction` : undefined)}
+        />
+      ) : kind === 'refused' && callOffice && office.phone ? (
         <Button
           label={t('common.actions.callOffice')}
           onPress={office.call}
@@ -554,20 +783,28 @@ export function ScanPanel({
       {allowTyped ? (
         typedOpen ? (
           <View style={styles.typed}>
+            {/* b1208 (cylinders §7.1): the serial on the number pad; ABC / 123 switches to letters and back. */}
             <Field
               label={t('scan.typed.label')}
               value={typed}
               onChangeText={setTyped}
               placeholder={t('scan.typed.placeholder')}
-              keyboardType="number-pad"
+              keyboardType={typedLetters ? 'default' : 'number-pad'}
+              autoCapitalize="characters"
+              autoComplete="off"
               autoFocus
-              maxLength={16}
+              maxLength={TYPED_MAX_LENGTH}
               returnKeyType="send"
               onSubmitEditing={sendTyped}
+              rightAction={{
+                label: typedLetters ? t('scan.typed.digits') : t('scan.typed.letters'),
+                accessibilityLabel: typedLetters ? t('scan.typed.digitsA11y') : t('scan.typed.lettersA11y'),
+                onPress: () => setTypedLetters((letters) => !letters),
+              }}
               testID={testID ? `${testID}.typedField` : undefined}
             />
             <Button
-              label={t(`scan.typed.send.${step}`)}
+              label={readMode?.sendLabel ?? t(`scan.typed.send.${step}`)}
               onPress={sendTyped}
               disabled={!typed.trim()}
               testID={testID ? `${testID}.typedSend` : undefined}
@@ -584,26 +821,22 @@ export function ScanPanel({
           />
         )
       ) : null}
+
+      {/* b1208 (cylinders §7.1): "Which maker?" for a serial two makers share; the camera waits meanwhile. */}
+      <PickMakerSheet
+        visible={pick !== null}
+        serial={pick?.serial ?? ''}
+        makers={pick?.makers ?? []}
+        onPick={pickMaker}
+        onClose={closePick}
+        testID={testID ? `${testID}.pickMaker` : undefined}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   panel: { gap: space.md },
-  camera: {
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    backgroundColor: colors.text,
-  },
-  cameraIdle: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    padding: layout.cardPadding,
-  },
-  // A static frame over the preview, so the preview itself never moves.
-  frame: { ...StyleSheet.absoluteFillObject, borderWidth: 4, borderRadius: radius.lg },
   permission: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -614,18 +847,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  torch: {
-    position: 'absolute',
-    top: space.sm,
-    end: space.sm,
-    width: sizes.iconButton,
-    height: sizes.iconButton,
-    borderRadius: sizes.iconButton / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.scrim,
-  },
-  torchOn: { backgroundColor: colors.surface },
   centred: { alignSelf: 'center' },
   // The button drops under the words when they wrap.
   strip: {

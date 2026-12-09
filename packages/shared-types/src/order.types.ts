@@ -2,7 +2,7 @@ import type { GeoPoint, IdName, IsoDateTime, ISODateString, Paisa, UUID } from '
 import type { OrderConfirmationSummary } from './confirmation.types';
 import type { DistributorRef } from './distributor.types';
 import type { DeliveryQuote } from './pricing.types';
-import type { ReturnState, TripStatusValue } from './trip.types';
+import type { GiveShortReason, ReturnState, TakeBackShortReason, TripStatusValue } from './trip.types';
 
 export enum OrderStatus {
   PENDING = 'PENDING',
@@ -193,7 +193,7 @@ export interface OrderTripDto {
 
 /** [Inc 2] A cylinder of a visit, by its number. */
 export interface OrderVisitCylinder {
-  /** "AG-C0042"; the QR value for a cylinder without a short number. */
+  /** b1208: the cylinder's label ("FAS 240225" or "AG-C0042"); the QR value for an old cylinder without a short number. */
   shortCode: string;
   cylinderTypeId: UUID;
   sizeLabel: string;
@@ -212,6 +212,21 @@ export interface OrderVisitDto {
   unlabelled: { cylinderTypeId: UUID; sizeLabel: string; state: ReturnState; count: number }[];
 }
 
+/** b1208: what the visit came to, for a DELIVERED order (shop and office). */
+export interface OrderVisitResultDto {
+  /** Σ fullCount. */
+  ordered: number;
+  /** GIVEN rows of its finished visit (scans and the office's manual delivery). */
+  given: number;
+  giveShort: { reasonCode: GiveShortReason; note: string | null } | null;
+  /** Σ per size max(0, expectedReturnCount − max(0, fullCount − given)): lowered by the fulls not given (U-12.6). */
+  expected: number;
+  /** TAKEN_BACK rows plus unlabelled counts. */
+  taken: number;
+  /** `problemOpen`: its CUSTOMER_HAD_NONE problem is still open. */
+  takeBackShort: { reasonCode: TakeBackShortReason; note: string | null; problemOpen: boolean } | null;
+}
+
 /** `GET /orders/:id` and every order list (API_CONTRACT §7). */
 export interface OrderDto {
   id: UUID;
@@ -220,7 +235,8 @@ export interface OrderDto {
   shortCode: string;
   status: OrderStatusValue;
   stage: OrderStage;
-  client: { id: UUID; name: string; phone: string };
+  /** b1208: `secondPhone` is the customer's optional second number (absent from an older server). */
+  client: { id: UUID; name: string; phone: string; secondPhone?: string | null };
   lines: OrderLineDto[];
   deliveryAddressLabel: string;
   destination: GeoPoint;
@@ -255,9 +271,9 @@ export interface OrderDto {
    */
   confirmation?: OrderConfirmationSummary | null;
   /**
-   * [Inc 2] While the order is LOADING: its trip's load so far ("Loading · 3 of 5 loaded"), the trip's
-   * `STORE_PICKUP` progress (`doneCount` of `neededCount`). Null in any other stage. For the shop and the
-   * office on every order answer; absent for a driver.
+   * [Inc 2] While the order is LOADING: its trip's load so far ("Loading · 3 of 5 loaded"). b1208: this order's
+   * own cylinders loaded so far (the trip's load shared out per size in visit order). Null in any other stage.
+   * For the shop and the office on every order answer; absent for a driver.
    */
   load?: { done: number; total: number } | null;
   /**
@@ -265,6 +281,8 @@ export interface OrderDto {
    * owning shop and the office: null while nothing was given or taken back. Lists leave it out.
    */
   visit?: OrderVisitDto | null;
+  /** b1208: shop and office; null unless DELIVERED; absent for a driver (and from an older server). */
+  visitResult?: OrderVisitResultDto | null;
 }
 
 /** `POST /orders/quote` (distributor): the cost of the order as it stands, and whether the wallet covers it. */
@@ -293,8 +311,8 @@ export interface AssignDriverResult {
   originStoreId: UUID;
   reassignedFromTripId?: UUID;
   /**
-   * [Inc 2] True when the order joined the driver's PLANNED trip from the same store (it had no load
-   * scan yet); false when a new trip was made (API_CONTRACT §9.5).
+   * [Inc 2] b1208: true when the order joined the driver's open trip from the same store whose loading wasn't
+   * done (store stop not finished); false when a new trip was made (API_CONTRACT §9.5).
    */
   appendedToExistingTrip?: boolean;
 }

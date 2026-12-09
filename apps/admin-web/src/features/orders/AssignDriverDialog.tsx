@@ -3,9 +3,10 @@ import type { OrderDto } from '@smartfleet/shared-types';
 import { useTranslation } from 'react-i18next';
 import { messageFor } from '../../api/errors';
 import { Button, flashRow, InlineAlert, Modal, SkeletonText, useToast } from '../../ui';
-import { useAssignDriver, useDistributor, useDriverChoices, useInvalidateOrder } from './api';
+import { useAssignDriver, useBusyDrivers, useDistributor, useDriverChoices, useInvalidateOrder } from './api';
 import { DriverChoices, usePickedDriver } from './DriverChoices';
 import { cylindersText, storeText } from './format';
+import { joinsLoadingTrip } from './joins';
 
 export { unavailableReason } from './DriverChoices';
 
@@ -21,6 +22,10 @@ export interface AssignDriverDialogProps {
  * starts at the distributor's own store, shown as one muted line. There is no store picker and no
  * automatic option. The driver cards are `DriverChoices`, which the refill dialog shares. The main
  * button stays enabled: pressed with nobody picked, it says "Pick a driver.".
+ *
+ * b1208 (trips §2.8): a driver whose trip from this store is still loading comes first ("Van LEA-101 · loading
+ * here"); picking him, the main button reads "Add to Kashif's trip". The toast follows the server's answer:
+ * "AG-0142 added to Kashif's trip" when the order joined his open trip, else "AG-0142 assigned to Kashif".
  */
 export function AssignDriverDialog({ order, onClose, onAssigned }: AssignDriverDialogProps) {
   const { t } = useTranslation(['orders', 'common']);
@@ -28,6 +33,7 @@ export function AssignDriverDialog({ order, onClose, onAssigned }: AssignDriverD
   const goBackRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const drivers = useDriverChoices();
+  const busy = useBusyDrivers();
   const assign = useAssignDriver(order.id);
   const invalidate = useInvalidateOrder(order.id);
   // Orders placed before the pilot may carry no start store yet: the distributor's own store is it.
@@ -52,8 +58,9 @@ export function AssignDriverDialog({ order, onClose, onAssigned }: AssignDriverD
     }
     setError(null);
     assign.mutate(picked.id, {
-      onSuccess: () => {
-        toast.success(t('assign.toast', { no: order.shortCode, driver: picked.user.name }));
+      onSuccess: (result) => {
+        const words = { no: order.shortCode, driver: picked.user.name };
+        toast.success(result?.appendedToExistingTrip ? t('assign.toastJoined', words) : t('assign.toast', words));
         flashRow('orders', order.id);
         void invalidate();
         onClose();
@@ -67,7 +74,12 @@ export function AssignDriverDialog({ order, onClose, onAssigned }: AssignDriverD
     });
   };
 
-  const confirmLabel = picked ? t('assign.confirm', { driver: picked.user.name }) : t('assign.confirmNone');
+  const joins = picked !== null && joinsLoadingTrip({ originStore: startStore }, picked.id, busy.data);
+  const confirmLabel = picked
+    ? joins
+      ? t('assign.confirmJoin', { driver: picked.user.name })
+      : t('assign.confirm', { driver: picked.user.name })
+    : t('assign.confirmNone');
 
   return (
     <Modal
@@ -119,6 +131,7 @@ export function AssignDriverDialog({ order, onClose, onAssigned }: AssignDriverD
         <DriverChoices
           currentDriverId={currentDriverId}
           orderId={order.id}
+          joinStoreId={startStore?.id ?? null}
           value={driverId}
           onChange={setDriverId}
           showPickError={pressed}

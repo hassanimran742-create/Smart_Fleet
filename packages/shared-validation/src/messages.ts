@@ -34,6 +34,11 @@ export const VALIDATION_CODES = [
   'INVALID_AMOUNT',
   'AMOUNT_TOO_SMALL',
   'AMOUNT_TOO_LARGE',
+  // b1208
+  'SAME_AS_MAIN',
+  'INVALID_SERIAL',
+  'INVALID_TEST_DATE',
+  'INVALID_TARE',
   // Also catalogue error codes:
   'AMOUNT_NOT_WHOLE_RUPEES',
   'PRICE_INVALID',
@@ -94,6 +99,10 @@ export const VALIDATION_MESSAGE_EN: { readonly [C in ValidationCode]: string } =
   INVALID_AMOUNT: 'Enter an amount in rupees.',
   AMOUNT_TOO_SMALL: 'Enter at least {{min}}.',
   AMOUNT_TOO_LARGE: 'Enter at most {{max}}.',
+  SAME_AS_MAIN: 'Use a number different from the main one.',
+  INVALID_SERIAL: 'Type the S.NO serial from the stamp.',
+  INVALID_TEST_DATE: 'Pick the month and year of the T.D test date.',
+  INVALID_TARE: 'Type the T.W tare weight, like 13.5.',
   AMOUNT_NOT_WHOLE_RUPEES: 'Enter whole rupees, with no paisa.',
   PRICE_INVALID: 'Enter whole rupees, from Rs 0 to Rs 100,000.',
   DISTRIBUTOR_CODE_INVALID: 'Use 2 to 6 capital letters or digits, starting with a letter.',

@@ -9,6 +9,7 @@ import { CustodyType, CylinderEventType, CylinderState } from '@prisma/client';
 import { createTestApp } from '../../helpers/app';
 import { describeDb } from '../../helpers/describe-db';
 import { resetDb } from '../../helpers/db';
+import { createStampedCylinder } from '../../helpers/factories';
 import { refillEvents, refillLines } from '../../helpers/refills';
 import { placeWithCustomer, recordMove, registerCylinders } from '../../helpers/runs';
 import { buildRefillWorld, messageOf, scanId, type RefillWorld } from './support/refill-world';
@@ -416,6 +417,64 @@ describeDb('inc3 refills: the scan steps', () => {
     const left = await w.advance(std.DR1, r1, 'FILLED').expect(200);
     expect(left.body).toMatchObject({ status: 'FILLED', counts: { picked: 2, filled: 2, received: 0 } });
     expect(await w.db.cylinderEvent.count({ where: { fillingOrderId: r1.id } })).toBe(4);
+  });
+
+  it('REF-014 b1208 a cylinder added by maker + serial is picked up and filled by its serial; a serial of two makers asks which maker', async () => {
+    const { std, db } = w;
+    // b1208 (change 8): ALP 240225 and BET 240225, empty in Ahmed Gas Store (no old label).
+    const stamp = async (makerId: string) =>
+      (
+        await createStampedCylinder(db, {
+          distributorId: std.DA.id,
+          makerId,
+          serial: '240225',
+          cylinderTypeId: std.sizes.kg11_8,
+          testDate: '2025-12',
+          tareKg: 13.5,
+          state: CylinderState.EMPTY,
+          registered: { actorUserId: std.SA1.id },
+        })
+      ).id;
+    const alp = await stamp(std.makers.ALP.id);
+    const bet = await stamp(std.makers.BET.id);
+    const r1 = await w.refill({ count: 1, assignTo: std.DR1 });
+
+    // The serial alone asks which maker, with the refill's progress; nothing moves.
+    const asked = await w.refills.scan(std.DR1, r1.id, { phase: 'PICKUP', code: '240225' }).expect(409);
+    expect(asked.body).toMatchObject({
+      code: 'CYLINDER_PICK_MAKER',
+      message: messageOf('CYLINDER_PICK_MAKER'),
+      details: {
+        serial: '240225',
+        makers: [
+          { id: std.makers.ALP.id, name: 'Alpha Cylinders', shortName: 'ALP' },
+          { id: std.makers.BET.id, name: 'Beta Cylinders', shortName: 'BET' },
+        ],
+        progress: { picked: 0, requested: 1 },
+      },
+    });
+    expect(await db.cylinderEvent.count({ where: { fillingOrderId: r1.id } })).toBe(0);
+
+    // The maker picked: BET 240225 goes onto the van.
+    const picked = await w.refills.scan(std.DR1, r1.id, { phase: 'PICKUP', code: '240225', makerId: std.makers.BET.id }).expect(201);
+    expect(picked.body).toMatchObject({ result: 'RECORDED', scan: { action: 'REFILL_PICKUP' }, cylinder: { id: bet }, refill: { picked: 1 } });
+    expect(await db.cylinder.findUniqueOrThrow({ where: { id: bet }, select: { custodyType: true, custodyId: true } })).toEqual({
+      custodyType: 'VEHICLE',
+      custodyId: std.DR1.vehicleId,
+    });
+    expect(await db.cylinder.findUniqueOrThrow({ where: { id: alp }, select: { custodyType: true } })).toEqual({ custodyType: 'STORE' });
+
+    // At the station: the label typed fills it; the other maker's cylinder isn't on this refill.
+    await w.advance(std.DR1, r1, 'EMPTIES_PICKED').expect(200);
+    const filled = await w.refills.scan(std.DR1, r1.id, { phase: 'FILL', code: 'BET 240225', entryMethod: 'TYPED' }).expect(201);
+    expect(filled.body).toMatchObject({ result: 'RECORDED', scan: { action: 'REFILL_FILL' }, cylinder: { id: bet }, refill: { filled: 1 } });
+    const other = await w.refills.scan(std.DR1, r1.id, { phase: 'FILL', code: '240225', makerId: std.makers.ALP.id }).expect(409);
+    expect(other.body.code).toBe('REFILL_CYLINDER_NOT_ON_THIS_REFILL');
+    expect((await refillLines(r1.id)).map((line) => [line.cylinderId, line.status])).toEqual([[bet, 'FILLED']]);
+    expect((await refillEvents(r1.id)).map((event) => [event.eventType, event.source])).toEqual([
+      ['SCAN_OUT', 'SCAN'],
+      ['FILLED', 'TYPED'],
+    ]);
   });
 
   it('REF-023 The owner can cancel only before the first pickup, and a cancel never wins against a pickup', async () => {

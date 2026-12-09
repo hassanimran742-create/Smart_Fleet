@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import type {
   ErrorCode,
+  GiveShortReason,
   ManualDeliveryProblemReason,
   ReturnState,
   ScanAction,
@@ -20,6 +21,7 @@ import type {
   StopProgress,
   StoreScanResult,
 } from '@smartfleet/shared-types';
+import { formatNo } from '@smartfleet/shared-utils';
 import type { UserActor } from '../../common/auth/actor';
 import { ownDistributorId, ownDriverId } from '../../common/auth/own-driver-id';
 import { AppError } from '../../common/errors/app-error';
@@ -33,14 +35,19 @@ import { currentBusinessDays } from '../orders/support/business-day';
 import { LOCKING_TX, type Tx } from '../orders/support/tx';
 import { SettingsService } from '../settings/settings.service';
 import { autoStartTrip } from '../trips/trip-writes';
-import { cylinderShortCode, resolveQrOrNumber, resolveScanCode, type EntryMethod } from './cylinder-codes';
+import { isLoadedOnRun } from './custody-moves';
+import { cylinderCandidates, cylinderLabelOfRow, resolveCylinder, type CodeContext, type EntryMethod } from './cylinder-codes';
 import { holderLabel, scannedCylinder, sizeLabels } from './holders';
 import { adjustInventoryLots } from './inventory-lots';
 import { pickupProgress, stopProgress, type ProgressStop, type ProgressTrip } from './progress';
 import { responsibleDriver } from './responsible';
 
-/** The moves a driver scans at a stop (API_CONTRACT §9.3). */
-export type DriverScanAction = 'LOAD' | 'HANDOVER' | 'TAKE_BACK';
+/**
+ * The moves a driver scans at a stop (API_CONTRACT §9.3). b1208 (change 2b): UNDO_HANDOVER puts a cylinder handed
+ * over on the open visit back on the trip's van. It is a real read of that cylinder (a QR scan or a typed number,
+ * U-12.3), so the holder rule (ADR-13) is unchanged.
+ */
+export type DriverScanAction = 'LOAD' | 'HANDOVER' | 'TAKE_BACK' | 'UNDO_HANDOVER';
 
 /** `POST /trips/:tripId/scans` once the body is checked (the legacy route sends `scanId: null`). */
 export interface DriverScanCommand {
@@ -53,6 +60,8 @@ export interface DriverScanCommand {
   entryMethod: EntryMethod;
   /** TAKE_BACK only: the state the driver tapped. */
   returnState?: ReturnState;
+  /** b1208 (change 8): the maker the driver picked on "Which maker?" (cylinders §5.1). */
+  makerId?: string | null;
   lat?: number;
   lng?: number;
 }
@@ -62,6 +71,8 @@ export interface StoreScanCommand {
   scanId: string;
   code: string;
   entryMethod: EntryMethod;
+  /** b1208 (change 8): the maker the shop picked on "Which maker?". */
+  makerId?: string | null;
 }
 
 /**
@@ -93,10 +104,23 @@ export interface ManualCode {
 export interface ManualMove {
   cylinderId: string;
   code: string;
+  /** b1208 (change 8): the cylinder's label ("FAS 240225" or "AG-C0042"). */
+  label: string;
   eventId: string;
   from: { type: CustodyType; id: string; label: string };
   to: { type: CustodyType; id: string; label: string };
   direction: 'GIVEN' | 'TAKEN_BACK';
+}
+
+/**
+ * b1208 (U-12.2): what an office manual delivery came to: the cylinders it moved, and the visit's give against the
+ * order (the cylinders named plus those the driver already gave on the visit), per size and in all.
+ */
+export interface ManualDeliveryOutcome {
+  moves: ManualMove[];
+  ordered: number;
+  given: number;
+  lines: Array<{ cylinderTypeId: string; sizeLabel: string; ordered: number; given: number }>;
 }
 
 interface RunTrip {
@@ -144,8 +168,14 @@ interface LockedCylinder {
   custody_type: CustodyType;
   custody_id: string;
   last_event_id: string | null;
-  qr_code: string;
+  /** b1208: null for a cylinder registered by maker + serial (it has no old label). */
+  qr_code: string | null;
   short_no: number | null;
+  /** b1208 (cylinders §5.4): the label's columns: the maker's short name (null for an old label) and the serial. */
+  maker_short: string | null;
+  serial: string;
+  /** The owner's code, for the label of an old cylinder ("AG-C0042"). */
+  distributor_code: string;
 }
 
 interface PlannedMove {
@@ -154,6 +184,9 @@ interface PlannedMove {
   newState: CylinderState;
   stopRow?: { direction: StopCylinderDirection; orderId: string; returnState: CylinderState | null };
   orderId: string | null;
+  /** b1208 (UNDO_HANDOVER): the visit's GIVEN row the undo deletes, and the hand-over event it undoes. */
+  removeStopRowId?: string;
+  undoneEventId?: string;
 }
 
 const BLOCKED: CylinderState[] = [CylinderState.FAULTY, CylinderState.LOST];
@@ -173,6 +206,8 @@ export function actionOfEvent(event: Pick<CylinderEvent, 'eventType' | 'source' 
       return event.source === CylinderEventSource.MANUAL ? 'OFFICE_MANUAL_DELIVERY' : 'HANDOVER';
     case CylinderEventType.PICKED_UP_EMPTY:
       return event.source === CylinderEventSource.MANUAL ? 'OFFICE_MANUAL_DELIVERY' : 'TAKE_BACK';
+    case CylinderEventType.HANDOVER_UNDONE:
+      return 'UNDO_HANDOVER';
     case CylinderEventType.SCAN_IN:
       return 'STORE_RECEIVE';
     case CylinderEventType.REGISTERED:
@@ -197,11 +232,13 @@ export class ScanService {
     private readonly audit: AuditLogService,
   ) {}
 
-  // ---------- driver scans: LOAD, HANDOVER, TAKE_BACK ----------
+  // ---------- driver scans: LOAD, HANDOVER, TAKE_BACK, UNDO_HANDOVER ----------
 
   /**
    * `POST /trips/:tripId/scans` and the legacy `POST /custody/scan`: the trip's driver at one of its
    * stops. A twin request with the same scan id that commits first is answered as its replay.
+   * b1208: UNDO_HANDOVER (change 2b), and every code resolves through the one resolver (change 8: maker + serial,
+   * 409 CYLINDER_PICK_MAKER with the stop's progress when one serial has two makers).
    */
   async driverScan(actor: UserActor, cmd: DriverScanCommand): Promise<ScanAnswer> {
     const driverId = ownDriverId(actor);
@@ -237,9 +274,12 @@ export class ScanService {
     // 4. A typed number while typing is switched off, before any lookup.
     await this.assertTypedAllowed(cmd.entryMethod);
 
-    // 5. Resolve the code: QR exactly, whoever owns it; a typed number within the run's distributor.
-    const cylinderId = await resolveScanCode(tx, { code: cmd.code, entryMethod: cmd.entryMethod, distributor: ctx.distributor });
-    if (!cylinderId) throw await this.refusal(tx, ctx, 'SCAN_CYLINDER_UNKNOWN');
+    // 5. Resolve the code (cylinders §5.1): the old label's QR value, the old number, the serial (bare or with
+    // the maker's short name), a typed short old form; `makerId` answers "Which maker?". Within the run's distributor.
+    const match = await resolveCylinder(tx, { code: cmd.code, how: cmd.entryMethod, context: this.contextOf(ctx.distributor), makerId: cmd.makerId ?? null });
+    if (match.kind === 'PICK_MAKER') throw await this.refusal(tx, ctx, 'CYLINDER_PICK_MAKER', { serial: match.serial, makers: match.makers });
+    if (match.kind === 'NONE') throw await this.refusal(tx, ctx, 'SCAN_CYLINDER_UNKNOWN');
+    const cylinderId = match.cylinderId;
 
     // 6. Lock the cylinder. A twin with the same scan id may have committed while this one waited.
     const cylinder = await this.lockCylinder(tx, cylinderId);
@@ -255,13 +295,16 @@ export class ScanService {
     const repeat = await this.sameDriverMove(tx, cmd.action, ctx, cylinder);
     if (repeat) return this.driverAnswer(tx, 'ALREADY', ctx, cylinder.id, repeat, cmd.action);
 
-    // 9. Damaged or lost: never loaded or handed over (taken back as they are).
-    if (BLOCKED.includes(cylinder.state) && cmd.action !== 'TAKE_BACK') throw await this.refusal(tx, ctx, 'SCAN_CYLINDER_BLOCKED');
+    // 9. Damaged or lost: never loaded or handed over (taken back as they are; an undo keeps the state).
+    if (BLOCKED.includes(cylinder.state) && cmd.action !== 'TAKE_BACK' && cmd.action !== 'UNDO_HANDOVER') {
+      throw await this.refusal(tx, ctx, 'SCAN_CYLINDER_BLOCKED');
+    }
 
     // 10. The action's own rules.
     const move = await this.driverRules(tx, cmd, ctx, cylinder);
 
-    // 11. Write the move, the stop row and the stop's and trip's first-scan stamps.
+    // 11. Write the move, the stop row (an undo deletes the visit's GIVEN row) and the stop's and trip's first-scan
+    // stamps. The source is the read's own: QR → SCAN, TYPED → TYPED (an undo too, U-12.3).
     const event = await this.writeMove(tx, {
       cylinder,
       move,
@@ -279,18 +322,55 @@ export class ScanService {
       WHERE id = ${ctx.stop.id}::uuid AND status = 'PENDING'`;
     ctx.stop = { ...ctx.stop, status: ctx.stop.status === TripStopStatus.PENDING ? TripStopStatus.ARRIVED : ctx.stop.status };
     await autoStartTrip(tx, ctx.trip.id);
-    // The first LOAD stamps load_started_at on every open order of the trip (under the step 3 locks).
+    // Each LOAD stamps load_started_at on the trip's open orders that have none yet (under the step 3 locks): an
+    // order that joined the trip after loading began is stamped by the next load (b1208 R4, its refund cut-off).
     if (cmd.action === 'LOAD') await stampLoadStarted(tx, ctx.trip.id);
-    if (cmd.entryMethod === 'TYPED') await this.auditTyped(tx, actor, cylinder, ctx.distributor.code, cmd.code, cmd.action, event.id, ctx.trip.id);
+    if (cmd.action === 'UNDO_HANDOVER') await this.auditUndo(tx, actor, ctx, cylinder, event, move, cmd.entryMethod);
+    if (cmd.entryMethod === 'TYPED') await this.auditTyped(tx, actor, cylinder, cmd.code, cmd.action, event.id, ctx.trip.id);
     return this.driverAnswer(tx, 'RECORDED', ctx, cylinder.id, event, cmd.action);
   }
 
-  /** §9.2 step 2 for a driver scan: the recorded scan, or 409 SCAN_ID_REUSED for another cylinder, action or stop. */
+  /**
+   * b1208 (change 2b): the `order.handover_undo` row of an undo (Appendix B): the order, the cylinder's label and
+   * size, the new event and the hand-over it undid, the trip and stop, and how the cylinder was read (`entryMethod`:
+   * the undo is a real read, U-12.3). A typed undo also writes `custody.typed_entry`, as every typed scan does.
+   */
+  private async auditUndo(tx: Tx, actor: UserActor, ctx: RunContext, cylinder: LockedCylinder, event: CylinderEvent, move: PlannedMove, entryMethod: EntryMethod): Promise<void> {
+    const order = ctx.order as RunOrder;
+    const row = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { orderNo: true } });
+    const size = (await sizeLabels(tx, [cylinder.cylinder_type_id])).get(cylinder.cylinder_type_id)?.label ?? '';
+    await this.audit.record(
+      {
+        action: 'order.handover_undo',
+        actor,
+        resourceType: 'order',
+        resourceId: order.id,
+        distributorId: order.distributorId,
+        diff: {
+          no: formatNo(ctx.distributor.code, 'ORDER', row.orderNo ?? 0),
+          cylinder: labelOfLocked(cylinder),
+          size,
+          eventId: event.id,
+          undoneEventId: move.undoneEventId ?? null,
+          tripId: ctx.trip.id,
+          stopId: ctx.stop.id,
+          entryMethod,
+        },
+      },
+      tx,
+    );
+  }
+
+  /**
+   * §9.2 step 2 for a driver scan: the recorded scan, or 409 SCAN_ID_REUSED for another cylinder, action or stop.
+   * b1208 (cylinders §5.1): the text must name the recorded cylinder among every cylinder it could name
+   * (`cylinderCandidates`), so a resend is the same with or without its `makerId`.
+   */
   private async driverResend(tx: Tx, actor: UserActor, cmd: DriverScanCommand, ctx: RunContext): Promise<ScanAnswer | null> {
     const prior = await this.priorScan(tx, actor.userId, cmd.scanId as string);
     if (!prior) return null;
-    const named = await resolveScanCode(tx, { code: cmd.code, entryMethod: cmd.entryMethod, distributor: ctx.distributor });
-    if (named !== prior.cylinderId || actionOfEvent(prior) !== cmd.action || prior.tripStopId !== ctx.stop.id) {
+    const named = await cylinderCandidates(tx, { code: cmd.code, how: cmd.entryMethod, context: this.contextOf(ctx.distributor) });
+    if (!named.includes(prior.cylinderId) || actionOfEvent(prior) !== cmd.action || prior.tripStopId !== ctx.stop.id) {
       throw await this.refusal(tx, ctx, 'SCAN_ID_REUSED');
     }
     return this.driverAnswer(tx, 'REPLAY', ctx, prior.cylinderId, prior, cmd.action);
@@ -301,7 +381,19 @@ export class ScanService {
     if (action === 'LOAD') {
       if (cylinder.custody_type !== CustodyType.VEHICLE || cylinder.custody_id !== ctx.trip.vehicle_id || !cylinder.last_event_id) return null;
       const last = await tx.cylinderEvent.findUnique({ where: { id: cylinder.last_event_id } });
-      return last && last.eventType === CylinderEventType.SCAN_OUT && last.tripId === ctx.trip.id ? last : null;
+      // b1208 (U-15): loaded on this run: its LOAD, or this run's undo put it back on the van.
+      return last && isLoadedOnRun(last, ctx.trip.id) ? last : null;
+    }
+    if (action === 'UNDO_HANDOVER') {
+      // b1208: the same undo again: no GIVEN row left for (this stop, cylinder), and its last move is that undo, at
+      // this stop. A GIVEN row present means a real undo (it was given again since).
+      const row = await tx.stopCylinder.findUnique({
+        where: { tripStopId_cylinderId: { tripStopId: ctx.stop.id, cylinderId: cylinder.id } },
+        select: { direction: true },
+      });
+      if (row?.direction === StopCylinderDirection.GIVEN || !cylinder.last_event_id) return null;
+      const last = await tx.cylinderEvent.findUnique({ where: { id: cylinder.last_event_id } });
+      return last && last.eventType === CylinderEventType.HANDOVER_UNDONE && last.tripStopId === ctx.stop.id ? last : null;
     }
     const direction = action === 'HANDOVER' ? StopCylinderDirection.GIVEN : StopCylinderDirection.TAKEN_BACK;
     const row = await tx.stopCylinder.findUnique({
@@ -330,8 +422,9 @@ export class ScanService {
         const last = cylinder.last_event_id ? await tx.cylinderEvent.findUnique({ where: { id: cylinder.last_event_id } }) : null;
         // A taken-back cylinder goes to the store first: never straight to another customer.
         if (onTripVan && last?.eventType === CylinderEventType.PICKED_UP_EMPTY) throw await this.refusal(tx, ctx, 'SCAN_TAKEN_BACK_NOT_UNLOADED');
-        // No IN, no OUT: only a cylinder loaded on this run, still on this run's van.
-        if (!onTripVan || !last || last.eventType !== CylinderEventType.SCAN_OUT || last.tripId !== ctx.trip.id) {
+        // No IN, no OUT: only a cylinder loaded on this run, still on this run's van (b1208 U-15: an undo on this
+        // run counts as its load, so an undone cylinder can be given again on any visit of the trip).
+        if (!onTripVan || !isLoadedOnRun(last, ctx.trip.id)) {
           throw await this.refusal(tx, ctx, 'SCAN_NOT_ON_YOUR_VAN');
         }
         if (cylinder.state !== CylinderState.FULL) throw await this.refusal(tx, ctx, 'SCAN_NOT_FULL');
@@ -369,6 +462,31 @@ export class ScanService {
           newState: BLOCKED.includes(cylinder.state) ? cylinder.state : tapped,
           orderId: order.id,
           stopRow: { direction: StopCylinderDirection.TAKEN_BACK, orderId: order.id, returnState: tapped },
+        };
+      }
+      case 'UNDO_HANDOVER': {
+        // b1208 (change 2b, visit §2.5c): the read names a cylinder on this visit's given list, still with the
+        // customer by that hand-over. It goes back on the trip's van with its state (Full); the GIVEN row goes.
+        const order = ctx.order as RunOrder;
+        const now = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { status: true } });
+        // A 0.1.0 Delivered tap already delivered the order (its visit still open): the given list stays as delivered.
+        if (now.status === 'DELIVERED') throw await this.refusal(tx, ctx, 'SCAN_STOP_CLOSED', { currentStatus: 'DELIVERED' });
+        const given = await tx.stopCylinder.findUnique({
+          where: { tripStopId_cylinderId: { tripStopId: ctx.stop.id, cylinderId: cylinder.id } },
+          select: { id: true, direction: true, eventId: true },
+        });
+        if (!given || given.direction !== StopCylinderDirection.GIVEN) throw await this.refusal(tx, ctx, 'SCAN_NOT_GIVEN_THIS_VISIT');
+        // Its last move must still be that hand-over (it was not taken back at another visit since, visit §3 edge 8).
+        if (cylinder.custody_type !== CustodyType.CLIENT || cylinder.custody_id !== order.clientId || cylinder.last_event_id !== given.eventId) {
+          throw await this.refusal(tx, ctx, 'SCAN_NOT_WITH_THIS_CUSTOMER');
+        }
+        return {
+          eventType: CylinderEventType.HANDOVER_UNDONE,
+          to: { type: CustodyType.VEHICLE, id: ctx.trip.vehicle_id },
+          newState: cylinder.state,
+          orderId: order.id,
+          removeStopRowId: given.id,
+          undoneEventId: given.eventId,
         };
       }
     }
@@ -426,9 +544,11 @@ export class ScanService {
     // 4. A typed number while typing is off.
     await this.assertTypedAllowed(cmd.entryMethod);
 
-    // 5. Resolve: QR exactly, or a typed number within the caller's cylinders.
-    const cylinderId = await resolveScanCode(tx, { code: cmd.code, entryMethod: cmd.entryMethod, distributor });
-    if (!cylinderId) throw new AppError('SCAN_CYLINDER_UNKNOWN');
+    // 5. Resolve (cylinders §5.1) within the caller's cylinders; "Which maker?" has no progress at the store.
+    const match = await resolveCylinder(tx, { code: cmd.code, how: cmd.entryMethod, context: this.contextOf(distributor), makerId: cmd.makerId ?? null });
+    if (match.kind === 'PICK_MAKER') throw new AppError('CYLINDER_PICK_MAKER', { serial: match.serial, makers: match.makers });
+    if (match.kind === 'NONE') throw new AppError('SCAN_CYLINDER_UNKNOWN');
+    const cylinderId = match.cylinderId;
 
     // 6. Lock it (two phones receiving one cylinder: the second finds it in the store).
     const cylinder = await this.lockCylinder(tx, cylinderId);
@@ -468,15 +588,16 @@ export class ScanService {
       fillingOrderId: refill?.fillingOrderId ?? null,
     });
     if (refill) await finishRefillReceive(tx, this.audit, refill, { eventId: event.id, receivedByUserId: actor.userId, at: event.createdAt });
-    if (cmd.entryMethod === 'TYPED') await this.auditTyped(tx, actor, cylinder, distributor.code, cmd.code, 'STORE_RECEIVE', event.id, null);
+    if (cmd.entryMethod === 'TYPED') await this.auditTyped(tx, actor, cylinder, cmd.code, 'STORE_RECEIVE', event.id, null);
     return this.storeAnswer(tx, 'RECORDED', distributor, cylinder.id, event, event);
   }
 
   private async storeResend(tx: Tx, actor: UserActor, cmd: StoreScanCommand, distributor: RunDistributor): Promise<ScanAnswer<StoreScanResult> | null> {
     const prior = await this.priorScan(tx, actor.userId, cmd.scanId);
     if (!prior) return null;
-    const named = await resolveScanCode(tx, { code: cmd.code, entryMethod: cmd.entryMethod, distributor });
-    if (named !== prior.cylinderId || actionOfEvent(prior) !== 'STORE_RECEIVE') throw new AppError('SCAN_ID_REUSED');
+    // b1208: one of the cylinders the text could name, with or without its `makerId` (cylinders §5.1).
+    const named = await cylinderCandidates(tx, { code: cmd.code, how: cmd.entryMethod, context: this.contextOf(distributor) });
+    if (!named.includes(prior.cylinderId) || actionOfEvent(prior) !== 'STORE_RECEIVE') throw new AppError('SCAN_ID_REUSED');
     return this.storeAnswer(tx, 'REPLAY', distributor, prior.cylinderId, prior, prior);
   }
 
@@ -565,12 +686,17 @@ export class ScanService {
 
   /**
    * `POST /orders/:id/manual-delivery` v2 (API_CONTRACT §9.5), inside the order's transaction after its
-   * status checks: every code resolves (404 SCAN_CYLINDER_UNKNOWN `{code}`), the cylinders are locked in
-   * id order, then everything must fit, else 409 MANUAL_DELIVERY_CYLINDERS_MISMATCH `{problems, sizes}`
-   * and nothing moves. Each delivered cylinder goes to the customer (DELIVERED, source MANUAL, a GIVEN
-   * row), each taken-back one onto the order's trip van (PICKED_UP_EMPTY, source MANUAL, a TAKEN_BACK
-   * row). A cylinder the driver already gave or took back on this visit counts as named and doesn't move
-   * again. No money.
+   * status checks: every code resolves (404 SCAN_CYLINDER_UNKNOWN `{code}`; b1208: by label, old number or
+   * serial, a serial two makers share answering 409 CYLINDER_PICK_MAKER `{code, serial, makers}`, before any
+   * cylinder lock), the cylinders are locked in id order, then everything must fit, else 409
+   * MANUAL_DELIVERY_CYLINDERS_MISMATCH `{problems, sizes}` and nothing moves. Each delivered cylinder goes to
+   * the customer (DELIVERED, source MANUAL, a GIVEN row), each taken-back one onto the order's trip van
+   * (PICKED_UP_EMPTY, source MANUAL, a TAKEN_BACK row). A cylinder the driver already gave or took back on
+   * this visit counts as named and doesn't move again. No money.
+   *
+   * b1208 (U-12.2, visit §2.5g): the visit's give is the cylinders named plus those the driver already gave on
+   * it. Per size it may not exceed the order (MISMATCH, as before); nothing at all is 409 DELIVERY_NONE_GIVEN
+   * `{ordered}`; fewer than ordered needs `giveShort` (409 GIVE_SHORT `{ordered, given}`).
    */
   async officeManualDelivery(
     tx: Tx,
@@ -583,25 +709,27 @@ export class ScanService {
       reason: string;
       cylinders: ManualCode[];
       takenBack: (ManualCode & { returnState: ReturnState })[];
+      /** b1208: why the delivery gives fewer than ordered. */
+      giveShort?: { reasonCode: GiveShortReason; note?: string | null } | null;
     },
-  ): Promise<ManualMove[]> {
-    const context = { id: p.distributor.id, code: p.distributor.code };
+  ): Promise<ManualDeliveryOutcome> {
+    const context: CodeContext = { id: p.distributor.id, code: p.distributor.code };
     const named: Array<{ code: string; cylinderId: string; list: 'GIVEN' | 'TAKEN_BACK'; returnState: ReturnState | null }> = [];
-    for (const item of p.cylinders) {
-      const cylinderId = await resolveQrOrNumber(tx, item.code, context);
-      if (!cylinderId) throw new AppError('SCAN_CYLINDER_UNKNOWN', { code: item.code });
-      named.push({ code: item.code, cylinderId, list: 'GIVEN', returnState: null });
-    }
+    const lookup = async (code: string): Promise<string> => {
+      const match = await resolveCylinder(tx, { code, how: 'LOOKUP', context });
+      if (match.kind === 'PICK_MAKER') throw new AppError('CYLINDER_PICK_MAKER', { code, serial: match.serial, makers: match.makers });
+      if (match.kind === 'NONE') throw new AppError('SCAN_CYLINDER_UNKNOWN', { code });
+      return match.cylinderId;
+    };
+    for (const item of p.cylinders) named.push({ code: item.code, cylinderId: await lookup(item.code), list: 'GIVEN', returnState: null });
     for (const item of p.takenBack) {
-      const cylinderId = await resolveQrOrNumber(tx, item.code, context);
-      if (!cylinderId) throw new AppError('SCAN_CYLINDER_UNKNOWN', { code: item.code });
-      named.push({ code: item.code, cylinderId, list: 'TAKEN_BACK', returnState: item.returnState });
+      named.push({ code: item.code, cylinderId: await lookup(item.code), list: 'TAKEN_BACK', returnState: item.returnState });
     }
 
     const ids = [...new Set(named.map((n) => n.cylinderId))].sort();
     const locked = new Map<string, LockedCylinder>();
     for (const id of ids) locked.set(id, await this.lockCylinder(tx, id));
-    const stopRows = await tx.stopCylinder.findMany({ where: { tripStopId: p.stopId }, select: { cylinderId: true, direction: true } });
+    const stopRows = await tx.stopCylinder.findMany({ where: { tripStopId: p.stopId }, select: { cylinderId: true, direction: true, cylinderTypeId: true } });
     const onThisVisit = new Map(stopRows.map((row) => [row.cylinderId, row.direction]));
 
     const problems: Array<{ code: string; reason: ManualDeliveryProblemReason; holderType?: 'VEHICLE' | 'CLIENT' }> = [];
@@ -629,6 +757,14 @@ export class ScanService {
         else returnable.push(item);
       }
     }
+    // b1208 (U-12.2): the driver's own hand-overs on this visit count as given even when the body doesn't name them.
+    const namedGiven = new Set(named.filter((item) => item.list === 'GIVEN').map((item) => item.cylinderId));
+    for (const row of stopRows) {
+      if (row.direction !== StopCylinderDirection.GIVEN || namedGiven.has(row.cylinderId)) continue;
+      if (p.order.lines.some((l) => l.cylinderTypeId === row.cylinderTypeId)) {
+        namedBySize.set(row.cylinderTypeId, (namedBySize.get(row.cylinderTypeId) ?? 0) + 1);
+      }
+    }
     const sizeWords = await sizeLabels(tx, p.order.lines.map((l) => l.cylinderTypeId));
     const sizes = p.order.lines.map((line) => ({
       cylinderTypeId: line.cylinderTypeId,
@@ -636,9 +772,14 @@ export class ScanService {
       needed: line.fullCount,
       named: namedBySize.get(line.cylinderTypeId) ?? 0,
     }));
-    if (problems.length > 0 || sizes.some((size) => size.named !== size.needed)) {
+    // More than the order needs stays impossible; fewer is the visit's give-short rule (change 2).
+    if (problems.length > 0 || sizes.some((size) => size.named > size.needed)) {
       throw new AppError('MANUAL_DELIVERY_CYLINDERS_MISMATCH', { problems, sizes });
     }
+    const ordered = sizes.reduce((sum, size) => sum + size.needed, 0);
+    const given = sizes.reduce((sum, size) => sum + size.named, 0);
+    if (given === 0) throw new AppError('DELIVERY_NONE_GIVEN', { ordered });
+    if (given < ordered && !p.giveShort) throw new AppError('GIVE_SHORT', { ordered, given });
 
     const moves: ManualMove[] = [];
     for (const item of [...deliverable, ...returnable]) {
@@ -675,13 +816,19 @@ export class ScanService {
       moves.push({
         cylinderId: cylinder.id,
         code: item.code,
+        label: labelOfLocked(cylinder),
         eventId: event.id,
         from: { ...from, label: await holderLabel(tx, from) },
         to: { ...move.to, label: await holderLabel(tx, move.to) },
         direction: give ? 'GIVEN' : 'TAKEN_BACK',
       });
     }
-    return moves;
+    return {
+      moves,
+      ordered,
+      given,
+      lines: sizes.map((size) => ({ cylinderTypeId: size.cylinderTypeId, sizeLabel: size.sizeLabel, ordered: size.needed, given: size.named })),
+    };
   }
 
   /** Why a cylinder named as delivered can't go: the §9.5 rules, first that fails. */
@@ -700,7 +847,8 @@ export class ScanService {
     if (cylinder.custody_type === CustodyType.STORE && cylinder.custody_id === p.distributor.homeStoreId) return null;
     if (cylinder.custody_type === CustodyType.VEHICLE && cylinder.custody_id === p.trip.vehicleId && cylinder.last_event_id) {
       const last = await tx.cylinderEvent.findUnique({ where: { id: cylinder.last_event_id }, select: { eventType: true, tripId: true } });
-      if (last?.eventType === CylinderEventType.SCAN_OUT && last.tripId === p.trip.id) return null;
+      // b1208 (U-15): loaded on this run, or put back on its van by this run's undo.
+      if (isLoadedOnRun(last, p.trip.id)) return null;
     }
     if (cylinder.custody_type === CustodyType.CLIENT) return { reason: 'NOT_AVAILABLE', holderType: 'CLIENT' };
     if (cylinder.custody_type === CustodyType.VEHICLE) return { reason: 'NOT_AVAILABLE', holderType: 'VEHICLE' };
@@ -726,14 +874,26 @@ export class ScanService {
    * Bulk registration (API_CONTRACT §9.5): one REGISTERED event per new cylinder (source REGISTRATION,
    * actor the office user, none → the home store) as its first and last move. Runs in the registration's
    * transaction, right after the cylinders are inserted.
+   * b1208 (U-27.5): `sources` gives a cylinder its own source: SCAN or TYPED for a registration by maker + serial
+   * (cylinders §5.2 b step 6); a cylinder not in it (and every cylinder without it) is REGISTRATION, as before.
    */
-  async registerMoves(tx: Tx, p: { actorUserId: string; storeId: string; cylinderIds: readonly string[] }): Promise<void> {
+  async registerMoves(
+    tx: Tx,
+    p: {
+      actorUserId: string;
+      storeId: string;
+      cylinderIds: readonly string[];
+      sources?: ReadonlyMap<string, 'REGISTRATION' | 'SCAN' | 'TYPED'>;
+    },
+  ): Promise<void> {
     if (p.cylinderIds.length === 0) return;
+    const ids = [...new Set(p.cylinderIds)];
+    const sources = ids.map((id) => p.sources?.get(id) ?? 'REGISTRATION');
     await tx.$executeRaw`
       INSERT INTO cylinder_events (id, cylinder_id, event_type, source, to_custody_type, to_custody_id, to_state, actor_user_id, created_at)
-      SELECT gen_random_uuid(), c.id, 'REGISTERED', 'REGISTRATION', 'STORE', ${p.storeId}::uuid, c.state, ${p.actorUserId}::uuid,
-             (now() AT TIME ZONE 'UTC')
-      FROM cylinders c WHERE c.id = ANY(${[...p.cylinderIds]}::uuid[])`;
+      SELECT gen_random_uuid(), c.id, 'REGISTERED', s.source::"CylinderEventSource", 'STORE', ${p.storeId}::uuid, c.state,
+             ${p.actorUserId}::uuid, (now() AT TIME ZONE 'UTC')
+      FROM cylinders c JOIN unnest(${ids}::uuid[], ${sources}::text[]) AS s(id, source) ON s.id = c.id`;
     await tx.$executeRaw`
       UPDATE cylinders c SET last_event_id = e.id
       FROM cylinder_events e
@@ -745,6 +905,11 @@ export class ScanService {
   /** The progress of a run's stop, as it is now in this transaction. */
   async progressFor(tx: Tx, trip: { id: string; vehicleId: string; status: string }, stop: ProgressStop): Promise<StopProgress | null> {
     return stopProgress(tx, trip, stop);
+  }
+
+  /** The distributor a code is read within (cylinders §5.1 `context`). */
+  private contextOf(distributor: { id: string; code: string }): CodeContext {
+    return { id: distributor.id, code: distributor.code };
   }
 
   private progressTrip(ctx: RunContext): ProgressTrip {
@@ -830,9 +995,14 @@ export class ScanService {
   }
 
   private async lockCylinder(tx: Tx, cylinderId: string): Promise<LockedCylinder> {
+    // b1208 (cylinders §5.4): the label's columns come through the makers and the owner; only the cylinder is locked.
     const rows = await tx.$queryRaw<LockedCylinder[]>`
-      SELECT id, distributor_id, cylinder_type_id, state, custody_type, custody_id, last_event_id, qr_code, short_no
-      FROM cylinders WHERE id = ${cylinderId}::uuid FOR UPDATE`;
+      SELECT c.id, c.distributor_id, c.cylinder_type_id, c.state, c.custody_type, c.custody_id, c.last_event_id, c.qr_code,
+             c.short_no, m.short_name AS maker_short, c.serial, d.code AS distributor_code
+      FROM cylinders c
+      JOIN distributors d ON d.id = c.distributor_id
+      LEFT JOIN cylinder_makers m ON m.id = c.maker_id
+      WHERE c.id = ${cylinderId}::uuid FOR UPDATE OF c`;
     if (!rows[0]) throw new AppError('SCAN_CYLINDER_UNKNOWN');
     return rows[0];
   }
@@ -887,6 +1057,8 @@ export class ScanService {
       where: { id: cylinder.id },
       data: { custodyType: move.to.type, custodyId: move.to.id, state: move.newState, lastEventId: event.id },
     });
+    // b1208 (change 2b): an undo deletes the visit's GIVEN row; its DELIVERED event stays in the log.
+    if (move.removeStopRowId) await tx.stopCylinder.delete({ where: { id: move.removeStopRowId } });
     if (move.stopRow && p.tripStopId) {
       await tx.stopCylinder.create({
         data: {
@@ -909,12 +1081,14 @@ export class ScanService {
     return event;
   }
 
-  /** A typed number writes `custody.typed_entry` (Appendix B) with the move; refusals and repeats write none. */
+  /**
+   * A typed number writes `custody.typed_entry` (Appendix B) with the move; refusals and repeats write none.
+   * b1208 (change 8): `shortCode` is the cylinder's label ("FAS 240225" or "AG-C0042").
+   */
   private async auditTyped(
     tx: Tx,
     actor: UserActor,
     cylinder: LockedCylinder,
-    distributorCode: string,
     typed: string,
     action: ScanAction,
     eventId: string,
@@ -929,7 +1103,7 @@ export class ScanService {
         distributorId: cylinder.distributor_id,
         diff: {
           typed,
-          shortCode: cylinderShortCode(distributorCode, cylinder.short_no),
+          shortCode: labelOfLocked(cylinder),
           action,
           eventId,
           ...(tripId ? { tripId } : {}),
@@ -943,4 +1117,15 @@ export class ScanService {
   responsible(tx: Tx, cylinderId: string) {
     return responsibleDriver(tx, cylinderId);
   }
+}
+
+/** b1208 (change 8): a locked cylinder's label ("FAS 240225", "AG-C0042", else its QR value). */
+function labelOfLocked(cylinder: LockedCylinder): string {
+  return cylinderLabelOfRow({
+    maker_short: cylinder.maker_short,
+    serial: cylinder.serial,
+    short_no: cylinder.short_no,
+    qr_code: cylinder.qr_code,
+    distributor_code: cylinder.distributor_code,
+  });
 }

@@ -51,8 +51,9 @@ export type DayCloseDiff = (typeof DayCloseDiff)[keyof typeof DayCloseDiff];
  *   Holder: the home store; state: the sheet's state if given. One ADJUSTED event.
  * - SET_STATE: the same place and another state. One ADJUSTED event.
  * - MARK_LOST: the sheet says Missing. State LOST, holder unchanged. One ADJUSTED event.
- * - REGISTER: an extra number. A new cylinder in the home store with the row's size and state and the
- *   next short number (not the sheet's); one REGISTERED event. Its label must be printed.
+ * - REGISTER: an extra number from a format-1 sheet (b1208: format 2 has no Extra cylinders sheet; a found
+ *   cylinder is added in the app with its stamps). A new cylinder in the home store with the row's size and
+ *   state and the next short number (not the sheet's); one REGISTERED event. Its label must be printed.
  * - NOTE_ONLY: the sheet says On driver's van or With customer and the app has it elsewhere. The sheet
  *   names no van or customer, so nothing changes: the office checks it by hand.
  */
@@ -64,19 +65,33 @@ export type DayCloseState = 'FULL' | 'EMPTY' | 'PART_FILLED' | 'FAULTY' | 'LOST'
 
 // ---------- the sheet (API_CONTRACT §10.2): one contract for the sheet maker and the upload reader ----------
 
-/** The hidden "About" sheet's `format` value. */
-export const DAY_SHEET_FORMAT = 'smart-fleet-day-end/1';
+/**
+ * The hidden "About" sheet's `format` value. b1208 (change 8): sheet format 2, whose first column is the cylinder's
+ * label ("FAS 240225" or "AG-C0042") and which lists every cylinder, with no Extra cylinders sheet. An upload of a
+ * format-1 sheet (downloaded before the release) is refused with 422 DAY_SHEET_UNREADABLE; days uploaded in format 1
+ * keep working (their extra lines still register on approval).
+ */
+export const DAY_SHEET_FORMAT = 'smart-fleet-day-end/2';
 
-/** The workbook's sheet names. "About" is hidden (exceljs state `veryHidden`). */
+/** b1208: the format of the sheets made before sheet format 2 (refused on upload from b1208). */
+export const DAY_SHEET_FORMAT_1 = 'smart-fleet-day-end/1';
+
+/**
+ * The workbook's sheet names. "About" is hidden (exceljs state `veryHidden`). `EXTRA` is format 1 only: format 2
+ * writes no Extra cylinders sheet, and an upload's extra sheet is ignored.
+ */
 export const DAY_SHEET_NAMES = {
   CYLINDERS: 'Cylinders',
   EXTRA: 'Extra cylinders',
   ABOUT: 'About',
 } as const;
 
-/** The "Cylinders" sheet's header row (row 1), in order. The upload refuses a sheet whose headers changed. */
+/**
+ * The "Cylinders" sheet's header row (row 1), in order. The upload refuses a sheet whose headers changed.
+ * b1208 (format 2): the first column is "Cylinder", the cylinder's label.
+ */
 export const DAY_SHEET_CYLINDER_HEADERS = [
-  'Cylinder number',
+  'Cylinder',
   'Size',
   'App says: where',
   'App says: state',
@@ -85,7 +100,10 @@ export const DAY_SHEET_CYLINDER_HEADERS = [
   'Why different',
 ] as const;
 
-/** The "Extra cylinders" sheet's header row (row 1): numbers found that aren't on the list. */
+/**
+ * The "Extra cylinders" sheet's header row (row 1): numbers found that aren't on the list. Format 1 only (b1208:
+ * format 2 has no Extra sheet; a found cylinder is added in the app).
+ */
 export const DAY_SHEET_EXTRA_HEADERS = ['Cylinder number', 'Size', 'State'] as const;
 
 /** The "About" sheet: column A the key, column B the value, one row each, in this order. */
@@ -141,7 +159,7 @@ export const DAY_SHEET_LIMITS = {
   submitNoteMax: 300,
 } as const;
 
-/** Which sheet a row error is on (`DAY_SHEET_ROW_ERRORS.details.rows[].sheet`). */
+/** Which sheet a row error is on (`DAY_SHEET_ROW_ERRORS.details.rows[].sheet`). b1208: always CYLINDERS (EXTRA was format 1). */
 export type DaySheetName = 'CYLINDERS' | 'EXTRA';
 
 // ---------- what the routes send ----------
@@ -151,7 +169,7 @@ export interface DayCloseDifferenceDto {
   id: UUID;
   diff: Exclude<DayCloseDiff, 'MATCH'>;
   fix: DayCloseFix;
-  /** "AG-C0042". */
+  /** The cylinder's label at upload ("FAS 240225" or "AG-C0042"); an extra number of a format-1 sheet. */
   shortCode: string;
   sizeLabel: string | null;
   /** What the app says; null for a number the app doesn't know. */
@@ -231,8 +249,8 @@ export interface DayEndUploadResult {
   differences: DayCloseDifferenceDto[];
   summary: DayEndSummary;
   /**
-   * The cylinders the upload checked: every cylinder of the shop on the sheet (lost and damaged ones
-   * included) plus each extra row ("35 cylinders checked").
+   * The cylinders the upload checked: every cylinder of the shop on the sheet, lost and damaged ones included
+   * ("35 cylinders checked"). b1208: format 2 has no extra rows.
    */
   checked: number;
 }
@@ -287,8 +305,8 @@ export interface DayEndApproveResult {
  * Why a day-end sheet row can't be read (API_CONTRACT §10.2): the code in
  * `DAY_SHEET_ROW_ERRORS.details.rows[].code`, shown in the shop app as `dayEnd.rowError.<code>`.
  * Cylinders sheet, in this order: NUMBER_INVALID, OTHER_SHOP_NUMBER, NOT_ON_LIST, DUPLICATE_NUMBER, then
- * PLACE_UNKNOWN, STATE_UNKNOWN, then REASON_REQUIRED. Extra cylinders sheet: NUMBER_INVALID,
- * OTHER_SHOP_NUMBER, ON_LIST, DUPLICATE_NUMBER, then SIZE_UNKNOWN, STATE_UNKNOWN.
+ * PLACE_UNKNOWN, STATE_UNKNOWN, then REASON_REQUIRED. ON_LIST and SIZE_UNKNOWN were the Extra cylinders sheet's
+ * (format 1; b1208's format 2 has no Extra sheet, so they are no longer given).
  */
 export const DAY_END_ROW_ERROR_CODES = [
   'PLACE_UNKNOWN',
@@ -312,9 +330,9 @@ export const DAY_END_ROW_ERROR_EN: { readonly [C in DayEndRowErrorCode]: string 
   PLACE_UNKNOWN: "Where: use In my store, On driver's van, With customer or Missing.",
   STATE_UNKNOWN: 'State: use Full, Empty, Part-filled or Damaged.',
   REASON_REQUIRED: 'Write why this row is different.',
-  NOT_ON_LIST: 'Not your cylinder. Put new numbers on Extra cylinders.',
+  NOT_ON_LIST: 'Not on your list. Add new cylinders in the app.',
   DUPLICATE_NUMBER: 'This number is on the sheet twice.',
-  NUMBER_INVALID: "This isn't a cylinder number.",
+  NUMBER_INVALID: "Don't change the Cylinder column.",
   OTHER_SHOP_NUMBER: "Another shop's label. Call the office.",
   ON_LIST: 'Already on the Cylinders sheet. Fill in its row there.',
   SIZE_UNKNOWN: 'Pick a size from the list, like 11.8 kg.',

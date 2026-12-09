@@ -152,6 +152,17 @@ async function main() {
     });
   }
 
+  // b1208 (change 8): the cylinder makers of the test data (the office keeps the list; a cylinder is identified
+  // by maker + stamped serial). Upserted by short name; a maker already there (by short name or name) is left as it is.
+  const makers = [
+    { name: 'Alpha Cylinders', nameKey: 'alphacylinders', shortName: 'ALP' },
+    { name: 'Beta Cylinders', nameKey: 'betacylinders', shortName: 'BET' },
+  ];
+  for (const m of makers) {
+    const existing = await prisma.cylinderMaker.findFirst({ where: { OR: [{ shortName: m.shortName }, { nameKey: m.nameKey }] } });
+    if (!existing) await prisma.cylinderMaker.create({ data: m });
+  }
+
   const accessories = [
     { code: 'PIPE_HALF_INCH', name: '1/2 inch LPG pipe', category: 'PIPE' as const, unit: 'meter', defaultPricePaisa: 50_000n },
     { code: 'PIPE_QUARTER_INCH', name: '1/4 inch LPG pipe', category: 'PIPE' as const, unit: 'meter', defaultPricePaisa: 35_000n },
@@ -176,6 +187,7 @@ async function main() {
   console.log('Seeded test distributor:', testDistributor.businessName, `(code ${testDistributor.code}, store ${testDistributor.homeStoreId})`);
   console.log('Seeded cities:', cities.map((c) => c.name).join(', '));
   console.log('Seeded accessories:', accessories.length);
+  console.log('Seeded cylinder makers:', makers.map((m) => `${m.shortName} ${m.name}`).join(', '));
 }
 
 /**

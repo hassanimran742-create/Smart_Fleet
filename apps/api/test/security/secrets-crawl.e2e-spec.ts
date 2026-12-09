@@ -132,7 +132,7 @@ describeDb('secrets: the response crawler', () => {
       stopId: stops[1].id,
       paymentId: payment.id,
       cylinderId: cylinder.id,
-      cylinderQr: cylinder.qrCode,
+      cylinderQr: cylinder.qrCode as string, // b1208 F: qr_code is nullable
       fileId: file.id,
       alertId: alert.id,
       cityId: std.zones.North.cityId,

@@ -13,6 +13,9 @@
 # [token] and drops the Referer header, so tokens never reach the logs (CUSTOMER_PAGE §5, §12). The
 # pattern takes /c/ and /C/ and every form of the token the page accepts (capitals, separators): Express
 # routes ignore letter case, so each opens the page. RE2 and JavaScript read it the same way.
+# b1208 (contacts §2.13.3): the SMS company's inbound webhook (/api/v1/webhooks/messaging/<provider>/inbound) sends
+# its shared secret in X-Webhook-Secret (or Authorization, which Caddy redacts by default: keep log_credentials off);
+# the access log deletes that header.
 api.smartfleetpk.com {
 	reverse_proxy api-prod:3001 {
 		header_up X-Real-IP {remote_host}
@@ -29,6 +32,7 @@ api.smartfleetpk.com {
 			fields {
 				request>uri regexp "^/[cC]/+[^/?]+" "/c/[token]"
 				request>headers>Referer delete
+				request>headers>X-Webhook-Secret delete
 			}
 		}
 	}
@@ -58,6 +62,7 @@ staging.smartfleetpk.com {
 			fields {
 				request>uri regexp "^/[cC]/+[^/?]+" "/c/[token]"
 				request>headers>Referer delete
+				request>headers>X-Webhook-Secret delete
 			}
 		}
 	}
@@ -99,6 +104,7 @@ staging.smartfleetpk.com {
 # 			fields {
 # 				request>uri regexp "^/[cC]/+[^/?]+" "/c/[token]"
 # 				request>headers>Referer delete
+# 				request>headers>X-Webhook-Secret delete
 # 			}
 # 		}
 # 	}

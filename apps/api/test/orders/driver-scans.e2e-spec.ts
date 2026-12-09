@@ -65,7 +65,7 @@ describeDb('api-orders: the legacy driver scan route', () => {
 
   it('DRV-002 the legacy scan route refuses client-chosen holders and the old EMPTY-to-FULL event', async () => {
     const { std, db } = f;
-    await db.cylinder.update({ where: { serial: 'AG-C0020' }, data: { state: 'EMPTY' } });
+    await db.cylinder.updateMany({ where: { serial: 'AG-C0020' }, data: { state: 'EMPTY' } }); // b1208 F: serial is no longer unique
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ qrCode: qrOf('AG-C0001'), eventType: 'SCAN_OUT', tripId: T1, toCustodyType: 'STORE', toCustodyId: std.DB.homeStoreId }, 'toCustody'],
       [{ qrCode: qrOf('AG-C0001'), eventType: 'SCAN_OUT' }, 'tripId'],
@@ -118,9 +118,9 @@ describeDb('api-orders: the legacy driver scan route', () => {
 
   it('DRV-004 the legacy scan guards refuse each wrong move and change nothing', async () => {
     const { std, db } = f;
-    await db.cylinder.update({ where: { serial: 'AG-C0020' }, data: { state: 'EMPTY' } });
-    await db.cylinder.update({ where: { serial: 'AG-C0019' }, data: { state: 'FAULTY' } });
-    await db.cylinder.update({ where: { serial: 'AG-C0011' }, data: { custodyType: 'CLIENT', custodyId: std.C1.id } });
+    await db.cylinder.updateMany({ where: { serial: 'AG-C0020' }, data: { state: 'EMPTY' } }); // b1208 F: serial is no longer unique
+    await db.cylinder.updateMany({ where: { serial: 'AG-C0019' }, data: { state: 'FAULTY' } }); // b1208 F: serial is no longer unique
+    await db.cylinder.updateMany({ where: { serial: 'AG-C0011' }, data: { custodyType: 'CLIENT', custodyId: std.C1.id } }); // b1208 F: serial is no longer unique
     const foreign = await createCylinder({
       distributor: { id: std.DB.id, homeStoreId: std.DB.homeStoreId },
       cylinderTypeId: std.sizes.kg11_8,

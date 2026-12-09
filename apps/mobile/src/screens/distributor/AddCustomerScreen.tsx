@@ -22,6 +22,7 @@ import {
 } from '../../ui';
 import { createClient, fetchDistributorMe, type NewClientBody } from './shared/api';
 import { useCostPanelState, type Pin } from './shared/CostPanel';
+import { checkSecondPhone, isSecondPhoneRefusal } from './shared/customerModel';
 import { shopKeys } from './shared/keys';
 import { LocationPicker } from './shared/LocationPicker';
 import { returnToOrder, useFormGuard, useShopNavigation, useShopRoute, useStepBack } from './shared/navigation';
@@ -46,7 +47,7 @@ function existingFrom(error: ApiError): ExistingCustomer | null {
 }
 
 /** The body fields shown on step 1: a server error on any of them goes back there. */
-const STEP1_PATHS: readonly string[] = ['name', 'phone', 'address.label', 'area', 'notes'];
+const STEP1_PATHS: readonly string[] = ['name', 'phone', 'address.label', 'area', 'notes', 'secondPhone'];
 
 /** The shop's most used areas, most used first, written as the shop first wrote them. */
 function topAreas(clients: readonly ClientDto[] | undefined): string[] {
@@ -71,6 +72,10 @@ function topAreas(clients: readonly ClientDto[] | undefined): string[] {
  * atomic `POST /clients` and this intent's Idempotency-Key. A number already used gives "{{name}}
  * already has this number." with "Use {{name}}". The header arrow goes back a step. Opened from New
  * order, a saved customer goes back there on "Cylinders to deliver".
+ *
+ * b1208 (change 7, contacts §2.14): "+ Add more" also holds an optional "Second number", checked on "Next"
+ * like the mobile (a wrong number, or the same as the main one, says so under it) and sent only when filled.
+ * A staff number refused by the server shows under it too, back on step 1.
  */
 export function AddCustomerScreen() {
   const { t } = useTranslation();
@@ -88,6 +93,8 @@ export function AddCustomerScreen() {
   const [label, setLabel] = useState('');
   const [labelTouched, setLabelTouched] = useState(false);
   const [area, setArea] = useState('');
+  const [second, setSecond] = useState('');
+  const [secondError, setSecondError] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [pin, setPin] = useState<Pin | null>(null);
   const [existing, setExisting] = useState<ExistingCustomer | null>(null);
@@ -99,10 +106,11 @@ export function AddCustomerScreen() {
   const cost = useCostPanelState(pin);
 
   const e164 = normalizePkPhone(phone);
+  const secondCheck = checkSecondPhone(second, e164);
   const trimmedName = name.trim();
   const trimmedLabel = label.trim();
-  const idem = useIdempotencyKey([trimmedName, e164, trimmedLabel, pin?.lat, pin?.lng]);
-  const dirty = !!(trimmedName || phone.trim() || trimmedLabel || area.trim() || notes.trim() || pin);
+  const idem = useIdempotencyKey([trimmedName, e164, secondCheck.e164, trimmedLabel, pin?.lat, pin?.lng]);
+  const dirty = !!(trimmedName || phone.trim() || trimmedLabel || area.trim() || second.trim() || notes.trim() || pin);
   // On step 2 the header arrow goes back to step 1; only leaving from step 1 asks.
   const guard = useFormGuard(dirty && step === 1);
   const stepBack = useStepBack(step, () => setStep(1));
@@ -126,6 +134,10 @@ export function AddCustomerScreen() {
       } else if (error.code === 'CLIENT_PHONE_INVALID') {
         setPhoneError(toUserMessage(error, t));
         setStep(1);
+      } else if (isSecondPhoneRefusal(error)) {
+        // b1208: a staff number as the second number (409 CLIENT_PHONE_IS_STAFF { field: 'secondPhone' }).
+        setSecondError(toUserMessage(error, t));
+        setStep(1);
       } else if (error.code === 'VALIDATION_FAILED' && Object.keys(fieldErrorsOf(error, t)).some((p) => STEP1_PATHS.includes(p))) {
         setStep(1);
       } else if (error.code === 'PRICING_ZONE_NOT_COVERED' || error.code === 'PRICING_PRICE_NOT_SET') {
@@ -139,6 +151,7 @@ export function AddCustomerScreen() {
   const lineError =
     save.error &&
     !['CLIENT_PHONE_EXISTS', 'CLIENT_PHONE_INVALID'].includes(save.error.code) &&
+    !isSecondPhoneRefusal(save.error) &&
     !(save.error.code === 'VALIDATION_FAILED' && Object.keys(serverFields).length > 0)
       ? save.error
       : null;
@@ -153,7 +166,9 @@ export function AddCustomerScreen() {
     setNameError(nameOk ? null : t('customers.add.nameRequired'));
     if (!e164) setPhoneError(t('errors.CLIENT_PHONE_INVALID'));
     setLabelTouched(true);
-    if (!nameOk || !e164 || !trimmedLabel) return;
+    // b1208: the second number, when typed, is checked like the main one.
+    if (secondCheck.problem) setSecondError(t(`validation.${secondCheck.problem}`));
+    if (!nameOk || !e164 || !trimmedLabel || secondCheck.problem) return;
     setExisting(null);
     setStep(2);
   };
@@ -183,6 +198,7 @@ export function AddCustomerScreen() {
       address: { label: trimmedLabel, lat: pin.lat, lng: pin.lng },
       ...(area.trim() ? { area: area.trim() } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(secondCheck.e164 && !secondCheck.problem ? { secondPhone: secondCheck.e164 } : {}),
     });
   };
 
@@ -236,7 +252,9 @@ export function AddCustomerScreen() {
             autoCapitalize="words"
             maxLength={HOUSE_MAX}
           />
-          <AddMore open={!!(area.trim() || notes.trim() || serverFields.area || serverFields.notes)}>
+          <AddMore
+            open={!!(area.trim() || second.trim() || notes.trim() || secondError || serverFields.area || serverFields.notes || serverFields.secondPhone)}
+          >
             <View style={styles.group}>
               <Text variant="label">{t('customers.add.area')}</Text>
               {areas.length > 0 ? (
@@ -256,6 +274,16 @@ export function AddCustomerScreen() {
                 error={serverFields.area}
               />
             </View>
+            <PhoneField
+              label={t('customers.second.label')}
+              value={second}
+              onChangeText={(value) => {
+                setSecond(value);
+                if (secondError) setSecondError(null);
+              }}
+              error={secondError ?? serverFields.secondPhone}
+              returnKeyType="next"
+            />
             <Field
               label={t('customers.add.notes')}
               value={notes}

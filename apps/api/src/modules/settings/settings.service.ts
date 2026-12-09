@@ -176,8 +176,9 @@ export class SettingsService {
   async publicConfig(): Promise<PublicAppConfig> {
     const snapshot = await this.load();
     const v = <K extends SettingKey>(key: K): SettingValue<K> => this.valueOf(key, snapshot);
-    const shippedAndOn = (key: 'confirmation.enabled' | 'dayEnd.enabled' | 'custody.typedEntry.enabled') =>
-      isShipped(key) && v(key);
+    const shippedAndOn = (
+      key: 'confirmation.enabled' | 'dayEnd.enabled' | 'custody.typedEntry.enabled' | 'cylinders.shopRegistration.enabled',
+    ) => isShipped(key) && v(key);
     const environment = (this.config.get<AppEnvironment>('app.environment') ?? 'development') as AppEnvironment;
     const cap = v('wallet.maxBalancePaisa');
     return {
@@ -198,6 +199,9 @@ export class SettingsService {
         dayEnd: shippedAndOn('dayEnd.enabled'),
         typedCylinderNumber: shippedAndOn('custody.typedEntry.enabled'),
         languageSwitch: false,
+        // b1208: a capability flag (the visit's "Done delivering" and Undo), true from this release (U-04).
+        partialDelivery: true,
+        addCylinders: shippedAndOn('cylinders.shopRegistration.enabled'),
       },
       topup: {
         minPaisa: toPaisaText(v('topup.minPaisa')),

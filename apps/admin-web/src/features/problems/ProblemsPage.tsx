@@ -16,9 +16,10 @@ import {
   type TableColumn,
 } from '../../ui';
 import { useDistributors } from '../distributors/api';
-import { AnswerChip } from './answer';
+import { ProblemChip } from './answer';
 import { problemKeys, useOpenProblems } from './api';
 import { ResolveDialog } from './ResolveDialog';
+import { customerLine, problemDetails } from './rows';
 import './problems.css';
 
 /** A problem waiting this long shows its wait as a warning, as a top-up does (UX_ADMIN §3.3). */
@@ -32,7 +33,8 @@ function withoutProblem(data: InfiniteData<Page<CaseDto>> | undefined, id: strin
 
 /**
  * Customer problems (`/problems`, UX_ADMIN §3.3, Inc 2/3 spec §3.1): the open problems, oldest first,
- * from `GET /alerts?type=CUSTOMER_PROBLEM&status=OPEN`. It refreshes itself every 20 seconds, like the
+ * from `GET /alerts?type=CASES&status=OPEN` (b1208: every kind, U-20). Columns Waiting · Order · Customer ·
+ * Problem · Details · "Mark as sorted…" (U-30). It refreshes itself every 20 seconds, like the
  * other queues. Each row has one action, "Mark as sorted…"; the order number opens the order drawer,
  * which has the customer's phone, the cylinders and the link. No tabs, filters or primary button: the
  * page lists open problems only, and there are few. No money on this page (ADR-15).
@@ -96,17 +98,30 @@ export function ProblemsPage() {
         priority: 1,
         sticky: true,
       },
-      { id: 'customer', header: t('columns.customer'), cell: (problem) => problem.customerName, priority: 1 },
-      { id: 'answer', header: t('columns.answer'), cell: (problem) => <AnswerChip value={problem.answer} />, priority: 1 },
       {
-        id: 'note',
-        header: t('columns.note'),
-        cell: (problem) =>
-          problem.comment ? (
-            <span className="sf-problems__note">{t('quoted', { note: problem.comment })}</span>
-          ) : (
-            <span className="sf-problems__muted">{t('noNote')}</span>
-          ),
+        id: 'customer',
+        header: t('columns.customer'),
+        cell: (problem) => {
+          // b1208 (U-30): who answered, when it wasn't the customer's own number.
+          const line = customerLine(problem);
+          return (
+            <span className="sf-problems__two-line">
+              <span>{problem.customerName}</span>
+              {line ? <span className="sf-problems__muted">{line}</span> : null}
+            </span>
+          );
+        },
+        priority: 1,
+      },
+      // b1208 (U-29, U-30): the chip of any kind: the answer, "Not confirmed" or "Customer had none".
+      { id: 'problem', header: t('columns.problem'), cell: (problem) => <ProblemChip problem={problem} />, priority: 1 },
+      {
+        id: 'details',
+        header: t('columns.details'),
+        cell: (problem) => {
+          const details = problemDetails(problem);
+          return <span className={details.quoted ? 'sf-problems__note' : 'sf-problems__details'}>{details.text}</span>;
+        },
         priority: 2,
       },
       {

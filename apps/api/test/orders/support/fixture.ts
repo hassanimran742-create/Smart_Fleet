@@ -149,7 +149,7 @@ export class OrdersFixture {
   }
 
   cylinder(code: string) {
-    return this.db.cylinder.findUniqueOrThrow({ where: { serial: code } });
+    return this.db.cylinder.findFirstOrThrow({ where: { serial: code } }); // b1208 F: serial is no longer unique
   }
 
   async expectWalletsConsistent(): Promise<void> {

@@ -2,18 +2,18 @@ import { randomUUID } from 'crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   AlertSeverity,
-  AlertStatus,
   AlertType,
+  ConfirmationAnswerSource,
+  ConfirmationRecipientKind,
   ConfirmationStatus,
   MessageChannel,
   MessageStatus,
-  OrderStatus,
   Prisma,
   StopCylinderDirection,
   UserRole,
+  type ConfirmationRecipient,
 } from '@prisma/client';
 import type {
-  ConfirmationReach,
   ConfirmationResponse,
   ConfirmationShareResult,
   ConfirmationShareVia,
@@ -21,131 +21,81 @@ import type {
   ConfirmationView,
   CustomerProblemContext,
   OrderConfirmationSummary,
+  StopConfirmDto,
 } from '@smartfleet/shared-types';
-import { formatNo, formatPkPhone, normalizePkPhone } from '@smartfleet/shared-utils';
+import { formatNo, normalizePkPhone } from '@smartfleet/shared-utils';
 import { cleanCustomerComment, CUSTOMER_OTHER_COMMENT_MIN } from '@smartfleet/shared-validation';
 import { customerActor, type UserActor } from '../../common/auth/actor';
-import { ownDistributorId } from '../../common/auth/own-driver-id';
+import { isStaffPhone } from '../../common/auth/staff-phone';
 import { AppError } from '../../common/errors/app-error';
 import { replayed, type IdempotentResponse } from '../../common/idempotency/idempotency';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import {
-  DELIVERY_CONFIRM_TEMPLATE,
-  MESSAGING_PROVIDER,
-  MessagingService,
-  type MessagingProvider,
-} from '../messaging/messaging.contract';
-import { redactLinkToken, renderSms, smsShopName, type RenderedSms } from '../messaging/sms-text';
+import { ClientContactsService } from '../clients/client-contacts.service';
+import { DELIVERY_CONFIRM_TEMPLATE, MESSAGING_PROVIDER, type MessagingProvider } from '../messaging/messaging.contract';
+import { MessagingServiceImpl } from '../messaging/messaging.service';
+import { redactLinkToken } from '../messaging/sms-text';
 import { SettingsService } from '../settings/settings.service';
+import {
+  ConfirmationAccess,
+  effectiveStatus,
+  HOUR_MS,
+  LOCKING_TX,
+  UUID_RE,
+  type ConfirmationRow,
+} from './confirmation-access';
 import { confirmationUrl, smsUrl, whatsappUrl } from './confirmation-links';
 import { buildSnapshot, readSnapshot, type ReturnState } from './confirmation-snapshot';
-import { confirmationTokenHash, confirmLinkSecret, deriveConfirmationToken } from './confirmation-token';
+import { confirmationTokenHash, confirmLinkSecret, deriveConfirmationToken, deriveRecipientToken } from './confirmation-token';
+import { ConfirmationViews, SHARE_PROVIDER } from './confirmation-view';
+import { shareMessage, smsMessage } from './confirm-message';
+import { ConfirmSendService } from './confirm-send.service';
 import {
   ConfirmationService,
   type ConfirmationDb,
   type IssueConfirmationInput,
   type IssuedConfirmation,
+  type RecordAnswerInput,
+  type RecordAnswerOutcome,
   type RecordAnswerResult,
 } from './confirmation.contract';
+import { NoAnswerService } from './no-answer.service';
+import { answeredByOf, ConfirmationRecipientsService } from './recipients/recipients.service';
+import { assertOfficeFlood } from './send-log';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const HOUR_MS = 3_600_000;
-/** A QUEUED SMS older than this counts as not sent: the process died before the send (CUSTOMER_PAGE §8). */
-export const QUEUED_LOST_AFTER_MS = 2 * 60_000;
-/** At most this many share rows per order in any 60 minutes (API_CONTRACT §9.7). */
-export const SHARES_PER_HOUR = 20;
-/**
- * [review23 security-05] The texts a shop or the office asks the platform to send with a new link
- * (`new-link { send: 'SMS' }`, link version 2 and up; the delivery's own first SMS doesn't count): at most
- * this many per order, and per shop, in any 60 minutes (API_CONTRACT §9.7, §3.6).
- */
-export const NEW_LINK_SMS_PER_ORDER_PER_HOUR = 3;
-export const NEW_LINK_SMS_PER_SHOP_PER_HOUR = 20;
-/** Transactions that take row locks may wait behind a racing one. */
-const LOCKING_TX = { maxWait: 10_000, timeout: 20_000 } as const;
+export { effectiveStatus } from './confirmation-access';
+export { reachOf } from './confirmation-view';
+export { QUEUED_LOST_AFTER_MS } from './send-log';
 
 const RETURN_STATES: readonly ReturnState[] = ['EMPTY', 'PART_FILLED', 'FULL'];
-
-/** `share-<via>`: the provider column of a share row, and back. */
-const SHARE_PROVIDER: Record<ConfirmationShareVia, string> = {
-  WHATSAPP: 'share-whatsapp',
-  SMS: 'share-sms',
-  SHARE_SHEET: 'share-sheet',
-  COPY: 'share-copy',
-};
-const VIA_OF_PROVIDER: Record<string, ConfirmationShareVia> = Object.fromEntries(
-  Object.entries(SHARE_PROVIDER).map(([via, provider]) => [provider, via as ConfirmationShareVia]),
-);
-
-const ORDER_SELECT = {
-  id: true,
-  orderNo: true,
-  status: true,
-  distributorId: true,
-  clientId: true,
-  client: { select: { name: true, phone: true } },
-  distributor: { select: { code: true } },
-} satisfies Prisma.OrderSelect;
-type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
-
-const CONFIRMATION_SELECT = {
-  id: true,
-  orderId: true,
-  distributorId: true,
-  tokenVersion: true,
-  lastNewLinkKey: true,
-  status: true,
-  expiresAt: true,
-  phoneE164: true,
-  snapshot: true,
-  response: true,
-  comment: true,
-  respondedAt: true,
-} satisfies Prisma.DeliveryConfirmationSelect;
-type ConfirmationRow = Prisma.DeliveryConfirmationGetPayload<{ select: typeof CONFIRMATION_SELECT }>;
 
 /** A link as the public page reads it: the row's state and the frozen snapshot. */
 export type LinkRow = ConfirmationRow;
 
-/** The state a link answers with: the stored status, except that a PENDING link past its expiry is EXPIRED. */
-export function effectiveStatus(row: { status: ConfirmationStatus; expiresAt: Date }, now = new Date()): ConfirmationStatus {
-  if (row.status === ConfirmationStatus.PENDING && now.getTime() >= row.expiresAt.getTime()) return ConfirmationStatus.EXPIRED;
-  return row.status;
-}
-
-/** How far the current link got (CUSTOMER_PAGE §10), from the newest message row of its version. */
-export function reachOf(
-  latest: { channel: MessageChannel; status: MessageStatus; createdAt: Date } | null,
-  now = new Date(),
-): ConfirmationReach {
-  if (!latest) return 'NOT_SENT';
-  if (latest.channel === MessageChannel.SHARE_LINK) return 'SHARED';
-  switch (latest.status) {
-    case MessageStatus.QUEUED:
-      return now.getTime() - latest.createdAt.getTime() < QUEUED_LOST_AFTER_MS ? 'SMS_SENDING' : 'NOT_SENT';
-    case MessageStatus.SENT:
-    case MessageStatus.DELIVERED:
-      return 'SMS_SENT';
-    case MessageStatus.FAILED:
-      return 'SMS_FAILED';
-    default:
-      return 'NOT_SENT';
-  }
+/** A link found by its token, and which token it was (b1208: the primary one, or a recipient's of one class). */
+export interface FoundLink {
+  row: LinkRow;
+  /** The recipient whose token it is; null for the order's own (primary) link. */
+  recipientId: string | null;
+  /** LINK for the primary token; LINK_SMS or LINK_SHARED for a recipient's (contacts §2.4.3). */
+  source: ConfirmationAnswerSource;
+  tokenHash: string;
 }
 
 /**
- * The customer confirmation (CUSTOMER_PAGE.md, API_CONTRACT §9.7; ADR-15): one link per delivered order,
- * shared by the shop or the office (never the driver), answered once on the public page. A record only:
- * **nothing here reaches the wallet or the ledger**, and an answer at most opens a case.
+ * The customer confirmation (CUSTOMER_PAGE.md, API_CONTRACT §9.7; ADR-15): one link per delivered order, answered
+ * once on the public page or (b1208) by a text reply. A record only: **nothing here reaches the wallet or the
+ * ledger**, and an answer at most opens or closes a case.
  *
- * - Issuing runs inside the delivering write's transaction and does nothing while
- *   `confirmation.enabled` is off; switching it on never back-fills.
- * - The token is derived (never stored): the row keeps its sha256. A new link bumps the version, so
- *   the old link stops working; the expiry never moves.
- * - The answer, its `confirmation.answer` audit row (actor CUSTOMER, no IP or user agent) and its case
- *   commit together, or not at all.
+ * - Issuing runs inside the delivering write's transaction and does nothing while `confirmation.enabled` is off;
+ *   switching it on never back-fills. b1208: the automatic text goes out only while `confirmation.autoSms` is on
+ *   (U-23), to the main number's recipient link.
+ * - Tokens are derived (never stored): the row keeps their sha256. A new link bumps the version, so every old link
+ *   (primary and per recipient) stops working. b1208: the office's new link reopens an unanswered expired link (U-25).
+ * - The answer, its `confirmation.answer` audit row and its cases commit together, or not at all (`recordAnswerTx`,
+ *   the single writer).
+ * - b1208: who sends is the trip's driver and the office (ConfirmSendService); the shop only watches (U-24).
  */
 @Injectable()
 export class ConfirmationServiceImpl extends ConfirmationService {
@@ -156,8 +106,14 @@ export class ConfirmationServiceImpl extends ConfirmationService {
     private readonly settings: SettingsService,
     private readonly audit: AuditLogService,
     private readonly alerts: AlertsService,
-    private readonly messaging: MessagingService,
+    private readonly messaging: MessagingServiceImpl,
     @Inject(MESSAGING_PROVIDER) private readonly provider: MessagingProvider,
+    private readonly access: ConfirmationAccess,
+    private readonly views: ConfirmationViews,
+    private readonly recipients: ConfirmationRecipientsService,
+    private readonly noAnswer: NoAnswerService,
+    private readonly sender: ConfirmSendService,
+    private readonly contacts: ClientContactsService,
   ) {
     super();
     // Staging and production refuse to start without a real link secret (also a boot guard).
@@ -180,6 +136,7 @@ export class ConfirmationServiceImpl extends ConfirmationService {
         distributorId: true,
         client: { select: { phone: true } },
         distributor: { select: { code: true, businessName: true, user: { select: { phone: true } } } },
+        lines: { select: { cylinderTypeId: true, fullCount: true, cylinderType: { select: { weightKg: true } } } },
       },
     });
     if (!order) throw new AppError('NOT_FOUND');
@@ -210,6 +167,8 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       unlabelled: unlabelled
         .filter((row) => RETURN_STATES.includes(row.state as ReturnState))
         .map((row) => ({ cylinderTypeId: row.cylinderTypeId, weightKg: row.cylinderType.weightKg, state: row.state as ReturnState, count: row.count })),
+      // b1208 (visit §2.5j): what was ordered per size, so the page reads "2 of 3 × 11.8 kg".
+      ordered: order.lines.map((line) => ({ cylinderTypeId: line.cylinderTypeId, weightKg: line.cylinderType.weightKg, count: line.fullCount })),
     });
 
     const ttlHours = await this.settings.get('confirmation.linkTtlHours');
@@ -241,17 +200,26 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       return { confirmationId: row.id, orderId, messageId: null, created: false };
     }
 
+    // b1208 (U-23): the automatic text only while `confirmation.autoSms` is on, to a main number that is a
+    // non-staff mobile, as a system send on the main recipient's link. It never counts toward the driver's sends.
     let messageId: string | null = null;
-    if (phoneE164) {
+    if (phoneE164 && (await this.settings.get('confirmation.autoSms')) && !(await isStaffPhone(tx, phoneE164))) {
+      const recipient = await this.recipients.ensureRecipient(tx, {
+        confirmation: { id, orderId, distributorId: order.distributorId, tokenVersion: 1 },
+        kind: ConfirmationRecipientKind.MAIN,
+        phoneE164,
+        contact: null,
+        createdByUserId: null,
+      });
       messageId = await this.queueSms(tx, {
         confirmationId: id,
         orderId,
         distributorId: order.distributorId,
         tokenVersion: 1,
-        token,
+        recipient,
         snapshot,
-        toPhoneE164: phoneE164,
         createdByUserId: null,
+        sentByRole: null,
       });
     }
     return { confirmationId: id, orderId, messageId, created: true };
@@ -259,15 +227,15 @@ export class ConfirmationServiceImpl extends ConfirmationService {
 
   async sendIssued(issued: IssuedConfirmation | null): Promise<void> {
     if (!issued?.messageId) return;
-    await this.sendMessage(issued.messageId);
+    await this.sender.sendText(issued.messageId);
   }
 
-  // ---------- the shop and office routes ----------
+  // ---------- the routes ----------
 
   async view(orderId: string, actor: UserActor): Promise<ConfirmationView> {
     await this.assertSwitchOn();
-    const { order, confirmation } = await this.findForCaller(orderId, actor);
-    return this.toView(order, confirmation);
+    const { order, confirmation } = await this.access.findForCaller(orderId, actor);
+    return this.views.toView(order, confirmation, actor);
   }
 
   async share(
@@ -277,11 +245,12 @@ export class ConfirmationServiceImpl extends ConfirmationService {
     actor: UserActor,
   ): Promise<ConfirmationShareResult | IdempotentResponse<ConfirmationShareResult>> {
     await this.assertSwitchOn();
-    const { order, confirmation } = await this.findForCaller(orderId, actor);
+    this.assertOffice(actor);
+    const { order, confirmation } = await this.access.findForCaller(orderId, actor);
     const key = `share:${orderId}:${idempotencyKey ?? randomUUID()}`;
 
     const outcome = await this.prisma.$transaction(async (tx) => {
-      const locked = await this.lockConfirmation(tx, confirmation.id);
+      const locked = await this.access.lockConfirmation(tx, confirmation.id);
       if (idempotencyKey) {
         const earlier = await tx.outboundMessage.findUnique({ where: { idempotencyKey: key }, select: { provider: true, tokenVersion: true } });
         if (earlier) {
@@ -291,18 +260,10 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       }
       const now = new Date();
       if (effectiveStatus(locked, now) !== ConfirmationStatus.PENDING) throw new AppError('CONFIRM_CLOSED');
-      const since = new Date(now.getTime() - HOUR_MS);
-      const recent = await tx.outboundMessage.findMany({
-        where: { orderId, channel: MessageChannel.SHARE_LINK, createdAt: { gt: since } },
-        orderBy: { createdAt: 'asc' },
-        select: { createdAt: true },
-      });
-      if (recent.length >= SHARES_PER_HOUR) {
-        const freeAt = recent[recent.length - SHARES_PER_HOUR].createdAt.getTime() + HOUR_MS;
-        throw new AppError('RATE_LIMITED', { minutes: Math.max(1, Math.ceil((freeAt - now.getTime()) / 60_000)) });
-      }
+      // b1208 (U-25): the office's flood guard replaces the 20-shares-an-hour cap.
+      await assertOfficeFlood(tx, orderId, actor.userId, now);
       const token = deriveConfirmationToken(confirmLinkSecret(), locked.id, locked.tokenVersion);
-      const message = this.messageFor(readSnapshot(locked.snapshot), token);
+      const message = shareMessage(readSnapshot(locked.snapshot), confirmationUrl(token));
       await this.messaging.record(tx, {
         channel: MessageChannel.SHARE_LINK,
         provider: SHARE_PROVIDER[via],
@@ -316,12 +277,14 @@ export class ConfirmationServiceImpl extends ConfirmationService {
         orderId,
         distributorId: order.distributorId,
         createdByUserId: actor.userId,
+        sentByRole: actor.role,
       });
       return { replay: false, tokenVersion: locked.tokenVersion, row: locked };
     }, LOCKING_TX);
 
+    // The primary (unaddressed) link: the deprecated share never names a recipient (U-21).
     const token = deriveConfirmationToken(confirmLinkSecret(), outcome.row.id, outcome.tokenVersion);
-    const message = this.messageFor(readSnapshot(outcome.row.snapshot), token);
+    const message = shareMessage(readSnapshot(outcome.row.snapshot), confirmationUrl(token));
     const phone = outcome.row.phoneE164;
     const result: ConfirmationShareResult = {
       url: confirmationUrl(token),
@@ -339,24 +302,37 @@ export class ConfirmationServiceImpl extends ConfirmationService {
     actor: UserActor,
   ): Promise<ConfirmationView | IdempotentResponse<ConfirmationView>> {
     await this.assertSwitchOn();
-    const { order, confirmation } = await this.findForCaller(orderId, actor);
+    this.assertOffice(actor);
+    const { order, confirmation } = await this.access.findForCaller(orderId, actor);
     const key = p.idempotencyKey ?? null;
-    if (key && confirmation.lastNewLinkKey === key) return replayed(await this.toView(order, confirmation));
-    if (effectiveStatus(confirmation) !== ConfirmationStatus.PENDING) throw new AppError('CONFIRM_CLOSED');
+    if (key && confirmation.lastNewLinkKey === key) return replayed(await this.views.toView(order, confirmation, actor));
+    assertRotatable(confirmation);
     const phoneE164 = normalizePkPhone(order.client.phone);
     if (p.send === 'SMS' && !phoneE164) throw new AppError('CLIENT_PHONE_INVALID');
 
     const outcome = await this.prisma.$transaction(async (tx) => {
-      const locked = await this.lockConfirmation(tx, confirmation.id);
+      const locked = await this.access.lockConfirmation(tx, confirmation.id);
       if (key && locked.lastNewLinkKey === key) return { replay: true as const, messageId: null };
-      if (effectiveStatus(locked) !== ConfirmationStatus.PENDING) throw new AppError('CONFIRM_CLOSED');
-      if (p.send === 'SMS') await this.assertNewLinkSmsAllowed(tx, orderId, order.distributorId);
+      assertRotatable(locked);
+      if (p.send === 'SMS') await assertOfficeFlood(tx, orderId, actor.userId);
+      const now = new Date();
+      // U-25: an unanswered link past its expiry is reopened for another lifetime; an open one keeps its expiry.
+      const reopened = effectiveStatus(locked, now) === ConfirmationStatus.EXPIRED;
+      const expiresAt = reopened ? new Date(now.getTime() + (await this.settings.get('confirmation.linkTtlHours')) * HOUR_MS) : locked.expiresAt;
       const version = locked.tokenVersion + 1;
       const token = deriveConfirmationToken(confirmLinkSecret(), locked.id, version);
       await tx.deliveryConfirmation.update({
         where: { id: locked.id },
-        data: { tokenVersion: version, tokenHash: confirmationTokenHash(token), phoneE164, lastNewLinkKey: key },
+        data: {
+          tokenVersion: version,
+          tokenHash: confirmationTokenHash(token),
+          phoneE164,
+          lastNewLinkKey: key,
+          ...(reopened ? { status: ConfirmationStatus.PENDING, expiresAt } : {}),
+        },
       });
+      // Every recipient's links move to the new version, so every old link (primary and per person) stops (contacts §2.4.6).
+      await this.recipients.rederiveAll(tx, locked.id, version);
       await this.audit.record(
         {
           action: 'confirmation.new_link',
@@ -364,30 +340,44 @@ export class ConfirmationServiceImpl extends ConfirmationService {
           resourceType: 'Order',
           resourceId: orderId,
           distributorId: order.distributorId,
-          diff: { tokenVersion: version, send: p.send ?? null, no: formatNo(order.distributor.code, 'ORDER', order.orderNo ?? 0) },
+          diff: {
+            tokenVersion: version,
+            send: p.send ?? null,
+            no: formatNo(order.distributor.code, 'ORDER', order.orderNo ?? 0),
+            reopened,
+            expiresAt: expiresAt.toISOString(),
+          },
         },
         tx,
       );
       let messageId: string | null = null;
-      if (p.send === 'SMS' && phoneE164) {
+      if (p.send === 'SMS') {
+        // The office's text goes to the main number's recipient link (SMS-class), like any send (U-21, U-25).
+        const client = await tx.client.findUniqueOrThrow({ where: { id: order.clientId }, select: { id: true, name: true, phone: true, secondPhone: true } });
+        const { row: recipient } = await this.recipients.resolve(tx, {
+          confirmation: { id: locked.id, orderId, distributorId: locked.distributorId, tokenVersion: version },
+          client,
+          input: { kind: 'MAIN' },
+          actor,
+        });
         messageId = await this.queueSms(tx, {
           confirmationId: locked.id,
           orderId,
           distributorId: order.distributorId,
           tokenVersion: version,
-          token,
+          recipient,
           snapshot: readSnapshot(locked.snapshot),
-          toPhoneE164: phoneE164,
           createdByUserId: actor.userId,
+          sentByRole: actor.role,
         });
       }
       return { replay: false as const, messageId };
     }, LOCKING_TX);
 
     // After commit: the SMS (if any) goes out on its own; the answer doesn't wait for the provider.
-    if (outcome.messageId) void this.sendMessage(outcome.messageId);
-    const fresh = await this.prisma.deliveryConfirmation.findUniqueOrThrow({ where: { id: confirmation.id }, select: CONFIRMATION_SELECT });
-    const view = await this.toView(order, fresh);
+    if (outcome.messageId) void this.sender.sendText(outcome.messageId);
+    const fresh = await this.access.read(this.prisma, confirmation.id);
+    const view = await this.views.toView(await this.access.orderOf(this.prisma, order.id), fresh, actor);
     return outcome.replay ? replayed(view) : view;
   }
 
@@ -395,80 +385,165 @@ export class ConfirmationServiceImpl extends ConfirmationService {
 
   /** The link of a token, for the page (no lock). Null when no link has this token. */
   async findLink(token: string): Promise<LinkRow | null> {
-    return this.prisma.deliveryConfirmation.findUnique({ where: { tokenHash: confirmationTokenHash(token) }, select: CONFIRMATION_SELECT });
+    return (await this.findLinkWithSource(token))?.row ?? null;
+  }
+
+  /**
+   * b1208 (contacts §2.4.3): the link of a token and which token it is. First the order's own (primary) token, then
+   * a recipient's SMS-class or SHARE-class token, which counts only while it belongs to the link's current version.
+   */
+  async findLinkWithSource(token: string): Promise<FoundLink | null> {
+    const tokenHash = confirmationTokenHash(token);
+    const primary = await this.prisma.deliveryConfirmation.findUnique({ where: { tokenHash }, select: this.linkSelect() });
+    if (primary) return { row: primary, recipientId: null, source: ConfirmationAnswerSource.LINK, tokenHash };
+    const recipient = await this.prisma.confirmationRecipient.findFirst({
+      where: { OR: [{ smsTokenHash: tokenHash }, { shareTokenHash: tokenHash }] },
+      select: { id: true, tokenVersion: true, smsTokenHash: true, confirmation: { select: this.linkSelect() } },
+    });
+    if (!recipient || recipient.tokenVersion !== recipient.confirmation.tokenVersion) return null;
+    return {
+      row: recipient.confirmation,
+      recipientId: recipient.id,
+      source: recipient.smsTokenHash === tokenHash ? ConfirmationAnswerSource.LINK_SMS : ConfirmationAnswerSource.LINK_SHARED,
+      tokenHash,
+    };
   }
 
   async record(token: string, answer: ConfirmationResponse, comment: string | null): Promise<RecordAnswerResult> {
-    const tokenHash = confirmationTokenHash(token);
-    const enabled = await this.settings.get('confirmation.enabled');
-    const caseOnAnswers = await this.settings.get('confirmation.caseOnAnswers');
+    const found = await this.findLinkWithSource(token);
+    if (!found) throw new AppError('CONFIRM_LINK_INVALID');
     const note = cleanCustomerComment(comment);
+    const no = readSnapshot(found.row.snapshot).orderNo;
 
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<
-        Array<{ id: string; orderId: string; distributorId: string; status: string; response: string | null; expiresAt: Date; snapshot: unknown }>
-      >`SELECT id, order_id AS "orderId", distributor_id AS "distributorId", status::text AS status, response::text AS response,
-               expires_at AS "expiresAt", snapshot
-        FROM delivery_confirmations WHERE token_hash = ${tokenHash} FOR UPDATE`;
-      const row = rows[0];
-      // The state order of CUSTOMER_PAGE §4, re-checked under the lock.
-      if (!row) throw new AppError('CONFIRM_LINK_INVALID');
-      if (!enabled) throw new AppError('CONFIRM_LINK_INACTIVE');
-      if (row.status === ConfirmationStatus.ANSWERED) {
-        if (row.response === answer) return { answer, recorded: false };
-        throw new AppError('CONFIRM_ALREADY_ANSWERED');
-      }
-      if (row.status === ConfirmationStatus.CANCELLED) throw new AppError('CONFIRM_LINK_INACTIVE');
-      const now = new Date();
-      if (row.status === ConfirmationStatus.EXPIRED || now.getTime() >= row.expiresAt.getTime()) throw new AppError('CONFIRM_LINK_EXPIRED');
-      if (answer === 'OTHER' && (note === null || Array.from(note).length < CUSTOMER_OTHER_COMMENT_MIN)) {
-        throw new AppError('CONFIRM_NOTE_REQUIRED');
-      }
-
-      const updated = await tx.deliveryConfirmation.updateMany({
-        where: { id: row.id, status: ConfirmationStatus.PENDING },
-        data: { status: ConfirmationStatus.ANSWERED, response: answer, comment: note, respondedAt: now },
+      await this.access.lockConfirmation(tx, found.row.id);
+      // Under the lock: the token must still be the link's current one (a new link may have just replaced it).
+      if (!(await this.tokenStillCurrent(tx, found))) throw new AppError('CONFIRM_LINK_INVALID');
+      const outcome = await this.recordAnswerTx(tx, {
+        confirmationId: found.row.id,
+        recipientId: found.recipientId,
+        source: found.source,
+        answer,
+        comment: note,
+        requireOtherNote: true,
+        actor: customerActor(`link:${no}`),
       });
-      if (updated.count !== 1) throw new AppError('CONFLICT_STALE_STATE');
+      switch (outcome.kind) {
+        case 'RECORDED':
+          return { answer, recorded: true };
+        case 'SAME_ANSWER':
+          return { answer, recorded: false };
+        case 'ALREADY_ANSWERED':
+          throw new AppError('CONFIRM_ALREADY_ANSWERED');
+        case 'EXPIRED':
+          throw new AppError('CONFIRM_LINK_EXPIRED');
+        default:
+          throw new AppError('CONFIRM_LINK_INACTIVE');
+      }
+    }, LOCKING_TX);
+  }
 
-      const snapshot = readSnapshot(row.snapshot);
-      await this.audit.record(
+  async recordAnswerTx(tx: ConfirmationDb, input: RecordAnswerInput): Promise<RecordAnswerOutcome> {
+    // 1. The confirmation row first (before any client, contact or alert row).
+    const row = await this.access.lockConfirmation(tx, input.confirmationId);
+    // 2. The CUSTOMER_PAGE §4 state order, under the lock.
+    if (!(await this.settings.get('confirmation.enabled'))) return { kind: 'INACTIVE' };
+    if (row.status === ConfirmationStatus.ANSWERED) {
+      return row.response === input.answer ? { kind: 'SAME_ANSWER' } : { kind: 'ALREADY_ANSWERED', response: row.response };
+    }
+    if (row.status === ConfirmationStatus.CANCELLED) return { kind: 'INACTIVE' };
+    const now = new Date();
+    if (row.status === ConfirmationStatus.EXPIRED || now.getTime() >= row.expiresAt.getTime()) return { kind: 'EXPIRED' };
+    // 3. The page's note rule for OTHER (a text reply needs none).
+    const note = input.answer === 'YES' ? null : input.comment;
+    if (input.requireOtherNote && input.answer === 'OTHER' && (note === null || Array.from(note).length < CUSTOMER_OTHER_COMMENT_MIN)) {
+      throw new AppError('CONFIRM_NOTE_REQUIRED');
+    }
+    // 4. The recipient, if any: it must belong to this link.
+    let recipient: ConfirmationRecipient | null = null;
+    if (input.recipientId) {
+      recipient = await tx.confirmationRecipient.findUnique({ where: { id: input.recipientId } });
+      if (!recipient || recipient.confirmationId !== row.id) throw new AppError('CONFLICT_STALE_STATE');
+    }
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: row.orderId },
+      select: { client: { select: { id: true, name: true, phone: true, secondPhone: true } } },
+    });
+    // 4b. b1208 review (SRV-5 = OWN-6 = SEC-2; owner rules 4 and 7): the answer counts as whoever the number is NOW,
+    //     by the customer's current numbers (main → MAIN, second → SECOND, else another person), not as whoever it
+    //     was when the link went out. A row whose kind changed takes the credited kind (audited), so the audit, the
+    //     answered-by line, `byOther`, the problem's context and the U-17 auto-close below all use it.
+    if (recipient) recipient = await this.recipients.creditForAnswer(tx, { recipient, client: order.client, actor: input.actor });
+    const source = recipient ? input.source : ConfirmationAnswerSource.LINK;
+    // 5. The answer, with how it came and whose link or number it was.
+    const updated = await tx.deliveryConfirmation.updateMany({
+      where: { id: row.id, status: ConfirmationStatus.PENDING },
+      data: {
+        status: ConfirmationStatus.ANSWERED,
+        response: input.answer,
+        comment: note,
+        respondedAt: now,
+        answerSource: source,
+        answeredRecipientId: recipient?.id ?? null,
+      },
+    });
+    if (updated.count !== 1) throw new AppError('CONFLICT_STALE_STATE');
+
+    const snapshot = readSnapshot(row.snapshot);
+    const answeredBy = answeredByOf(recipient, source, order.client.name);
+    // 6. The audit row: how and by whom (the kind), never the note, a name or a number (CNF-039).
+    await this.audit.record(
+      {
+        action: 'confirmation.answer',
+        actor: input.actor,
+        resourceType: 'Order',
+        resourceId: row.orderId,
+        distributorId: row.distributorId,
+        diff: { response: input.answer, no: snapshot.orderNo, source, by: recipient?.kind ?? null, ...(input.simulated ? { simulated: true } : {}) },
+      },
+      tx,
+    );
+    // 7. An other person's last answer, saved on them.
+    if (recipient?.kind === ConfirmationRecipientKind.OTHER && recipient.clientContactId) {
+      await this.contacts.recordAnswer(tx, recipient.clientContactId, { answer: input.answer, at: now, orderId: row.orderId });
+    }
+    // 8. The customer problem, in the answer's own transaction: if the case can't open, the answer rolls back too.
+    const caseOnAnswers = await this.settings.get('confirmation.caseOnAnswers');
+    if ((caseOnAnswers as readonly string[]).includes(input.answer)) {
+      const context: CustomerProblemContext = {
+        orderId: row.orderId,
+        orderShortCode: snapshot.orderNo,
+        distributorId: row.distributorId,
+        answer: input.answer,
+        comment: note,
+        answeredBy,
+      };
+      await this.alerts.raise(
         {
-          action: 'confirmation.answer',
-          actor: customerActor(`link:${snapshot.orderNo}`),
+          alertType: AlertType.CUSTOMER_PROBLEM,
+          severity: input.answer === 'PARTLY' ? AlertSeverity.INFO : AlertSeverity.WARNING,
+          title: `Customer problem: ${snapshot.orderNo}`,
+          body: `The customer answered "${ANSWER_WORDS[input.answer]}" for ${snapshot.orderNo}.`,
           resourceType: 'Order',
           resourceId: row.orderId,
           distributorId: row.distributorId,
-          diff: { response: answer, no: snapshot.orderNo },
+          context: context as unknown as Prisma.InputJsonValue,
+          dedupeKey: { resourceType: 'Order', resourceId: row.orderId, alertType: AlertType.CUSTOMER_PROBLEM },
         },
         tx,
       );
-      if ((caseOnAnswers as readonly string[]).includes(answer)) {
-        const context: CustomerProblemContext = {
-          orderId: row.orderId,
-          orderShortCode: snapshot.orderNo,
-          distributorId: row.distributorId,
-          answer,
-          comment: note,
-        };
-        // In the answer's own transaction: if the case can't open, the answer rolls back too.
-        await this.alerts.raise(
-          {
-            alertType: AlertType.CUSTOMER_PROBLEM,
-            severity: answer === 'PARTLY' ? AlertSeverity.INFO : AlertSeverity.WARNING,
-            title: `Customer problem: ${snapshot.orderNo}`,
-            body: `The customer answered "${ANSWER_WORDS[answer]}" for ${snapshot.orderNo}.`,
-            resourceType: 'Order',
-            resourceId: row.orderId,
-            distributorId: row.distributorId,
-            context: context as unknown as Prisma.InputJsonValue,
-            dedupeKey: { resourceType: 'Order', resourceId: row.orderId, alertType: AlertType.CUSTOMER_PROBLEM },
-          },
-          tx,
-        );
-      }
-      return { answer, recorded: true };
-    }, LOCKING_TX);
+    }
+    // 9. U-17: the customer's own "All received" closes the order's no-answer case by itself.
+    await this.noAnswer.autoCloseOnAnswerTx(tx, {
+      orderId: row.orderId,
+      distributorId: row.distributorId,
+      orderNo: snapshot.orderNo,
+      answer: input.answer,
+      answeredBy,
+      at: now,
+    });
+    // 10. No wallet or ledger call exists anywhere in this path (CNF-038).
+    return { kind: 'RECORDED' };
   }
 
   // ---------- jobs and lists ----------
@@ -478,41 +553,107 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       where: { status: ConfirmationStatus.PENDING, expiresAt: { lte: now } },
       data: { status: ConfirmationStatus.EXPIRED },
     });
+    // U-18 step 2: only while `confirmation.noAnswerAtTripEnd` is on (off by default: nothing more happens). A failure
+    // here never undoes the expiry above; the next run marks what is still unmarked (each mark is idempotent).
+    try {
+      await this.noAnswer.markExpiredOnOpenTrips(now);
+    } catch (error) {
+      this.logger.error(`confirmation expiry: the no-answer marks failed (${error instanceof Error ? error.name : typeof error}); the next run retries`);
+    }
     return expired.count;
   }
 
   async summariesFor(orderIds: readonly string[], db: ConfirmationDb = this.prisma): Promise<Map<string, OrderConfirmationSummary>> {
-    const ids = [...new Set(orderIds)].filter((id) => UUID.test(id));
+    const ids = [...new Set(orderIds)].filter((id) => UUID_RE.test(id));
     const out = new Map<string, OrderConfirmationSummary>();
     if (ids.length === 0) return out;
-    const rows = await db.$queryRaw<Array<{ orderId: string; status: ConfirmationStatus; response: ConfirmationResponse | null; expiresAt: Date; caseOpen: boolean }>>`
+    const rows = await db.$queryRaw<
+      Array<{ orderId: string; status: ConfirmationStatus; response: ConfirmationResponse | null; expiresAt: Date; caseOpen: boolean; noAnswer: boolean; byOther: boolean }>
+    >`
       SELECT dc.order_id AS "orderId", dc.status::text AS status, dc.response::text AS response, dc.expires_at AS "expiresAt",
              EXISTS (SELECT 1 FROM alerts a
-                     WHERE a.alert_type::text = 'CUSTOMER_PROBLEM' AND a.status::text = 'OPEN'
-                       AND a.resource_type = 'Order' AND a.resource_id = dc.order_id) AS "caseOpen"
+                     WHERE a.alert_type::text IN ('CUSTOMER_PROBLEM', 'CUSTOMER_NO_ANSWER') AND a.status::text = 'OPEN'
+                       AND a.resource_type = 'Order' AND a.resource_id = dc.order_id) AS "caseOpen",
+             (dc.no_answer_at IS NOT NULL) AS "noAnswer",
+             COALESCE(r.kind::text = 'OTHER', false) AS "byOther"
       FROM delivery_confirmations dc
+      LEFT JOIN confirmation_recipients r ON r.id = dc.answered_recipient_id
       WHERE dc.order_id = ANY(${ids}::uuid[])`;
     const now = new Date();
     for (const row of rows) {
-      out.set(row.orderId, { status: effectiveStatus(row, now), response: row.response, caseOpen: row.caseOpen });
+      out.set(row.orderId, {
+        status: effectiveStatus(row, now),
+        response: row.response,
+        caseOpen: row.caseOpen,
+        noAnswer: row.noAnswer,
+        byOther: row.byOther,
+      });
     }
     return out;
   }
 
   async hasPendingForClient(clientId: string, db: ConfirmationDb = this.prisma): Promise<boolean> {
-    if (!UUID.test(clientId)) return false;
+    if (!UUID_RE.test(clientId)) return false;
     const pending = await db.deliveryConfirmation.count({
       where: { status: ConfirmationStatus.PENDING, expiresAt: { gt: new Date() }, order: { clientId } },
     });
     return pending > 0;
   }
 
-  /** True when the order has an OPEN customer-problem case (the view's `caseOpen`, the shop card's line). */
+  async stopSummariesFor(orderIds: readonly string[], db: ConfirmationDb = this.prisma): Promise<Map<string, StopConfirmDto>> {
+    const ids = [...new Set(orderIds)].filter((id) => UUID_RE.test(id));
+    const out = new Map<string, StopConfirmDto>();
+    if (ids.length === 0) return out;
+    // While confirmation is off the driver's screens show no "Customer's OK" (confirm §2.5.8).
+    if (!(await this.settings.get('confirmation.enabled'))) return out;
+    const sendsLimit = await this.settings.get('confirmation.driverSendLimit');
+    // b1208 review (OWN-4): `byOther` with the same rule as the order lists' (summariesFor): answered by an OTHER
+    // recipient, the kind as credited at answer time (SRV-5), so the driver's trip rows can say "Other person" too.
+    const rows = await db.$queryRaw<
+      Array<{
+        orderId: string;
+        status: ConfirmationStatus;
+        response: ConfirmationResponse | null;
+        expiresAt: Date;
+        caseOpen: boolean;
+        noAnswer: boolean;
+        sendsUsed: number;
+        byOther: boolean;
+      }>
+    >`
+      SELECT dc.order_id AS "orderId", dc.status::text AS status, dc.response::text AS response, dc.expires_at AS "expiresAt",
+             EXISTS (SELECT 1 FROM alerts a
+                     WHERE a.alert_type::text IN ('CUSTOMER_PROBLEM', 'CUSTOMER_NO_ANSWER') AND a.status::text = 'OPEN'
+                       AND a.resource_type = 'Order' AND a.resource_id = dc.order_id) AS "caseOpen",
+             (dc.no_answer_at IS NOT NULL) AS "noAnswer",
+             (SELECT count(*)::int FROM outbound_messages om
+              WHERE om.order_id = dc.order_id AND om.sent_by_role::text = 'DRIVER' AND om.status::text <> 'SKIPPED') AS "sendsUsed",
+             COALESCE(r.kind::text = 'OTHER', false) AS "byOther"
+      FROM delivery_confirmations dc
+      LEFT JOIN confirmation_recipients r ON r.id = dc.answered_recipient_id
+      WHERE dc.order_id = ANY(${ids}::uuid[])`;
+    const now = new Date();
+    for (const row of rows) {
+      out.set(row.orderId, {
+        status: effectiveStatus(row, now),
+        response: row.response,
+        noAnswer: row.noAnswer,
+        caseOpen: row.caseOpen,
+        sendsUsed: row.sendsUsed,
+        sendsLimit,
+        byOther: row.byOther,
+      });
+    }
+    return out;
+  }
+
+  async closeUnansweredForTrip(tx: ConfirmationDb, p: { tripId: string; actor: UserActor }): Promise<number> {
+    return this.noAnswer.closeUnansweredForTrip(tx, p);
+  }
+
+  /** True when the order has an OPEN case about its answer (a customer problem, or b1208 a no-answer case). */
   async caseOpenFor(orderId: string): Promise<boolean> {
-    const open = await this.prisma.alert.count({
-      where: { alertType: AlertType.CUSTOMER_PROBLEM, status: AlertStatus.OPEN, resourceType: 'Order', resourceId: orderId },
-    });
-    return open > 0;
+    return this.views.caseOpenFor(orderId);
   }
 
   // ---------- helpers ----------
@@ -522,112 +663,51 @@ export class ConfirmationServiceImpl extends ConfirmationService {
     if (!(await this.settings.get('confirmation.enabled'))) throw new AppError('FEATURE_DISABLED');
   }
 
-  /**
-   * The common checks after the switch (API_CONTRACT §9.7): a driver or another distributor 404; not
-   * DELIVERED 409 CONFIRM_NOT_READY; no confirmation row (delivered while off) 404 NOT_FOUND.
-   */
-  private async findForCaller(orderId: string, actor: UserActor): Promise<{ order: OrderRow; confirmation: ConfirmationRow }> {
-    if (actor.role === UserRole.DRIVER) throw new AppError('NOT_FOUND');
-    const office = actor.role === UserRole.SUPER_ADMIN;
-    const own = actor.role === UserRole.DISTRIBUTOR ? ownDistributorId(actor) : null;
-    if (!office && !own) throw new AppError('NOT_FOUND');
-    if (!UUID.test(orderId)) throw new AppError('NOT_FOUND');
-    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
-    if (!order || (!office && order.distributorId !== own)) throw new AppError('NOT_FOUND');
-    if (order.status !== OrderStatus.DELIVERED) throw new AppError('CONFIRM_NOT_READY');
-    const confirmation = await this.prisma.deliveryConfirmation.findUnique({ where: { orderId }, select: CONFIRMATION_SELECT });
-    if (!confirmation) throw new AppError('NOT_FOUND');
-    return { order, confirmation };
+  /** b1208 (U-24): `share` and `new-link` are the office's alone (the route's role rule, again in the service). */
+  private assertOffice(actor: UserActor): void {
+    if (actor.role !== UserRole.SUPER_ADMIN) throw new AppError('PERMISSION_DENIED');
   }
 
-  /** Locks the confirmation row (`SELECT … FOR UPDATE`) and reads it fresh. */
-  private async lockConfirmation(tx: Prisma.TransactionClient, id: string): Promise<ConfirmationRow> {
-    await tx.$queryRaw`SELECT id FROM delivery_confirmations WHERE id = ${id}::uuid FOR UPDATE`;
-    return tx.deliveryConfirmation.findUniqueOrThrow({ where: { id }, select: CONFIRMATION_SELECT });
-  }
-
-  private async toView(order: OrderRow, row: ConfirmationRow, now = new Date()): Promise<ConfirmationView> {
-    const latest = await this.prisma.outboundMessage.findFirst({
-      where: { confirmationId: row.id, tokenVersion: row.tokenVersion },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { channel: true, status: true, errorCode: true, provider: true, createdAt: true, sentAt: true, createdByUserId: true },
-    });
-    const byName = latest?.createdByUserId
-      ? ((await this.prisma.user.findUnique({ where: { id: latest.createdByUserId }, select: { name: true } }))?.name ?? null)
-      : null;
-    const status = effectiveStatus(row, now);
-    const snapshot = readSnapshot(row.snapshot);
+  private linkSelect() {
     return {
-      orderId: order.id,
-      orderShortCode: formatNo(order.distributor.code, 'ORDER', order.orderNo),
-      status,
-      response: row.response,
-      comment: row.comment,
-      respondedAt: row.respondedAt ? row.respondedAt.toISOString() : null,
-      expiresAt: row.expiresAt.toISOString(),
-      reach: reachOf(latest, now),
-      lastMessage: latest
-        ? {
-            channel: latest.channel,
-            status: latest.status,
-            errorCode: latest.errorCode,
-            at: (latest.sentAt ?? latest.createdAt).toISOString(),
-            byName,
-            via: latest.channel === MessageChannel.SHARE_LINK ? (VIA_OF_PROVIDER[latest.provider] ?? null) : null,
-          }
-        : null,
-      customer: {
-        name: order.client.name,
-        phoneDisplay: formatPkPhone(row.phoneE164 ?? order.client.phone, 'local'),
-        phoneValid: row.phoneE164 !== null,
-      },
-      delivered: snapshot.delivered.map((line) => ({ size: line.size, count: line.count })),
-      takenBack: snapshot.takenBack.map((line) => ({ size: line.size, state: line.state, count: line.count, unlabelled: line.unlabelled })),
-      caseOpen: await this.caseOpenFor(order.id),
-      allowedActions: status === ConfirmationStatus.PENDING ? ['SHARE', 'NEW_LINK'] : [],
-    };
+      id: true,
+      orderId: true,
+      distributorId: true,
+      tokenVersion: true,
+      lastNewLinkKey: true,
+      status: true,
+      expiresAt: true,
+      phoneE164: true,
+      snapshot: true,
+      response: true,
+      comment: true,
+      respondedAt: true,
+      noAnswerAt: true,
+      noAnswerSource: true,
+      noAnswerByUserId: true,
+      answerSource: true,
+      answeredRecipientId: true,
+    } as const;
   }
 
-  /**
-   * The link's text (CUSTOMER_PAGE §9), for the SMS and every share. When the SMS can't fit (a link host
-   * far longer than the pilot's) a share still gets the plain sentence; an SMS isn't queued then.
-   */
-  private messageFor(snapshot: ConfirmationSnapshot, token: string): RenderedSms {
-    const link = confirmationUrl(token);
-    const phone = snapshot.shop.phoneE164 ? formatPkPhone(snapshot.shop.phoneE164, 'compact') : '';
-    try {
-      return renderSms({ shop: snapshot.shop.name, orderNo: snapshot.orderNo, link, phone });
-    } catch {
-      const shop = smsShopName(snapshot.shop.name);
-      return { text: `${shop}: Order ${snapshot.orderNo} delivered. Did you get it? Tap ${link}`, params: { shop, orderNo: snapshot.orderNo, link, phone: '' }, helpDropped: true };
+  /** Under the confirmation lock: the token is still the link's current one (primary hash, or the recipient's at the link's version). */
+  private async tokenStillCurrent(tx: Prisma.TransactionClient, found: FoundLink): Promise<boolean> {
+    if (found.recipientId === null) {
+      const row = await tx.deliveryConfirmation.findUnique({ where: { id: found.row.id }, select: { tokenHash: true } });
+      return row?.tokenHash === found.tokenHash;
     }
+    const rows = await tx.$queryRaw<Array<{ ok: boolean }>>`
+      SELECT (r.token_version = dc.token_version
+              AND (r.sms_token_hash = ${found.tokenHash} OR r.share_token_hash = ${found.tokenHash})) AS ok
+      FROM confirmation_recipients r JOIN delivery_confirmations dc ON dc.id = r.confirmation_id
+      WHERE r.id = ${found.recipientId}::uuid`;
+    return rows[0]?.ok === true;
   }
 
-  /** Writes the QUEUED SMS row of a link version (`confirm:<orderId>:v<n>:sms`); null when none can be sent. */
   /**
-   * 429 RATE_LIMITED `{ minutes }` once the order, or its shop, has had its new-link texts for the last 60
-   * minutes ({@link NEW_LINK_SMS_PER_ORDER_PER_HOUR}, {@link NEW_LINK_SMS_PER_SHOP_PER_HOUR}). The shop's
-   * lock makes two rotations at once count each other. A new link without a text is never limited.
+   * Writes the QUEUED text of a link version (`confirm:<orderId>:v<n>:sms`) on a recipient's SMS-class link, with
+   * the v2 text while replies are offered (v1 otherwise); null when none can be sent (the text doesn't fit, logged).
    */
-  private async assertNewLinkSmsAllowed(tx: Prisma.TransactionClient, orderId: string, distributorId: string): Promise<void> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`confirm-new-link-sms:${distributorId}`}))`;
-    const now = Date.now();
-    const asked = (where: Prisma.OutboundMessageWhereInput) =>
-      tx.outboundMessage.findMany({
-        where: { channel: MessageChannel.SMS, tokenVersion: { gt: 1 }, createdAt: { gt: new Date(now - HOUR_MS) }, ...where },
-        orderBy: { createdAt: 'asc' },
-        select: { createdAt: true },
-      });
-    /** Milliseconds until one more fits under `limit` (0 when it fits now). */
-    const waitFor = (rows: Array<{ createdAt: Date }>, limit: number) =>
-      rows.length < limit ? 0 : rows[rows.length - limit].createdAt.getTime() + HOUR_MS - now;
-    const wait = Math.max(
-      waitFor(await asked({ orderId }), NEW_LINK_SMS_PER_ORDER_PER_HOUR),
-      waitFor(await asked({ distributorId }), NEW_LINK_SMS_PER_SHOP_PER_HOUR),
-    );
-    if (wait > 0) throw new AppError('RATE_LIMITED', { minutes: Math.max(1, Math.ceil(wait / 60_000)) });
-  }
-
   private async queueSms(
     tx: Prisma.TransactionClient,
     p: {
@@ -635,30 +715,26 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       orderId: string;
       distributorId: string;
       tokenVersion: number;
-      token: string;
+      recipient: ConfirmationRecipient;
       snapshot: ConfirmationSnapshot;
-      toPhoneE164: string;
       createdByUserId: string | null;
+      sentByRole: UserRole | null;
     },
   ): Promise<string | null> {
-    let text: string;
+    const token = deriveRecipientToken(confirmLinkSecret(), p.confirmationId, p.tokenVersion, p.recipient.id, 'SMS');
+    let rendered: ReturnType<typeof smsMessage>;
     try {
-      text = renderSms({
-        shop: p.snapshot.shop.name,
-        orderNo: p.snapshot.orderNo,
-        link: confirmationUrl(p.token),
-        phone: p.snapshot.shop.phoneE164 ? formatPkPhone(p.snapshot.shop.phoneE164, 'compact') : '',
-      }).text;
+      rendered = smsMessage(p.snapshot, confirmationUrl(token), { replies: await this.messaging.repliesOffered() });
     } catch (error) {
-      this.logger.error(`order ${p.orderId}: the confirmation SMS doesn't fit one segment (${(error as Error).message}); no SMS queued`);
+      this.logger.error(`order ${p.orderId}: the confirmation text doesn't fit (${(error as Error).message}); no text queued`);
       return null;
     }
     const row = await this.messaging.record(tx, {
       channel: MessageChannel.SMS,
       provider: this.provider.name,
-      toPhoneE164: p.toPhoneE164,
-      templateKey: DELIVERY_CONFIRM_TEMPLATE,
-      bodyRedacted: redactLinkToken(text, p.token),
+      toPhoneE164: p.recipient.phoneE164,
+      templateKey: rendered.templateKey,
+      bodyRedacted: redactLinkToken(rendered.text, token),
       status: MessageStatus.QUEUED,
       idempotencyKey: `confirm:${p.orderId}:v${p.tokenVersion}:sms`,
       confirmationId: p.confirmationId,
@@ -666,33 +742,17 @@ export class ConfirmationServiceImpl extends ConfirmationService {
       orderId: p.orderId,
       distributorId: p.distributorId,
       createdByUserId: p.createdByUserId,
+      sentByRole: p.sentByRole,
+      recipientId: p.recipient.id,
     });
     return row.replayed ? null : row.id;
   }
+}
 
-  /** After commit: sends one QUEUED SMS row with its link rebuilt from the row's version. Never throws. */
-  private async sendMessage(messageId: string): Promise<void> {
-    try {
-      const row = await this.prisma.outboundMessage.findUnique({
-        where: { id: messageId },
-        select: { status: true, channel: true, toPhoneE164: true, tokenVersion: true, confirmation: { select: { id: true, snapshot: true } } },
-      });
-      if (!row || row.status !== MessageStatus.QUEUED || row.channel !== MessageChannel.SMS) return;
-      if (!row.toPhoneE164 || !row.confirmation || row.tokenVersion === null) return;
-      const token = deriveConfirmationToken(confirmLinkSecret(), row.confirmation.id, row.tokenVersion);
-      const sms = this.messageFor(readSnapshot(row.confirmation.snapshot), token);
-      await this.messaging.sendQueued(messageId, {
-        channel: 'SMS',
-        toE164: row.toPhoneE164,
-        templateKey: DELIVERY_CONFIRM_TEMPLATE,
-        locale: 'en',
-        params: sms.params,
-        text: sms.text,
-      });
-    } catch (error) {
-      this.logger.error(`message ${messageId}: the send could not start (${error instanceof Error ? error.name : typeof error})`);
-    }
-  }
+/** A new link needs an unanswered link: PENDING, or (U-25) EXPIRED; ANSWERED and CANCELLED stay closed. */
+function assertRotatable(row: { status: ConfirmationStatus; expiresAt: Date }): void {
+  const status = effectiveStatus(row);
+  if (status !== ConfirmationStatus.PENDING && status !== ConfirmationStatus.EXPIRED) throw new AppError('CONFIRM_CLOSED');
 }
 
 /** The answer's words for the alert's English fallback (apps render cases from `context`). */
@@ -702,3 +762,6 @@ const ANSWER_WORDS: Record<ConfirmationResponse, string> = {
   NO: 'Not received',
   OTHER: 'Other problem',
 };
+
+// Not exported any more (b1208, U-25): SHARES_PER_HOUR, NEW_LINK_SMS_PER_ORDER_PER_HOUR,
+// NEW_LINK_SMS_PER_SHOP_PER_HOUR and assertNewLinkSmsAllowed; the office's flood guard replaces them.

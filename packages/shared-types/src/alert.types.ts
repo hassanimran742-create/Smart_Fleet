@@ -27,6 +27,10 @@ export type AlertStatus = (typeof AlertStatus)[keyof typeof AlertStatus];
  * cut-off or after a finish with leftovers (context {@link VanNotEmptyContext}).
  * [Inc 3] `DAY_END_SUBMITTED` tells the office a shop sent its day-end for approval (resource the day,
  * context {@link DayEndSubmittedContext}); one per day, resolved by the approve or the send-back.
+ * [b1208] `CUSTOMER_HAD_NONE` is a case opened by a visit's short take-back with "Customer had none" (context
+ * `CustomerHadNoneContext`); `CUSTOMER_NO_ANSWER` is a case opened when the visit ended without the customer's
+ * answer (context `CustomerNoAnswerContext`). Both are WARNING, carry `distributorId` and have resource
+ * `Order`; at most one open case per order and kind (`CASE_KINDS`).
  */
 export const AlertType = {
   DISPATCH_NO_CANDIDATE: 'DISPATCH_NO_CANDIDATE',
@@ -45,6 +49,8 @@ export const AlertType = {
   CUSTOMER_PROBLEM: 'CUSTOMER_PROBLEM',
   VAN_NOT_EMPTY: 'VAN_NOT_EMPTY',
   DAY_END_SUBMITTED: 'DAY_END_SUBMITTED',
+  CUSTOMER_HAD_NONE: 'CUSTOMER_HAD_NONE',
+  CUSTOMER_NO_ANSWER: 'CUSTOMER_NO_ANSWER',
 } as const;
 export type AlertType = (typeof AlertType)[keyof typeof AlertType];
 

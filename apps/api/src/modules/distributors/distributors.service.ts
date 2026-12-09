@@ -26,6 +26,8 @@ import { SettingsService } from '../settings/settings.service';
 import { StoresService, type StoreSnapshot } from '../stores/stores.service';
 import { WalletService } from '../wallet/wallet.service';
 import { ZonesService } from '../zones/zones.service';
+// b1208 (U-27.8): a distributor code is never a maker's short name, under the lock maker creation takes too.
+import { assertCodeNotMakerShortName, lockShopAndMakerCodes, makerShortNamesAmong } from '../cylinders/shop-and-maker-codes';
 import { codeCandidates } from './distributor-code';
 
 /**
@@ -164,6 +166,8 @@ export class DistributorsService {
 
     const code = body.code ?? (await this.defaultCode(body.businessName));
     if (body.code) await this.assertCodeFree(this.prisma, body.code);
+    // b1208 (U-27.8): a maker's short name (active or archived) is never a shop code: 409 DISTRIBUTOR_CODE_IN_USE.
+    if (body.code) await assertCodeNotMakerShortName(this.prisma, body.code);
 
     const zone = await this.zones.findContainingPoint(body.store.lat, body.store.lng);
     if (!zone) throw new AppError('STORE_OUTSIDE_ZONES');
@@ -176,6 +180,9 @@ export class DistributorsService {
     let id: string;
     try {
       id = await this.prisma.$transaction(async (tx) => {
+        // b1208 (U-27.8): the maker check again under the shared lock, so a maker added meanwhile can't take the code.
+        await lockShopAndMakerCodes(tx);
+        await assertCodeNotMakerShortName(tx, code);
         const user = await tx.user.create({
           data: {
             phone,
@@ -347,11 +354,15 @@ export class DistributorsService {
   async changeCode(actor: Actor, id: string, code: string): Promise<DistributorDto> {
     try {
       await this.prisma.$transaction(async (tx) => {
+        // b1208 (U-27.8): the lock maker creation takes, first, so a maker can't take the code meanwhile.
+        await lockShopAndMakerCodes(tx);
         const current = await this.lock(tx, id);
         if (current.code === code) return;
         // Orders lock this row to take a number, so no order can slip in between the check and the change.
         if ((await tx.order.count({ where: { distributorId: id } })) > 0) throw new AppError('DISTRIBUTOR_CODE_LOCKED');
         await this.assertCodeFree(tx, code, id);
+        // b1208 (U-27.8): a maker's short name (active or archived) is never a shop code.
+        await assertCodeNotMakerShortName(tx, code);
         await tx.distributor.update({ where: { id }, data: { code } });
         await this.audit.record(
           {
@@ -569,6 +580,8 @@ export class DistributorsService {
     const taken = new Set(
       (await this.prisma.distributor.findMany({ where: { code: { in: candidates } }, select: { code: true } })).map((row) => row.code),
     );
+    // b1208 (U-27.8): a maker's short name is never offered as a shop code.
+    for (const shortName of await makerShortNamesAmong(this.prisma, candidates)) taken.add(shortName);
     const free = candidates.find((code) => !taken.has(code));
     if (!free) throw new AppError('DISTRIBUTOR_CODE_IN_USE', { code: candidates[0] });
     return free;

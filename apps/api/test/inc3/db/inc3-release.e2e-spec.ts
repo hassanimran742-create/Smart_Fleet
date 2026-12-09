@@ -18,6 +18,7 @@ import { http } from '../../helpers/http';
 import {
   APP_SEEN_MIGRATION,
   FLAT_COST_MIGRATION,
+  OWNER_BATCH_1208_MIGRATION,
   appliedMigrations,
   createScratchDb,
   deployRelease,
@@ -304,6 +305,8 @@ describeDb('inc3 release on today-shaped Increment 2 data', () => {
       INC3_MIGRATION,
       APP_SEEN_MIGRATION,
       FLAT_COST_MIGRATION,
+      // b1208: the current release adds the owner batch's migration.
+      OWNER_BATCH_1208_MIGRATION,
     ]);
     const previous = process.env.DATABASE_URL;
     process.env.DATABASE_URL = today.url;

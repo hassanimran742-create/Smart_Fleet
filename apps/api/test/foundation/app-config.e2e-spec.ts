@@ -57,6 +57,10 @@ describeDb('foundation: public app config and the update gate', () => {
         dayEnd: true,
         typedCylinderNumber: true,
         languageSwitch: false,
+        // b1208 (U-04): "Done delivering" and Undo are built (a capability flag), and shops add cylinders
+        // (`cylinders.shopRegistration.enabled`, on by default).
+        partialDelivery: true,
+        addCylinders: true,
       });
       expect(body.minVersion).toEqual({ driver: '0.0.0', distributor: '0.0.0' });
       expect(body.orders).toEqual({ maxCylindersPerOrder: 30, deliveryStartedAt: 'FIRST_LOAD_SCAN' });
@@ -83,6 +87,27 @@ describeDb('foundation: public app config and the update gate', () => {
         expect(text).not.toContain(secret);
       }
     }
+  });
+
+  it('FND-001 b1208: features.addCylinders follows cylinders.shopRegistration.enabled; partialDelivery stays true', async () => {
+    const set = (value: boolean) =>
+      http()
+        .patch('/api/v1/settings/cylinders.shopRegistration.enabled')
+        .set(authHeader(std.SA1.actor))
+        .send({ value, reason: 'Shop registration test' })
+        .expect(200);
+    try {
+      await set(false);
+      const off = await http().get('/api/v1/app/config').expect(200);
+      expect({ partialDelivery: off.body.features.partialDelivery, addCylinders: off.body.features.addCylinders }).toEqual({
+        partialDelivery: true,
+        addCylinders: false,
+      });
+    } finally {
+      await set(true);
+    }
+    const on = await http().get('/api/v1/app/config').expect(200);
+    expect(on.body.features.addCylinders).toBe(true);
   });
 
   it('FND-010 the app-version gate answers 426 below the minimum and compares versions as numbers', async () => {

@@ -4,7 +4,13 @@ import type { TFunction } from 'i18next';
 import { Linking, StyleSheet, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ORDER_CANCEL_REASONS, type OrderCancelTerms, type OrderDto, type OrderStage } from '@smartfleet/shared-types';
+import {
+  ORDER_CANCEL_REASONS,
+  type OrderCancelTerms,
+  type OrderDto,
+  type OrderStage,
+  type OrderVisitResultDto,
+} from '@smartfleet/shared-types';
 import { formatRs } from '@smartfleet/shared-utils';
 import { useIdempotencyKey } from '../../api/client';
 import { isApiError, toApiError, type ApiError } from '../../api/errors';
@@ -38,7 +44,7 @@ import { feeText, isPositivePaisa, paisaOrZero, phoneText } from './shared/forma
 import { shopKeys } from './shared/keys';
 import { useShopNavigation, useShopRoute } from './shared/navigation';
 import { usePullRefresh } from './shared/refresh';
-import { visitFromConfirmation, visitFromOrder, type TakenBackState, type VisitSummary } from './shared/visit';
+import { visitFromConfirmation, visitFromOrder, visitReasonLines, type TakenBackState, type VisitSummary } from './shared/visit';
 
 const ACTIVE_STATUSES: ReadonlySet<string> = new Set(['PENDING', 'CONFIRMED', 'ASSIGNED', 'IN_TRANSIT']);
 /** The stages with a driver on the order: "Call driver" is the footer and the facts show the driver. */
@@ -62,10 +68,13 @@ function cancelWords(terms: OrderCancelTerms, order: OrderDto): 'refund' | 'noRe
  * order. The cancel sheet's words come from the order's own terms, and it sends the refund the person
  * saw.
  *
- * [Inc 2] A delivered order (S14) adds the customer answer card under the status block, whose main
- * button is then the footer (CUSTOMER_PAGE §10), and its facts card shows what was delivered and taken
- * back in place of the cylinders line, with the cost line "Delivery cost Rs 480 · paid when the order
- * was placed". No money moves on any of it.
+ * [Inc 2] A delivered order (S14) adds the customer answer card under the status block (CUSTOMER_PAGE §10),
+ * and its facts card shows what was delivered and taken back in place of the cylinders line, with the cost
+ * line "Delivery cost Rs 480 · paid when the order was placed". No money moves on any of it.
+ *
+ * b1208: the answer card is view-only (no footer, no sheet; U-30), and the visit says why it was short: "2 of
+ * 3 given · Customer didn't need them", "3 expected · Customer had none" and, while that problem is open,
+ * "The office will look into it." (visit §2.7). The cost line is unchanged: nothing is refunded.
  */
 export function OrderDetailScreen() {
   const { t } = useTranslation();
@@ -351,7 +360,7 @@ function FactsCard({ order, visit }: { order: OrderDto; visit: VisitSummary | nu
       ) : null}
 
       {delivered && visit ? (
-        <VisitSection visit={visit} />
+        <VisitSection visit={visit} result={order.visitResult ?? null} />
       ) : (
         <Section>
           {order.lines.map((line) => (
@@ -400,9 +409,14 @@ const STATE_ICONS: Record<TakenBackState, 'empty' | 'partFilled' | 'full'> = {
  * Taken back (`cylinder`): one line per state with the numbers ("Empty · AG-C0011"), the unlabelled ones
  * as "Empty · No label · 1 × 11.8 kg", and "2 expected" when the total differs from the order's
  * take-back (Inc 2/3 spec §2.4). Without the order's visit list, the link's snapshot gives counts only.
+ *
+ * b1208 (visit §2.7, STR-015): from `visitResult`, the grey line "2 of 3 given · Customer didn't need them"
+ * under the delivered lines when fewer were given, the caption "3 expected · Customer had none" for a short
+ * take-back, and the warning line "The office will look into it." while its problem is open.
  */
-function VisitSection({ visit }: { visit: VisitSummary }) {
+function VisitSection({ visit, result }: { visit: VisitSummary; result: OrderVisitResultDto | null }) {
   const { t } = useTranslation();
+  const reasons = visitReasonLines(result, visit, t);
   const showTakenBack = visit.takenBack.length > 0 || visit.expected > 0;
   return (
     <Section>
@@ -419,6 +433,11 @@ function VisitSection({ visit }: { visit: VisitSummary }) {
             : t('orders.detail.deliveredLine', { count: line.count, size: line.sizeLabel })}
         </Text>
       ))}
+      {reasons.given ? (
+        <Text variant="caption" tone="secondary" style={styles.indented}>
+          {reasons.given}
+        </Text>
+      ) : null}
       {showTakenBack ? (
         <>
           <View style={[styles.between, styles.subheading]}>
@@ -442,9 +461,14 @@ function VisitSection({ visit }: { visit: VisitSummary }) {
               </View>
             );
           })}
-          {visit.takenTotal !== visit.expected ? (
+          {reasons.expected ? (
             <Text variant="caption" tone="secondary" style={styles.indented}>
-              {t('orders.detail.expected', { count: visit.expected })}
+              {reasons.expected}
+            </Text>
+          ) : null}
+          {reasons.officeLooking ? (
+            <Text tone="warning" style={styles.indented}>
+              {t('orders.detail.officeLooking')}
             </Text>
           ) : null}
         </>

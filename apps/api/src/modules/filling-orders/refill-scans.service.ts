@@ -18,7 +18,7 @@ import { isUniqueViolation } from '../../common/errors/prisma-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { lockCylinderForMove, openRefillLineCylinderIds, recordCustodyMove, type LockedCylinderRow } from '../custody/custody-moves';
-import { cylinderShortCode, resolveScanCode, type EntryMethod } from '../custody/cylinder-codes';
+import { cylinderCandidates, cylinderLabelOf, resolveCylinder, type CodeContext, type EntryMethod } from '../custody/cylinder-codes';
 import { scannedCylinder } from '../custody/holders';
 import type { ScanAnswer, ScanAnswerKind } from '../custody/scan.service';
 import { LOCKING_TX, type Tx } from '../orders/support/tx';
@@ -32,6 +32,8 @@ export interface RefillScanCommand {
   phase: RefillScanPhase;
   code: string;
   entryMethod: EntryMethod;
+  /** b1208 (change 8): the maker picked on "Which maker?" (cylinders.md §5.1). */
+  makerId?: string;
   lat?: number;
   lng?: number;
 }
@@ -62,6 +64,11 @@ const PHASE_STEPS: Record<RefillScanPhase, FillingOrderStatus[]> = {
 };
 
 const ACTION_OF: Record<RefillScanPhase, ScanAction> = { PICKUP: 'REFILL_PICKUP', FILL: 'REFILL_FILL' };
+
+/** The refill's distributor, the context its codes are read in (cylinders.md §5.1). */
+function contextOf(refill: RefillContext): CodeContext {
+  return { id: refill.distributorId, code: refill.distributor.code ?? '' };
+}
 
 /** The scan phase a recorded refill move stands for: PICKUP (SCAN_OUT) or FILL (FILLED), on a refill. */
 export function refillPhaseOfEvent(event: Pick<CylinderEvent, 'eventType' | 'fillingOrderId' | 'tripId'>): RefillScanPhase | null {
@@ -125,13 +132,13 @@ export class RefillScanService {
     // 4. A typed number while typing is switched off, before any lookup.
     if (cmd.entryMethod === 'TYPED' && !(await this.settings.get('custody.typedEntry.enabled'))) throw new AppError('FEATURE_DISABLED');
 
-    // 5. Resolve the code: QR exactly, whoever owns it; a typed number within the refill's distributor.
-    const cylinderId = await resolveScanCode(tx, {
-      code: cmd.code,
-      entryMethod: cmd.entryMethod,
-      distributor: { id: refill.distributorId, code: refill.distributor.code },
-    });
-    if (!cylinderId) throw await this.refusal(tx, refill.id, 'SCAN_CYLINDER_UNKNOWN');
+    // 5. Resolve the code (b1208, cylinders.md §5.1): an old QR value exactly, whoever owns it; an old number, a
+    //    serial or a label within the refill's distributor. One serial of two makers asks "Which maker?" (409
+    //    CYLINDER_PICK_MAKER with the refill's progress); an unknown or unmatched `makerId` is unknown.
+    const match = await resolveCylinder(tx, { code: cmd.code, how: cmd.entryMethod, context: contextOf(refill), makerId: cmd.makerId ?? null });
+    if (match.kind === 'PICK_MAKER') throw await this.refusal(tx, refill.id, 'CYLINDER_PICK_MAKER', { serial: match.serial, makers: match.makers });
+    if (match.kind === 'NONE') throw await this.refusal(tx, refill.id, 'SCAN_CYLINDER_UNKNOWN');
+    const cylinderId = match.cylinderId;
 
     // 6. Lock the cylinder, then the refill. A twin with the same scan id may have committed meanwhile, and
     //    a cancel or another pickup may have changed the refill: both are read again under the locks.
@@ -287,17 +294,14 @@ export class RefillScanService {
 
   /**
    * §9.2 step 2: the recorded scan for a resend, or 409 SCAN_ID_REUSED when the same scan id was used for
-   * another cylinder, another phase, another refill or a trip scan.
+   * another cylinder, another phase, another refill or a trip scan. b1208: the code must be able to name the
+   * recorded cylinder (`cylinderCandidates`), so a resend is right with or without the picked `makerId`.
    */
   private async resend(tx: Tx, actor: UserActor, cmd: RefillScanCommand, refill: RefillContext): Promise<ScanAnswer<RefillScanResult> | null> {
     const prior = await tx.cylinderEvent.findUnique({ where: { actorUserId_clientScanId: { actorUserId: actor.userId, clientScanId: cmd.scanId } } });
     if (!prior) return null;
-    const named = await resolveScanCode(tx, {
-      code: cmd.code,
-      entryMethod: cmd.entryMethod,
-      distributor: { id: refill.distributorId, code: refill.distributor.code },
-    });
-    if (named !== prior.cylinderId || prior.fillingOrderId !== refill.id || refillPhaseOfEvent(prior) !== cmd.phase) {
+    const named = await cylinderCandidates(tx, { code: cmd.code, how: cmd.entryMethod, context: contextOf(refill) });
+    if (!named.includes(prior.cylinderId) || prior.fillingOrderId !== refill.id || refillPhaseOfEvent(prior) !== cmd.phase) {
       throw await this.refusal(tx, refill.id, 'SCAN_ID_REUSED');
     }
     return this.answer(tx, 'REPLAY', refill.id, prior.cylinderId, prior, cmd.phase);
@@ -373,7 +377,14 @@ export class RefillScanService {
         distributorId: cylinder.distributor_id,
         diff: {
           typed: cmd.code,
-          shortCode: cylinderShortCode(refill.distributor.code, cylinder.short_no),
+          // b1208 (change 8): the label, "FAS 240225" or "AG-C0042".
+          shortCode: cylinderLabelOf({
+            serial: cylinder.serial,
+            shortNo: cylinder.short_no,
+            qrCode: cylinder.qr_code,
+            maker: cylinder.maker_short ? { shortName: cylinder.maker_short } : null,
+            distributor: { code: refill.distributor.code },
+          }),
           action: ACTION_OF[cmd.phase],
           eventId,
           fillingOrderId: refill.id,

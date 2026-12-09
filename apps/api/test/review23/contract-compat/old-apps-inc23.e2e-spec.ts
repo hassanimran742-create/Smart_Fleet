@@ -12,6 +12,11 @@
  * - shop: no screen of the 0.1.0 shop app scans anything (no Receive).
  *
  * Each test states the contract and fails while the server breaks it.
+ *
+ * b1208 (Appendix B): the 0.1.1 shop app (X-App-Version 0.1.1, no `type` on `/alerts/mine`) gets a view-only answer
+ * card by itself (`allowedActions: []`), a hand-made share or new link answers 403, and it lists customer answers
+ * only; the 0.1.1 driver app's "Finish trip" opens no no-answer case while `confirmation.noAnswerAtTripEnd` is off
+ * (the default).
  */
 import type { INestApplication } from '@nestjs/common';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
@@ -20,6 +25,7 @@ import { authHeader } from '../../helpers/auth';
 import { resetDb } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
 import { http } from '../../helpers/http';
+import { seedCase } from '../../helpers/factories';
 import { createStation } from '../../helpers/refills';
 import { buildWorld, type World } from '../../inc2/scan/support/world';
 import { JS_RELEASE_VERSION } from '../../../../mobile/src/api/release';
@@ -105,6 +111,8 @@ describeDb('REVIEW23 contract-compat: the 0.1.0 apps on the Inc 2/3 server', () 
 
   it("REV23 contract-compat-04 a 0.1.0 tap that keeps the visit open issues no link; the visit's close issues it once, with the take-back list, expiring from the tap", async () => {
     const { std } = w;
+    // b1208 (U-23): the automatic text goes out only with `confirmation.autoSms` on (off by default).
+    await w.setting('confirmation.autoSms', true);
     await w.withCustomer(11, 'C1');
     const order = await w.placeOrder([{ size: '11.8', full: 1, back: 1 }]);
     const trip = await w.assign(order, std.DR1);
@@ -139,6 +147,47 @@ describeDb('REVIEW23 contract-compat: the 0.1.0 apps on the Inc 2/3 server', () 
     expect(again.headers['x-already-applied']).toBe('true');
     expect(await w.db.deliveryConfirmation.count({ where: { orderId: order.id } })).toBe(1);
     expect(await w.db.outboundMessage.count({ where: { confirmationId: confirmation.id, channel: 'SMS' } })).toBe(1);
+  });
+
+  it('REV23-CC b1208 the 0.1.1 shop app: its answer card is view-only by itself, a hand-made share or new link is 403, and it lists customer answers only', async () => {
+    const { std } = w;
+    await w.withCustomer(11, 'C1');
+    const { order } = await oldDriverRun({ give: [1, 2], back: [11] });
+    const api = http(app);
+    const shop = { ...oldApp(std.DA), 'X-App-Variant': 'distributor', 'X-App-Version': '0.1.1' };
+    const card = await api.get(`${API}/orders/${order.id}/confirmation`).set(shop).expect(200);
+    expect(card.body).toMatchObject({ status: 'PENDING', allowedActions: [], recipientOptions: [], defaultRecipientKey: null, sends: null, replies: null });
+    for (const res of [
+      await api.post(`${API}/orders/${order.id}/confirmation/share`).set(shop).send({ via: 'WHATSAPP' }),
+      await api.post(`${API}/orders/${order.id}/confirmation/new-link`).set(shop).send({}),
+    ]) {
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    }
+    expect(await w.db.outboundMessage.count({ where: { orderId: order.id, channel: 'SHARE_LINK' } })).toBe(0);
+    // A no-answer case is the office's and the new shop app's; the 0.1.1 shop (no `type`) sees customer answers only.
+    await seedCase(w.db, {
+      kind: 'CUSTOMER_NO_ANSWER',
+      orderId: order.id,
+      distributorId: std.DA.id,
+      context: { orderId: order.id, orderShortCode: order.shortCode, distributorId: std.DA.id, source: 'DRIVER', driver: null, tripId: null, sends: { driver: 0, total: 0 }, lastSendAt: null },
+    });
+    const mine = await api.get(`${API}/alerts/mine`).set(shop).expect(200);
+    expect(mine.body.items).toEqual([]);
+  });
+
+  it("REV23-CC b1208 the 0.1.1 driver app's Finish trip opens no no-answer case while the trip-end switch is off (the default)", async () => {
+    const { std } = w;
+    const order = await w.placeOrder([{ size: '11.8', full: 1, back: 0 }]);
+    const trip = await w.assign(order, std.DR1);
+    await w.load(std.DR1, trip, [1]);
+    await w.doneLoading(std.DR1, trip);
+    await w.hand(std.DR1, trip, order, [1]);
+    expect((await w.finishVisit(std.DR1, trip, order)).status).toBe(200);
+    const driver = { ...oldApp(std.DR1), 'X-App-Variant': 'driver', 'X-App-Version': '0.1.1' };
+    await http(app).post(`${API}/trips/${trip.id}/finish`).set(driver).send({}).expect(200);
+    const confirmation = await w.db.deliveryConfirmation.findUniqueOrThrow({ where: { orderId: order.id } });
+    expect(confirmation).toMatchObject({ status: 'PENDING', noAnswerAt: null, noAnswerSource: null });
+    expect(await w.db.alert.count({ where: { alertType: 'CUSTOMER_NO_ANSWER' } })).toBe(0);
   });
 
   it('REV23-CC-02 a 0.1.0 Finish the 0.1.0 apps can never complete is told to update, and the updated app finishes the run', async () => {

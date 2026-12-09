@@ -5,7 +5,8 @@
  *   driver, while a run can still put cylinders onto it (409 DRIVER_HAS_OPEN_RUN, API_CONTRACT §9.5). A run
  *   keeps its van and is never moved.
  * - holder-scans-02: two open runs of one driver on one van: each run sees only its own cylinders; another
- *   run's loads out for delivery aren't its leftovers, a cancelled order's load still is a spare.
+ *   run's loads out for delivery aren't its leftovers, a cancelled order's load still is a spare. b1208 (change
+ *   1): the second run is made only after the first run's "Done loading" (before it, the order joins the first).
  * - holder-scans-04: COMPLETE is offered exactly when "Finish trip" succeeds, a refill cylinder on the van
  *   included.
  * - robustness-jobs-06: a refreshed VAN_NOT_EMPTY reads the van's count now and keeps the driver's reason.
@@ -176,12 +177,13 @@ describeDb('review23 fixes (api-runs): vans and runs', () => {
     const sana = await w.placeOrder(Y1, 'C1');
     const t1 = await w.assign(sana, std.DR1);
     await w.load(std.DR1, t1, [1]);
-    // Assigned while Kashif is still at the store: a second run on LEA-101.
+    // b1208 (change 1): T1's "Done loading" first (an order assigned while T1 loads would join it); then the
+    // office assigns Usman's order: a second run on LEA-101.
+    await w.doneLoading(std.DR1, t1);
     const usman = await w.placeOrder(Y1, 'C2');
     const t2 = await w.assign(usman, std.DR1);
     expect(t2.id).not.toBe(t1.id);
     expect(t2.vehicleId).toBe(t1.vehicleId);
-    await w.doneLoading(std.DR1, t1);
     await w.load(std.DR1, t2, [2]);
     await w.doneLoading(std.DR1, t2);
     await w.hand(std.DR1, t1, sana, [1]);
@@ -195,7 +197,8 @@ describeDb('review23 fixes (api-runs): vans and runs', () => {
       actions: ['COMPLETE'],
     });
     const view2 = await scans.trip(std.DR1, t2.id).expect(200);
-    expect(view2.body.van.cylinders).toEqual([{ shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED' }]);
+    // b1208 (R8): still owed to T2's open visit: out for delivery.
+    expect(view2.body.van.cylinders).toEqual([{ shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'NOT_DELIVERED', outForDelivery: true }]);
     expect(view2.body.allowedActions).toEqual([]);
 
     // Usman cancels after loading: AG-C0002 is no one's delivery now, so it is a spare for both runs.
@@ -204,7 +207,7 @@ describeDb('review23 fixes (api-runs): vans and runs', () => {
     expect({ status: refused.status, code: refused.body.code, cylinders: refused.body.details?.cylinders }).toEqual({
       status: 409,
       code: 'TRIP_VAN_NOT_EMPTY',
-      cylinders: [{ shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'SPARE' }],
+      cylinders: [{ shortCode: 'AG-C0002', sizeLabel: '11.8 kg', state: 'FULL', came: 'SPARE', outForDelivery: false }],
     });
     expect((await scans.trip(std.DR1, t1.id).expect(200)).body.allowedActions).toEqual([]);
     const incoming = await scans.storeIncoming(std.DA).expect(200);

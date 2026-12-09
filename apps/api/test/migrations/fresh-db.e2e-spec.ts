@@ -71,6 +71,10 @@ describeDb('migrations: a fresh database', () => {
     expect(tables.map((row) => row.tablename)).toEqual(expect.arrayContaining(['distributor_zone_prices', 'app_settings', 'stored_files', 'expense_types']));
     // flat_delivery_cost dropped inc1a's per-size price rows: one delivery cost per order (ADR-08).
     expect(tables.map((row) => row.tablename)).not.toContain('distributor_zone_price_sizes');
+    // owner_batch_1208 (b1208): makers, other people, link recipients and text replies.
+    expect(tables.map((row) => row.tablename)).toEqual(
+      expect.arrayContaining(['cylinder_makers', 'client_contacts', 'confirmation_recipients', 'inbound_messages']),
+    );
     const types = await db.$queryRaw<Array<{ code: string; name: string; is_system: boolean; sort_order: number }>>`
       SELECT code, name, is_system, sort_order FROM expense_types WHERE archived_at IS NULL ORDER BY sort_order`;
     expect(types).toEqual(SEEDED_EXPENSE_TYPES.map(({ code, name, isSystem, sortOrder }) => ({ code, name, is_system: isSystem, sort_order: sortOrder })));

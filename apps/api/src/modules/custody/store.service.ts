@@ -8,7 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { currentBusinessDays } from '../orders/support/business-day';
 import { SettingsService } from '../settings/settings.service';
 import { sizeLabels } from './holders';
-import { outForDeliveryNeed, vanCylinders, type VanCylinder } from './van';
+import { vanCylinders, type VanCylinder } from './van';
 
 const ALL_STATES: CylinderStateValue[] = ['FULL', 'EMPTY', 'PART_FILLED', 'FAULTY', 'LOST'];
 
@@ -16,20 +16,12 @@ const ALL_STATES: CylinderStateValue[] = ['FULL', 'EMPTY', 'PART_FILLED', 'FAULT
  * [Inc 2/3 UI gate] What is coming back on a van: everything except the cylinders it is taking to
  * customers. A cylinder loaded for an order still to be delivered (loading or on the way) is out for
  * delivery, so the shop's "3 coming back" and "0 of 2 received" never count it. Taken-back, not-delivered
- * (could not deliver), spare (more than the run needs, or its order cancelled) and refill cylinders are
- * always listed. The store can still receive any cylinder from any van (STORE_RECEIVE, §9.2).
+ * (could not deliver, b1208: or a short delivery's undelivered full), spare (more than the run needs, or its
+ * order cancelled) and refill cylinders are always listed. The store can still receive any cylinder from any van
+ * (STORE_RECEIVE, §9.2). b1208 (R8): the van's own `outForDelivery` flag decides (`vanCylinders`, `labelLoads`).
  */
-function comingBack(cylinders: VanCylinder[], outForDelivery: Map<string, number>): VanCylinder[] {
-  if (outForDelivery.size === 0) return cylinders;
-  const left = new Map(outForDelivery);
-  return cylinders.filter((cylinder) => {
-    if (cylinder.came !== 'NOT_DELIVERED' || !cylinder.tripId) return true;
-    const key = `${cylinder.tripId}:${cylinder.cylinderTypeId}`;
-    const owed = left.get(key) ?? 0;
-    if (owed <= 0) return true;
-    left.set(key, owed - 1);
-    return false;
-  });
+function comingBack(cylinders: VanCylinder[]): VanCylinder[] {
+  return cylinders.filter((cylinder) => !cylinder.outForDelivery);
 }
 
 /**
@@ -68,7 +60,7 @@ export class StoreService {
     });
     const rows: StoreIncomingDto['vans'] = [];
     for (const vehicle of vehicles) {
-      const cylinders = comingBack(await vanCylinders(this.prisma, vehicle.id, { distributorId }), await outForDeliveryNeed(this.prisma, vehicle.id));
+      const cylinders = comingBack(await vanCylinders(this.prisma, vehicle.id, { distributorId }));
       if (cylinders.length === 0) continue;
       // "Received" counts this return only: the receives since the first of these cylinders went onto the
       // van (within the business day), so a van's earlier run or refill today never inflates "1 of 3".
@@ -108,7 +100,8 @@ export class StoreService {
         driver: driver ? { id: driver.id, name: driver.user.name, phone: driver.user.phone } : null,
         trip: trip ? { id: trip.id, status: trip.status } : null,
         cylinders: cylinders.map((cylinder) => ({
-          shortCode: cylinder.shortNo === null ? null : cylinder.shortCode,
+          // b1208 (change 8): the label, also for a cylinder without an old number ("FAS 240225").
+          shortCode: cylinder.shortCode,
           sizeLabel: cylinder.sizeLabel,
           state: cylinder.state,
           came: cylinder.came,
@@ -122,15 +115,19 @@ export class StoreService {
     return { vans: rows };
   }
 
-  /** `GET /store/stock`: the caller's cylinders in its store, by size and state. */
+  /**
+   * `GET /store/stock`: the caller's cylinders in its store, by size and state. b1208 (change 8): `needsStamps`
+   * counts those of them without stamps (an old label: no maker), so the shop's Cylinders screen can say
+   * "12 with old labels · Scan them to add stamps.".
+   */
   async stock(actor: UserActor): Promise<StoreStockDto> {
     const distributorId = ownDistributorId(actor);
     const store = await this.homeStore(distributorId);
-    const groups = await this.prisma.cylinder.groupBy({
-      by: ['cylinderTypeId', 'state'],
-      where: { custodyType: CustodyType.STORE, custodyId: store.id, distributorId },
-      _count: { _all: true },
-    });
+    const inStore = { custodyType: CustodyType.STORE, custodyId: store.id, distributorId };
+    const [groups, needsStamps] = await Promise.all([
+      this.prisma.cylinder.groupBy({ by: ['cylinderTypeId', 'state'], where: inStore, _count: { _all: true } }),
+      this.prisma.cylinder.count({ where: { ...inStore, makerId: null } }),
+    ]);
     const sizes = await sizeLabels(this.prisma, groups.map((group) => group.cylinderTypeId));
     const byType = new Map<string, StoreStockDto['sizes'][number]>();
     for (const group of groups) {
@@ -149,7 +146,7 @@ export class StoreService {
     const out = [...byType.values()].sort(
       (a, b) => (sizes.get(a.cylinderTypeId)?.weightKg ?? 0) - (sizes.get(b.cylinderTypeId)?.weightKg ?? 0),
     );
-    return { total: out.reduce((sum, row) => sum + row.total, 0), sizes: out };
+    return { total: out.reduce((sum, row) => sum + row.total, 0), sizes: out, needsStamps };
   }
 
   private async homeStore(distributorId: string): Promise<{ id: string }> {

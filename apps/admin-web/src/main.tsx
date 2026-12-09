@@ -10,6 +10,7 @@ import './ui/base.css';
 import './ui/components.css';
 import { toApiError } from './api/errors';
 import { createAppRouter } from './app/router';
+import { resetAddForm } from './features/cylinders';
 import i18n from './i18n';
 import { useAuthStore } from './store/auth';
 import { registerLegacyNavigator } from './store/route';
@@ -49,9 +50,15 @@ registerLegacyNavigator((href) => {
   void router.navigate({ href });
 });
 
-// After sign-out, forget everything the previous session loaded (once the screens have unmounted).
+// After sign-out, forget everything the previous session loaded (once the screens have unmounted), and the
+// Add cylinders form kept between visits of its tab (b1208 review RV-WEB-5).
 useAuthStore.subscribe((state, previous) => {
-  if (previous.token && !state.token) window.setTimeout(() => queryClient.clear(), 0);
+  if (previous.token && !state.token) {
+    window.setTimeout(() => {
+      queryClient.clear();
+      resetAddForm();
+    }, 0);
+  }
 });
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

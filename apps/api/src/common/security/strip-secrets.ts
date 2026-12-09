@@ -1,4 +1,7 @@
-/** Keys that never leave the API in a response or an audit row (API_CONTRACT §3.5). */
+/**
+ * Keys that never leave the API in a response or an audit row (API_CONTRACT §3.5). b1208 (change 7): the two hashes
+ * of a confirmation recipient's links (`confirmation_recipients`); no DTO selects them anyway.
+ */
 export const SECRET_KEYS: ReadonlySet<string> = new Set([
   'passwordHash',
   'cnic',
@@ -6,6 +9,8 @@ export const SECRET_KEYS: ReadonlySet<string> = new Set([
   'cnicIndex',
   'codeHash',
   'tokenHash',
+  'smsTokenHash',
+  'shareTokenHash',
 ]);
 
 /**

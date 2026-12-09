@@ -18,8 +18,8 @@ export interface OrderForActions extends OrderForPolicy {
  * |---|---|---|
  * | CANCEL | owning distributor, office | `cancel.allowed` |
  * | ASSIGN | office | PENDING or CONFIRMED |
- * | REASSIGN | office | ASSIGNED, nothing loaded, no hand-over, and no cylinder event on its trip but a hand-back (SCAN_IN): what assign-driver accepts (§7.6 rule 4) |
- * | MARK_FAILED | office, the trip's driver | ASSIGNED or IN_TRANSIT, delivery started, no hand-over |
+ * | REASSIGN | office | ASSIGNED, `loadStartedAt` null, and no cylinder given to or taken back from its customer for this order (`orderMoved`, even if undone): exactly when assign-driver accepts it (§7.6 rule 4, b1208 per order) |
+ * | MARK_FAILED | office, the trip's driver | ASSIGNED or IN_TRANSIT, delivery started, no hand-over (b1208: net of undos) |
  * | MANUAL_DELIVERY | office | ASSIGNED or IN_TRANSIT |
  * | TRACK | owning distributor, office | stage ON_THE_WAY |
  */
@@ -34,7 +34,8 @@ export function allowedActions(order: OrderForActions, caller: PolicyCaller, rul
   const offered: Record<OrderAction, boolean> = {
     CANCEL: (owner || office) && cancelTerms(order, rule).allowed,
     ASSIGN: office && (order.status === 'PENDING' || order.status === 'CONFIRMED'),
-    REASSIGN: office && order.status === 'ASSIGNED' && order.loadStartedAt === null && !order.handoverStarted && !order.tripMoved,
+    // b1208 (R5): per order. Loads on its trip before it joined don't block; an undone hand-over still does (U-13).
+    REASSIGN: office && order.status === 'ASSIGNED' && order.loadStartedAt === null && !order.orderMoved,
     MARK_FAILED: (office || tripDriver) && withDriver && isDeliveryStarted(order, rule) && !order.handoverStarted,
     MANUAL_DELIVERY: office && withDriver,
     TRACK: (owner || office) && stage === 'ON_THE_WAY',

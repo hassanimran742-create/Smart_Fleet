@@ -335,6 +335,7 @@ export class DayEndOfficeService {
               select: {
                 id: true,
                 qrCode: true,
+                serial: true, // b1208 F: qr_code is nullable; the code falls back to the serial
                 shortNo: true,
                 distributor: { select: { code: true } },
                 cylinderType: { select: { name: true, weightKg: true } },
@@ -350,7 +351,7 @@ export class DayEndOfficeService {
       .sort((a, b) => (a.shortNo as number) - (b.shortNo as number))
       .map((cylinder) => ({
         id: cylinder.id,
-        code: cylinder.qrCode,
+        code: cylinder.qrCode ?? cylinder.serial, // b1208 F: qr_code is nullable
         shortNo: cylinder.shortNo as number,
         shortCode: formatNo(cylinder.distributor.code, 'CYLINDER', cylinder.shortNo as number),
         sizeLabel: sizeLabelOf(cylinder.cylinderType),

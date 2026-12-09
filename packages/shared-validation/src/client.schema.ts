@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { latSchema, lngSchema, optionalTextSchema, optionalUuidSchema, phoneInputSchema, textSchema } from './common.schema';
+import {
+  blankToNull,
+  blankToUndefined,
+  latSchema,
+  lngSchema,
+  optionalTextSchema,
+  optionalUuidSchema,
+  phoneInputSchema,
+  textSchema,
+} from './common.schema';
 
 /** A delivery address with its map pin. The service finds its zone and price (API_CONTRACT §7.4). */
 export const clientAddressInputSchema = z.object({
@@ -33,6 +42,8 @@ export const createClientSchema = z.preprocess(
     legacyAddressText: optionalTextSchema(255),
     area: optionalTextSchema(80),
     notes: optionalTextSchema(200),
+    /** b1208: an optional second mobile; blank counts as none. */
+    secondPhone: z.preprocess(blankToUndefined, phoneInputSchema.optional()),
   }),
 );
 export type CreateClientInput = z.infer<typeof createClientSchema>;
@@ -65,5 +76,7 @@ export const updateClientSchema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
     textSchema(1, 200).nullable().optional(),
   ),
+  /** b1208: absent = unchanged; `''` or `null` = remove it. */
+  secondPhone: z.preprocess(blankToNull, phoneInputSchema.nullable().optional()),
 });
 export type UpdateClientInput = z.infer<typeof updateClientSchema>;
