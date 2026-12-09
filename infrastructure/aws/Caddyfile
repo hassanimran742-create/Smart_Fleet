@@ -1,7 +1,16 @@
 {
-	email admin@smart-fleet.com
+	# Let's Encrypt gets this mailbox when Caddy registers. It is ACME_EMAIL in /srv/smartfleet/deploy.env
+	# (the compose file passes that file to Caddy); use a mailbox someone reads. Let's Encrypt no longer
+	# sends certificate expiry emails (they ended on 4 June 2025), so an outside monitor watches the
+	# certificates instead (NEW_ACCOUNT_SETUP.md, Step 20).
+	email {$ACME_EMAIL}
 }
 
+# The domain is smartfleetpk.com, as in DOMAIN in /srv/smartfleet/deploy.env. For another domain, change
+# both: sed -i 's/smartfleetpk\.com/<your domain>/g' /srv/smartfleet/Caddyfile (deploy.sh warns when they
+# differ). sed -i writes a new file, which a running Caddy doesn't see: then `sf-compose restart caddy`.
+# All four names must point at the server's Elastic IP before Caddy starts.
+#
 # The hosts the apps call: eas.json and the website build use https://api.smartfleetpk.com (prod)
 # and https://staging.smartfleetpk.com (staging). From Inc 2 the same hosts serve the customer's
 # delivery link page at /c/<token> (CUSTOMER_PAGE §4-§5; PUBLIC_LINK_BASE_URL is the API host until a
@@ -74,6 +83,49 @@ staging.smartfleetpk.com {
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
+}
+
+# The office website: static files of a single-page app. deploy.sh builds them for each environment and
+# switches <folder>/current to the new build in one step (docker-compose.aws.yml mounts the folders).
+# The website calls its API on api. or staging., so it needs no proxy here.
+(office_website) {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Limits only framing, <base> and plugins, so it can't break the app. A full CSP is later work.
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+		-Server
+	}
+
+	# Vite puts a content hash in every file name under /assets, so a file there never changes: the
+	# browser may keep it a year. A missing one is a plain 404, never the app page.
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else is the app page (index.html), directly or as the fallback for the app's own
+	# routes, such as /orders. no-cache: the browser checks for a new version on every visit.
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+admin.smartfleetpk.com {
+	root * /srv/site/admin/current
+	import office_website
+}
+
+admin-staging.smartfleetpk.com {
+	root * /srv/site/admin-staging/current
+	import office_website
 }
 
 # When a short link domain is chosen (CUSTOMER_PAGE §5), it serves only the link page and a robots.txt

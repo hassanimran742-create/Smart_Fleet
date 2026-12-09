@@ -1,69 +1,245 @@
-# Smart_Fleet — AWS pilot infrastructure
+# Smart_Fleet — AWS server files
 
-This directory contains everything needed to run Smart_Fleet on AWS Free Tier
-in `ap-southeast-1` (Singapore) on a single EC2 host with both prod and staging
-containers.
+One EC2 server in Singapore (`ap-southeast-1`) runs Caddy, the live API, the staging API and Redis.
+RDS PostgreSQL holds the live and staging databases, and S3 holds the files. This is Option A of the
+deployment plan.
 
-See `/root/.claude/plans/hello-swirling-finch.md` for the full deployment plan
-(Phases A–L). This README is a quick-reference for the files in this folder.
+- The console steps (account, buckets, IAM, database, server, DNS, GitHub): `NEW_ACCOUNT_SETUP.md`.
+- The steps on the server: this file. The release steps and the restore drill: `docs/pilot/DEPLOY_RUNBOOK.md`.
+
+```
+ Phones, office website, customer link page
+                    | HTTPS (80 and 443 only; no SSH)
+ +--------- EC2 t4g.small, Amazon Linux 2023 -----------------------------+
+ |  Caddy: certificates, api. / staging. -> the APIs, admin. -> websites  |
+ |  api-prod (3001)    api-staging (3002)    redis (queue, rate limits)   |
+ +-------------------------------------------------------------------------+
+          | 5432, TLS                                | HTTPS, a key pair per environment
+          v                                          v
+ RDS PostgreSQL 16: smartfleet_prod, smartfleet_staging    S3: files-prod, files-staging
+```
 
 ## Files
 
-| File | Purpose | Lives on |
-|------|---------|----------|
-| `docker-compose.aws.yml` | 3-container stack: Caddy reverse proxy + api-prod + api-staging | EC2 `/srv/smartfleet/` |
-| `Caddyfile` | Hostname-based routing (`api.*` → prod, `staging.*` → staging) + auto Let's Encrypt | EC2 `/srv/smartfleet/` |
-| `.env.prod.example` | Template for production environment variables | Copy to EC2 `/srv/smartfleet/.env.prod` and fill in real values |
-| `.env.staging.example` | Same for staging | Copy to EC2 `/srv/smartfleet/.env.staging` |
-| `deploy.sh` | The deploy (build, compose-image and boot-guard checks, prod snapshot, migrate, restart, version check) | Run from `/srv/smartfleet/src` by the workflows |
-| (on the host only) `deploy.env` | `RDS_INSTANCE_ID=<prod RDS instance>` (and `AWS_REGION`), for the pre-deploy snapshot | EC2 `/srv/smartfleet/deploy.env` |
-| (on the host only) `images.env` | The image each service runs, written by `deploy.sh` | EC2 `/srv/smartfleet/images.env` |
-| `bootstrap.sh` | First-boot user-data script for the EC2 instance | Paste into EC2 "User data" field at launch |
+| File | What it is | Lives on |
+|---|---|---|
+| `docker-compose.aws.yml` | Caddy, the two APIs and Redis. The API logs go to CloudWatch. | `/srv/smartfleet/` |
+| `Caddyfile` | `api.` and `staging.` go to the APIs; `admin.` and `admin-staging.` serve the office websites. Automatic Let's Encrypt certificates. | `/srv/smartfleet/` |
+| `deploy.env.example` | The server settings: `DOMAIN`, `ACME_EMAIL`, `AWS_REGION`, `RDS_INSTANCE_ID` | `/srv/smartfleet/deploy.env` |
+| `.env.prod.example`, `.env.staging.example` | The API settings and secrets of each environment | `/srv/smartfleet/.env.prod`, `.env.staging` |
+| `bootstrap.sh` | First-boot setup: Docker, Compose, git, the AWS CLI, the CloudWatch agent, 2 GB swap, the folders, `sf-compose` | EC2 "User data" |
+| `deploy.sh` | The deploy: API (build, checks, snapshot, migrations, restart, health) and office website | runs from `/srv/smartfleet/src` |
+| `ssm-run.sh` | Runs `deploy.sh` on the server through Session Manager, for the GitHub workflows | GitHub's runner |
+| `iam/` | The IAM policies, ready to paste (`iam/README.md`) | the IAM console |
+| `NEW_ACCOUNT_SETUP.md` | The console steps, in order | |
 
-## How they fit together
+On the server:
 
 ```
-EC2 instance (Amazon Linux 2023, t3.micro)
-└── /srv/smartfleet/
-    ├── docker-compose.aws.yml    (this file, scp'd from repo)
-    ├── Caddyfile                  (this file, scp'd from repo)
-    ├── .env.prod                  (created by you on host, NEVER in git)
-    ├── .env.staging               (created by you on host, NEVER in git)
-    └── bootstrap.log              (written by bootstrap.sh on first boot)
+/srv/smartfleet/                      root only (0750); use a root shell: sudo -i
+├── src/                              the repo, fetched with the read-only deploy key
+├── docker-compose.aws.yml, Caddyfile copied from src/infrastructure/aws/
+├── deploy.env                        server settings (0600)
+├── .env.prod, .env.staging           API settings and secrets (0600, never in git)
+├── images.env                        written by deploy.sh: the image each API runs
+├── site/admin/, site/admin-staging/  the office websites: releases/ and the "current" link
+├── logs/                             deploy logs (the newest 30)
+├── backups/, pilot/                  your files: database dumps, pilot setup files
+└── bootstrap.log, snapshots.log
 ```
 
-## Operator commands (run on the EC2 host as ec2-user)
+## Fresh start on a new AWS account
 
-Deploys go through `deploy.sh` (run by the GitHub workflows): it builds `smartfleet-api:<sha>` on
-this host, checks that `docker-compose.aws.yml` here takes the service's image from `IMAGE_PROD` /
-`IMAGE_STAGING` (copy the file from this folder; a hand-edited one that pins an image is refused before
-anything changes) and the env file against the API's boot guards, snapshots the prod database, migrates,
-then recreates one service on exactly that image and waits until `GET /api/v1/health` reports the
-commit. It records the image each service runs in `/srv/smartfleet/images.env`; pass that file to
-every compose command, so a restart never picks another build. Earlier `smartfleet-api:<sha>` images
-stay on the host for a code rollback (`deploy.sh prod <full sha>` reuses one); don't prune the last few.
+The database starts empty. One deploy of the latest commit applies every migration, from `0_baseline` on.
+There is no "release 1, then release 2" order here: that was only for the old server, which held data and
+is now retired (`docs/pilot/DEPLOY_RUNBOOK.md`).
+
+Before you start, `NEW_ACCOUNT_SETUP.md` Steps 1-17 are done: the server runs, `smartfleet_staging`
+exists, and the four DNS names are ready to point at the Elastic IP (Step 21). The code is on GitHub.
+
+**1. Open a root shell.** EC2 → Instances → `smartfleet-server` → **Connect** → **Session Manager** →
+**Connect**, then `sudo -i`. Check that the first boot finished:
+
+```bash
+tail -n 3 /srv/smartfleet/bootstrap.log     # ends with "smartfleet-bootstrap-complete ..."
+dnf needs-restarting -r || reboot           # once, if the first boot updated the kernel
+```
+
+Session Manager closes an idle window after about 20 minutes, so long jobs below run with `nohup`.
+
+**2. Fetch the code.** Add the read-only deploy key first (`NEW_ACCOUNT_SETUP.md`, Step 22a). Then:
+
+```bash
+git clone git@github.com:<owner>/<repo>.git /srv/smartfleet/src
+git -C /srv/smartfleet/src checkout --detach <the full commit SHA to deploy>
+```
+
+**3. Put the server files in place.**
 
 ```bash
 cd /srv/smartfleet
-
-# Restart with the recorded images (never `docker compose pull`: the images are built here)
-docker compose --env-file images.env -f docker-compose.aws.yml up -d
-
-# View logs (also in CloudWatch /smartfleet/{prod,staging})
-docker compose --env-file images.env -f docker-compose.aws.yml logs -f api-prod
-docker compose --env-file images.env -f docker-compose.aws.yml logs -f api-staging
-docker compose --env-file images.env -f docker-compose.aws.yml logs -f caddy
-
-# Health checks
-curl -fsSL http://localhost:3001/api/v1/health/live   # prod
-curl -fsSL http://localhost:3002/api/v1/health/live   # staging
-
-# Restart one container without disturbing the others
-docker compose --env-file images.env -f docker-compose.aws.yml restart api-staging
-
-# Stop everything
-docker compose --env-file images.env -f docker-compose.aws.yml down
+cp src/infrastructure/aws/docker-compose.aws.yml src/infrastructure/aws/Caddyfile .
+cp src/infrastructure/aws/deploy.env.example deploy.env
+cp src/infrastructure/aws/.env.prod.example .env.prod
+cp src/infrastructure/aws/.env.staging.example .env.staging
+chmod 600 deploy.env .env.prod .env.staging
 ```
+
+**4. Fill in the settings** (`nano <file>`). Copy each secret into the password manager the moment you
+make it.
+- `deploy.env`: `DOMAIN` (the example is `smartfleetpk.com`), `ACME_EMAIL` (a mailbox someone reads),
+  `AWS_REGION`, `RDS_INSTANCE_ID` (`smartfleet-db`). If the domain isn't the example one, also run
+  `sed -i 's/smartfleetpk\.com/<your domain>/g' Caddyfile .env.prod .env.staging`.
+- `.env.prod` and `.env.staging`: every `REPLACE_` value. The database endpoint and master password, the
+  full bucket name and the S3 key pair of that environment, and `CORS_ORIGINS` (live
+  `https://admin.<domain>`, staging `https://admin-staging.<domain>`). Make each secret with
+  `openssl rand -hex 32`, a different one for each variable and each environment.
+- Give the owner a sealed paper copy of the live `ENCRYPTION_KEY` and `BLIND_INDEX_KEY`. If they are lost,
+  the stored CNICs can't be read.
+
+**5. Deploy staging, then live.** Each run builds or reuses the image, checks the env file, starts Redis,
+applies the migrations, restarts the API and waits for its health check, then builds the office website.
+The first build takes 15-30 minutes on a t4g.small.
+
+```bash
+cd /srv/smartfleet/src && SHA=$(git rev-parse HEAD)
+nohup bash infrastructure/aws/deploy.sh staging "$SHA" > /srv/smartfleet/logs/deploy-first-staging.log 2>&1 &
+tail -f /srv/smartfleet/logs/deploy-first-staging.log      # Ctrl+C stops watching, not the deploy
+```
+
+- It shows `BOOT_PREFLIGHT_OK`, then `Applying migration` eight times (`0_baseline` and seven more), then
+  `healthy at commit <SHA>`, `website live at https://admin-staging.<domain>` and `done at commit <SHA>`.
+- A `REFUSED` or `BOOT_REFUSED` line names what to fix. Nothing has changed at that point.
+- Then the same for live, with `prod` and `deploy-first-prod.log`. It first takes an RDS snapshot
+  (2-5 minutes) and reuses the image.
+
+**6. DNS, then Caddy.** All four names must answer with the Elastic IP from two public resolvers
+(`NEW_ACCOUNT_SETUP.md`, Step 21). Only then:
+
+```bash
+sf-compose up -d caddy
+sf-compose logs -f caddy      # wait for "certificate obtained successfully" for each of the four names
+```
+
+If `sf-compose` is "not found", use `/usr/local/sbin/sf-compose` (a root shell opened with `sudo -i` finds it
+by name). Never delete the `caddy_data` volume: it holds the certificates, and Let's Encrypt allows only a
+few new ones a week.
+
+**7. The first office login**, on live and then on staging (`.env.staging` and `$IMAGE_STAGING`). It prints
+the password once: put it in the password manager, then give it to the person.
+
+```bash
+. /srv/smartfleet/images.env
+docker run --rm -it --log-driver none --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" \
+  node dist/modules/users/cli/create-office-user.js --name "<name>" --phone <phone>
+```
+
+**8. Check it.**
+
+```bash
+curl -s https://api.<domain>/api/v1/health                 # "status":"ok" and "version":"<SHA>"
+curl -si -X OPTIONS https://api.<domain>/api/v1/auth/login -H 'Origin: https://admin.<domain>' \
+  -H 'Access-Control-Request-Method: POST' | grep -i access-control-allow-origin   # the website's address
+docker logs smartfleet-api-prod 2>&1 | grep -E 'CORS origins|Could not check bucket'  # no "Could not check"
+```
+
+Sign in at `https://admin.<domain>` and `https://admin-staging.<domain>`. On staging, upload a test photo
+(a top-up screenshot) and open it.
+
+**9. Deploys from GitHub.** Set up the OIDC role, the environments and the repository variables
+(`NEW_ACCOUNT_SETUP.md`, Step 22b, and the table below). Run **Deploy → Staging** once on the same
+commit: it proves the path and records the `deploy/staging` status that **Promote → Production** needs.
+
+**10. Then the runbook:** the pilot data, the phones, the feature switches, and the restore drill before real
+orders (`docs/pilot/DEPLOY_RUNBOOK.md`, "Fresh start on a new AWS account").
+
+## Deploying
+
+**From GitHub (the normal way).** Actions → **Deploy → Staging (AWS EC2)** → **Run workflow**. Choose the
+branch under "Use workflow from", or give a ref. It waits for CI on that commit, then runs `deploy.sh` on
+the server through Session Manager and prints the end of its log. Then **Promote → Production**, with the
+full SHA and the word `promote`. It needs a successful staging deploy of the same commit.
+- No SSH and no AWS keys in GitHub. The workflow signs in to AWS with GitHub's OIDC token, and Session
+  Manager's Run Command reaches the server. The server fetches the commit with its read-only deploy key.
+- Staging no longer deploys on every push to `main` (`main` holds old code).
+- GitHub shows the **Run workflow** button only for a workflow file that is also on the default branch.
+- One deploy at a time: both workflows share a concurrency group, and `deploy.sh` takes a lock on the
+  server.
+
+| Repository variable | Value |
+|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | `arn:aws:iam::<account id>:role/smartfleet-github-deploy` |
+| `AWS_REGION` | `ap-southeast-1` (the default when unset) |
+| `EC2_INSTANCE_ID` | the server, `i-...` |
+| `STAGING_API_URL`, `STAGING_WEBSITE_ORIGIN` | `https://staging.<domain>`, `https://admin-staging.<domain>` (smoke tests; optional) |
+| `PROD_API_URL` | `https://api.<domain>` (the public check after a live deploy; optional) |
+
+**By hand**, in a root shell. Check out the commit first, so that its own `deploy.sh` runs:
+
+```bash
+git -C /srv/smartfleet/src fetch origin <sha> && git -C /srv/smartfleet/src checkout --force --detach <sha>
+bash /srv/smartfleet/src/infrastructure/aws/deploy.sh <staging|prod> <sha> [all|api|site]
+```
+
+- `all` (the default) deploys the API, then the office website; `api` or `site` deploys one of them.
+- The website is built on the server in a throwaway `node` container, with the API address of its
+  environment. It goes live in one step: `site/<admin|admin-staging>/current` moves to the new build.
+- A rollback is a deploy of the earlier SHA. Its image is reused while it is on the server. A rollback past
+  a migration also needs the pre-deploy snapshot restored (runbook).
+
+What `deploy.sh` keeps: the newest 3 API images, plus each image a service runs or ran just before; the
+newest 3 website builds per environment; its own newest 5 pre-deploy snapshots (`smartfleet-predeploy-*`;
+never the automatic backups or a snapshot made by hand); build cache from the last 7 days. It sets the
+API log groups to keep 30 days. A deploy from GitHub also keeps the newest 30 deploy logs in `logs/`.
+
+## Day to day (root shell)
+
+`sf-compose` is `docker compose` with the server settings (`deploy.env`) and the recorded images
+(`images.env`). Never `pull` the API images: they are built on the server.
+
+```bash
+sf-compose ps
+sf-compose logs -f api-prod                 # also api-staging, caddy, redis
+sf-compose restart api-staging              # restarts one container, same image
+sf-compose up -d                            # starts anything that is stopped, on the recorded images
+sf-compose pull caddy redis && sf-compose up -d caddy redis   # newer Caddy and Redis, every 1-3 months
+docker exec smartfleet-caddy caddy reload --config /etc/caddy/Caddyfile   # after editing the Caddyfile
+```
+
+Copy a new Caddyfile with `cp` (it writes into the same file, which Caddy's container sees), then reload.
+
+**Where the logs are**
+
+| What | Where |
+|---|---|
+| The APIs | CloudWatch log groups `/smartfleet/prod` and `/smartfleet/staging` (30 days); also `docker logs smartfleet-api-prod` on the server |
+| Deploys | `/srv/smartfleet/logs/` on the server; CloudWatch `/smartfleet/system`, stream `<instance id>/deploy` |
+| First boot | `/srv/smartfleet/bootstrap.log`, `/var/log/cloud-init-output.log`; CloudWatch `/smartfleet/system` |
+| Caddy (access log) and Redis | on the server only: `sf-compose logs caddy` (rotated, 5 x 10 MB) |
+| The system | `journalctl` (Amazon Linux 2023 has no `/var/log/messages`) |
+
+Metrics (CloudWatch namespace `Smartfleet/EC2`): `mem_used_percent`, `swap_used_percent` and
+`disk_used_percent` (path `/`). The alarms are in `NEW_ACCOUNT_SETUP.md`, Step 19.
+
+**Disk space:** `df -h /` should stay below 70 %. `docker system df` shows what Docker uses. The website
+builds keep an npm cache in the volume `smartfleet-npm-cache`; `docker volume rm smartfleet-npm-cache`
+frees it, and the next build fills it again.
+
+## Monthly OS updates
+
+Amazon Linux 2023 doesn't update itself, and a plain `dnf update` stays on the release the server started
+with. Once a month, in a quiet hour (not 03:00-03:45 Pakistan time, when the night jobs run), in a root
+shell:
+
+```bash
+dnf check-release-update
+dnf upgrade --releasever=latest -y
+dnf needs-restarting -r || reboot
+```
+
+After a reboot the containers start again by themselves (Docker starts at boot, and each container has
+`restart: unless-stopped`). Then check `https://api.<domain>/api/v1/health`. The scripts never reboot the
+server on their own. Source: https://docs.aws.amazon.com/linux/al2023/ug/deterministic-upgrades.html
 
 ## Pilot setup and reset on the server (API_CONTRACT §10.3)
 
@@ -78,7 +254,7 @@ mkdir -p pilot && cp ~/test.json pilot/          # the setup file (docs/pilot/pi
 
 # Either: a one-off container of the deployed image, with the folder mounted (labels land on the host).
 source images.env                                # IMAGE_STAGING=smartfleet-api:<sha>
-docker run --rm -it --log-driver none --env-file .env.staging -e NODE_ENV=staging \
+docker run --rm -it --log-driver none --network smartfleet --env-file .env.staging -e NODE_ENV=staging \
   -v /srv/smartfleet/pilot:/pilot "$IMAGE_STAGING" \
   node dist/modules/pilot-setup/cli/pilot-setup.js --file /pilot/test.json --test --dry-run
 # … then the same without --dry-run, and with --labels /pilot/labels-staging.csv
@@ -105,13 +281,37 @@ cylinders with their stamps (or none): stock by count makes old labels and needs
 
 ## Security model
 
-- `Caddy` is the only container exposed to the internet (ports 80, 443).
-- `api-prod` and `api-staging` listen on internal Docker network only.
-- Caddy auto-renews TLS certs from Let's Encrypt; no manual cert work.
-- `awslogs` driver ships every container's stdout to CloudWatch Logs.
+- Only Caddy faces the internet (ports 80 and 443). Port 22 is closed: people use Session Manager, and
+  GitHub uses Run Command.
+- The APIs and Redis listen only on the internal Docker network `smartfleet`.
+- The server role covers Session Manager, the CloudWatch agent, the API logs and the pre-deploy RDS
+  snapshots. The containers can't use it: the server requires IMDSv2 with a hop limit of 1.
+- Each API reaches S3 with its own key pair, limited to `uploads/` in its own bucket.
+- The GitHub deploy role trusts only this repository's `staging` and `production` environments, and may
+  only run commands on this one server. Run Command runs them as root, so anyone with write access to the
+  repository can deploy: keep that list short. Required reviewers on `production` need GitHub Enterprise
+  for a private repository (`iam/README.md`).
+- Secrets live only in `/srv/smartfleet/.env.*` (0600) and in the password manager.
+- Caddy renews certificates by itself. Let's Encrypt no longer sends expiry emails, so an outside monitor
+  watches them (`NEW_ACCOUNT_SETUP.md`, Step 20).
 
-## When to use which env file
+## Sources
 
-- Mobile app + admin web hit `api.smartfleetpk.com` → routed to **api-prod**
-- Test mobile build + staging admin hit `staging.smartfleetpk.com` → routed to **api-staging**
-- Caddy decides routing by `Host` header — no port confusion needed.
+Read on 2026-12-09.
+- Session Manager: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+- Run Command output (the first 24,000 characters):
+  https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_GetCommandInvocation.html
+- Amazon Linux 2023: updates https://docs.aws.amazon.com/linux/al2023/ug/deterministic-upgrades.html ,
+  journald https://docs.aws.amazon.com/linux/al2023/ug/journald.html ,
+  IMDSv2 https://docs.aws.amazon.com/linux/al2023/ug/imdsv2.html ,
+  AWS CLI v2 https://docs.aws.amazon.com/linux/al2023/ug/awscli2.html
+- The CloudWatch agent: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-Configuration-File-Details.html ,
+  https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/start-CloudWatch-Agent-on-premise-SSM-onprem.html
+- Log retention: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html
+- Docker log delivery modes: https://docs.docker.com/engine/logging/configure/ ; the awslogs driver:
+  https://docs.docker.com/engine/logging/drivers/awslogs/
+- Compose env files and interpolation: https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/
+- Docker Compose v5.8.1 and its checksums: https://github.com/docker/compose/releases/tag/v5.8.1
+- Caddy automatic HTTPS: https://caddyserver.com/docs/automatic-https ; Let's Encrypt expiry emails ended:
+  https://letsencrypt.org/2025/06/26/expiration-notification-service-has-ended/
+- GitHub deploy keys: https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys

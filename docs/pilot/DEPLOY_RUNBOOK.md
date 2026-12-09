@@ -1,6 +1,83 @@
-# Deploy runbook: the two pilot releases
+# Deploy runbook
 
-For the IT person who deploys Smart Fleet. There are two releases, deployed in this order, each one to staging first and then to production:
+For the IT person who deploys Smart Fleet.
+
+- **On the new AWS account,** the database starts empty. Follow [Fresh start on a new AWS account](#fresh-start-on-a-new-aws-account): one deploy of the latest commit applies every migration.
+- **The two-release sections further down** (release 1, the baseline; release 2, the switch-over) were for the old server, which held live data. That server is retired. Don't use their order on the new account; a few of their steps are reused below, by number.
+- Day-to-day deploys, rollbacks, logs and OS updates: `infrastructure/aws/README.md`. The console steps: `infrastructure/aws/NEW_ACCOUNT_SETUP.md`.
+
+## Fresh start on a new AWS account
+
+The setup: one EC2 server (Caddy, the live and staging APIs, Redis), RDS PostgreSQL 16 with `smartfleet_prod` and `smartfleet_staging`, and S3 for the files. The hostnames stay `api.`, `staging.`, `admin.` and `admin-staging.` on the existing domain, so the phones keep their address.
+
+1. **Get a shell on the server: Session Manager, no SSH.** EC2 → Instances → `smartfleet-server` → **Connect** → **Session Manager** → **Connect**, then `sudo -i` (Docker and `/srv/smartfleet` need root).
+   - Port 22 is closed. Session Manager needs no open port and no SSH key.
+   - It closes an idle window after about 20 minutes. Run long jobs with `nohup`, as below.
+   - https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+2. **Set up the server files** as in `infrastructure/aws/README.md`, "Fresh start", steps 1-4: the deploy key and the clone, the compose file and the Caddyfile, `deploy.env`, `.env.prod` and `.env.staging`.
+3. **Deploy staging, then live.** It is one deploy of one commit, with no release order. On the empty databases, `prisma/scripts/migrate.sh` applies `0_baseline` and the seven migrations after it in one run (inc1a, inc1b, inc2, inc3, users_app_seen, flat_delivery_cost, owner_batch_1208).
+   ```bash
+   cd /srv/smartfleet/src && SHA=$(git rev-parse HEAD)
+   nohup bash infrastructure/aws/deploy.sh staging "$SHA" > /srv/smartfleet/logs/deploy-first-staging.log 2>&1 &
+   tail -f /srv/smartfleet/logs/deploy-first-staging.log
+   ```
+   - The log shows `BOOT_PREFLIGHT_OK`, `Applying migration` eight times, `healthy at commit <SHA>`, then the office website build, `website live at …` and `done at commit <SHA>`.
+   - Then the same with `prod` (and `deploy-first-prod.log`). It takes an RDS snapshot first and reuses the image.
+   - `migrate status` then shows `8 migrations found` and `Database schema is up to date!` (`. /srv/smartfleet/images.env`, then `docker run --rm --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" npx prisma migrate status`).
+   - If it stops: a `REFUSED` or `BOOT_REFUSED` line names what to fix, and nothing has changed. Release 2, step 11 explains `MIGRATION_BLOCKED` and `FAILED health check`.
+4. **The office website is published by the same deploy.** `deploy.sh` builds `apps/admin-web` on the server in a throwaway `node` container, for that environment: `https://api.<domain>/api/v1` and `VITE_APP_ENV=live` for live, `https://staging.<domain>/api/v1` and `test` for staging. Then it points `/srv/smartfleet/site/admin/current` (or `admin-staging`) at the new build in one step. To publish only the website: `bash infrastructure/aws/deploy.sh prod <SHA> site`.
+5. **DNS, then Caddy.** When `api`, `staging`, `admin` and `admin-staging` all answer with the Elastic IP (`NEW_ACCOUNT_SETUP.md`, Step 21), run `sf-compose up -d caddy` and watch `sf-compose logs -f caddy` until each name has its certificate.
+6. **The first office login.** The empty database has no users. Create the first named office login inside the deployed image, on live and then on staging (`.env.staging`, `$IMAGE_STAGING`):
+   ```bash
+   . /srv/smartfleet/images.env
+   docker run --rm -it --log-driver none --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" \
+     node dist/modules/users/cli/create-office-user.js --name "<name>" --phone <phone>
+   ```
+   It prints the password once: put it in the password manager, then give it to the person. A phone that already has a login is refused, and nothing is created.
+7. **Check it:** release 2, step 4's three checks (health with the commit, the CORS preflight from `https://admin.<domain>`, the boot log's CORS line and no "Could not check bucket"). Then sign in to both websites, and upload and open a test photo on staging.
+8. **Then release 2's steps 7 to 9, as written:** switch the day-end sheet off, load the pilot data (`pilot-setup.js --dry-run`, then the real run), update the phones to JS 0.1.2 and set the lowest app versions, then switch things on. Keep `MESSAGING_PROVIDER=mock` (the drivers share the customer's link by WhatsApp) until the owner picks an SMS company. Skip step 10: an empty database has no seeded logins.
+9. **Deploys from GitHub** after that: `NEW_ACCOUNT_SETUP.md`, Step 22b, and `infrastructure/aws/README.md`, "Deploying". Run **Deploy → Staging** once on the same commit before the first **Promote → Production**.
+10. **Do the restore drill** below before real orders start.
+
+**Where the logs are**
+
+| What | Where |
+|---|---|
+| The APIs | CloudWatch log groups `/smartfleet/prod` and `/smartfleet/staging` (kept 30 days); on the server `docker logs smartfleet-api-prod` |
+| Deploys | `/srv/smartfleet/logs/` (the newest 30); CloudWatch `/smartfleet/system`, stream `<instance id>/deploy`; a GitHub deploy also prints the end of its log in the workflow run |
+| Caddy and Redis | on the server only: `sf-compose logs caddy`, `sf-compose logs redis` |
+| First boot | `/srv/smartfleet/bootstrap.log`; CloudWatch `/smartfleet/system` |
+| Pre-deploy snapshots | RDS → Snapshots → Manual (`smartfleet-predeploy-*`); `/srv/smartfleet/snapshots.log` |
+
+### Restore drill (before go-live, then every 3 months)
+
+A backup counts only once a restore has worked. This costs about $0.03-0.05 (1-2 hours of a db.t4g.micro).
+
+1. **RDS → Automated backups** → `smartfleet-db` → **Actions → Restore to point in time** → **Latest restorable time**. DB instance identifier `sf-restore-test`; `db.t4g.micro`, single zone, the `sf-db` security group (remove `default`), no public access. A restore always makes a new instance; the live one is not touched. Note how long it takes to become **Available**. https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html
+2. **Compare it with live**, in a root shell on the server. Put the restored instance's endpoint in `COPY`:
+   ```bash
+   URL=$(sed -n 's/^DATABASE_URL=//p' /srv/smartfleet/.env.prod | sed -e 's/schema=public&//' -e 's/[?&]schema=public$//')
+   COPY=$(printf '%s' "$URL" | sed 's#@[^:/]*:5432/#@<sf-restore-test endpoint>:5432/#')
+   Q="SELECT 'users', count(*) FROM users UNION ALL SELECT 'distributors', count(*) FROM distributors
+      UNION ALL SELECT 'orders', count(*) FROM orders UNION ALL SELECT 'payments', count(*) FROM payments
+      UNION ALL SELECT 'ledger_entries', count(*) FROM ledger_entries
+      UNION ALL SELECT 'balances (paisa)', sum(advance_balance_paisa) FROM distributors"
+   docker run --rm postgres:16-alpine psql "$URL" -c "$Q"
+   docker run --rm postgres:16-alpine psql "$COPY" -c "$Q"
+   ```
+   The copy may have a few rows fewer than live (the ones made after the restore time), never more and never none. Check one shop's balance against the office website too.
+3. **Delete `sf-restore-test`**: **Actions → Delete**, without a final snapshot.
+4. **Once,** restore a `smartfleet-predeploy-*` snapshot the same way (**Snapshots → Manual → Actions → Restore snapshot**), check it, and delete it. https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html
+5. **Files:** in the live bucket (versioning is on), upload a test file to `restore-drill/`, delete it, turn on **Show versions**, and delete its **delete marker**: the file is back. Then delete the test file and its versions.
+6. Write down the date and the times in the team's notes.
+
+---
+
+## The old server: the two pilot releases
+
+**These sections were for the old server, which ran af889bf with live data. That server is retired.** They are kept for reference. On the new AWS account, follow [Fresh start on a new AWS account](#fresh-start-on-a-new-aws-account) instead.
+
+There were two releases, deployed in this order, each one to staging first and then to production:
 
 | Release | What it does | Commit on branch `release/pilot` |
 |---|---|---|
@@ -11,7 +88,7 @@ If release 2 is deployed to a database that hasn't had release 1, it stops with 
 
 **The owner's batch of 2026-12-08** (changes 1–9: one trip for many orders, fewer at the door and Undo, "Customer had none", the driver sends the customer's link, text replies, customer contacts, cylinders by maker and serial, top-up screenshots; CHANGELOG "Owner batch, 2026-12-08") is part of release 2: its seventh migration and the phones' JS 0.1.2. If release 2 (six migrations, JS 0.1.1) is already live, follow [If release 2 is already live](#if-release-2-is-already-live) instead.
 
-The steps are for the AWS server: the EC2 host, with everything under `/srv/smartfleet`. For Railway, see [If live runs on Railway](#if-live-runs-on-railway). Run each command on the host as `ec2-user`. On staging, use `.env.staging`, `smartfleet-api-staging`, port 3002 and `staging.smartfleetpk.com`. On production, use `.env.prod`, `smartfleet-api-prod`, port 3001 and `api.smartfleetpk.com`.
+The steps were for the old AWS server: the EC2 host, with everything under `/srv/smartfleet`. For Railway, see [If live runs on Railway](#if-live-runs-on-railway). Run each command on the host as `ec2-user` (on the new server: a Session Manager root shell, `sudo -i`). On staging, use `.env.staging`, `smartfleet-api-staging`, port 3002 and `staging.smartfleetpk.com`. On production, use `.env.prod`, `smartfleet-api-prod`, port 3001 and `api.smartfleetpk.com`.
 
 ## Before you start
 
@@ -299,15 +376,17 @@ Use this when release 2 (six migrations, JS 0.1.1) already runs and only the own
 
 ## Snapshots and restores
 
-- **RDS:** create a snapshot as in release 1, step 1. To restore, run `aws rds restore-db-instance-from-db-snapshot --db-instance-identifier sf-restored-<date> --db-snapshot-identifier <snapshot>` (or use the RDS console: Snapshots, Restore). It makes a new instance: wait until it is available, then put its endpoint in `DATABASE_URL`.
+This section applies on the new server too.
+
+- **RDS:** `deploy.sh` takes a `smartfleet-predeploy-*` snapshot before every live deploy and keeps its newest five. To take one by hand, use the RDS console (Snapshots, Take snapshot) with a name like `sf-manual-<date>`: `deploy.sh` never deletes a snapshot whose name doesn't start with `smartfleet-predeploy-`. To restore, use the RDS console (Snapshots, Restore snapshot) with the restore drill's settings (`db.t4g.micro`, single zone, `ap-southeast-1a`, the `sf-db` security group only, no public access), or in CloudShell (the server role may not restore): `aws rds restore-db-instance-from-db-snapshot --db-instance-identifier sf-restored-<date> --db-snapshot-identifier <snapshot> --vpc-security-group-ids <sf-db group id> --availability-zone ap-southeast-1a --no-publicly-accessible`. Without the security group, AWS attaches the VPC's default group and the server can't reach the copy. It makes a new instance: wait until it is available, then put its endpoint in `DATABASE_URL`. For live, also put its identifier in `RDS_INSTANCE_ID` in `deploy.env` and in the server role's inline policy (`<DB_INSTANCE_ID>` in `infrastructure/aws/iam/server-role-policy.json`), or the next live deploy can't take its snapshot. To go back to an earlier minute instead, use the restore drill's point-in-time restore.
 - **Another PostgreSQL:** set `URL` as in release 2, step 1, then:
   ```bash
-  sudo mkdir -p /srv/smartfleet/backup
-  docker run --rm postgres:16-alpine pg_dump -Fc "$URL" | sudo tee /srv/smartfleet/backup/prod-before-release1.dump >/dev/null
+  sudo mkdir -p /srv/smartfleet/backups
+  docker run --rm postgres:16-alpine pg_dump -Fc "$URL" | sudo tee /srv/smartfleet/backups/prod-before-release1.dump >/dev/null
   ```
   To restore into a new, empty database, then point `DATABASE_URL` at it:
   ```bash
-  sudo cat /srv/smartfleet/backup/prod-before-release1.dump | docker run --rm -i postgres:16-alpine pg_restore --no-owner -d "<the new database's URL>"
+  sudo cat /srv/smartfleet/backups/prod-before-release1.dump | docker run --rm -i postgres:16-alpine pg_restore --no-owner -d "<the new database's URL>"
   ```
 
 ## If live runs on Railway

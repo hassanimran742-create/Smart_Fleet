@@ -1,0 +1,48 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ApiLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:PutRetentionPolicy"
+      ],
+      "Resource": [
+        "arn:aws:logs:ap-southeast-1:<ACCOUNT_ID>:log-group:/smartfleet/prod",
+        "arn:aws:logs:ap-southeast-1:<ACCOUNT_ID>:log-group:/smartfleet/prod:*",
+        "arn:aws:logs:ap-southeast-1:<ACCOUNT_ID>:log-group:/smartfleet/staging",
+        "arn:aws:logs:ap-southeast-1:<ACCOUNT_ID>:log-group:/smartfleet/staging:*"
+      ]
+    },
+    {
+      "Sid": "PreDeploySnapshotCreate",
+      "Effect": "Allow",
+      "Action": "rds:CreateDBSnapshot",
+      "Resource": [
+        "arn:aws:rds:ap-southeast-1:<ACCOUNT_ID>:db:<DB_INSTANCE_ID>",
+        "arn:aws:rds:ap-southeast-1:<ACCOUNT_ID>:snapshot:smartfleet-predeploy-*"
+      ]
+    },
+    {
+      "Sid": "PreDeploySnapshotTags",
+      "Effect": "Allow",
+      "Action": "rds:AddTagsToResource",
+      "Resource": "arn:aws:rds:ap-southeast-1:<ACCOUNT_ID>:snapshot:smartfleet-predeploy-*"
+    },
+    {
+      "Sid": "PreDeploySnapshotWaitAndList",
+      "Effect": "Allow",
+      "Action": "rds:DescribeDBSnapshots",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PreDeploySnapshotDeleteOld",
+      "Effect": "Allow",
+      "Action": "rds:DeleteDBSnapshot",
+      "Resource": "arn:aws:rds:ap-southeast-1:<ACCOUNT_ID>:snapshot:smartfleet-predeploy-*"
+    }
+  ]
+}

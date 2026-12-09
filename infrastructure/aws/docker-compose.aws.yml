@@ -1,21 +1,64 @@
+# Smart Fleet on one EC2 server (AWS, Option A): Caddy, the live API, the staging API and Redis.
+# The database is RDS and the files are in S3, so this server holds no business data.
+#
+# It lives at /srv/smartfleet/docker-compose.aws.yml (copied from the repo). In a root shell (sudo -i),
+# run compose through `sf-compose` (bootstrap.sh installs it), for example `sf-compose ps`. It adds the
+# server settings (/srv/smartfleet/deploy.env) and the images deploy.sh recorded (images.env).
+# deploy.sh builds the API images on this server: never `pull` them.
+name: smartfleet
+
 services:
+  # BullMQ's job queue and the rate-limit counters. Live uses Redis database 0, staging database 1.
+  # BullMQ asks for an append-only file and noeviction. No port is published: only the APIs reach it.
+  redis:
+    image: redis:7-alpine
+    container_name: smartfleet-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - smartfleet
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
   caddy:
-    image: caddy:2.8-alpine
+    image: caddy:2.11-alpine
     container_name: smartfleet-caddy
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    # ACME_EMAIL (the Caddyfile's certificate email) comes from the server settings.
+    env_file:
+      - /srv/smartfleet/deploy.env
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The office websites. deploy.sh builds each into <folder>/releases/ and points <folder>/current
+      # at the new build. Caddy sees the switch at once because it mounts the folder, not the build.
+      - /srv/smartfleet/site/admin:/srv/site/admin:ro
+      - /srv/smartfleet/site/admin-staging:/srv/site/admin-staging:ro
+      # The certificates. Never delete this volume: Let's Encrypt allows only a few new certificates a week.
       - caddy_data:/data
       - caddy_config:/config
-    depends_on:
-      - api-prod
-      - api-staging
     networks:
       - smartfleet
+    # No depends_on: Caddy starts before the first deploy, and answers 502 for an API that isn't up.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   api-prod:
     # The build deploy.sh made and recorded in /srv/smartfleet/images.env (pass it with --env-file).
@@ -26,6 +69,9 @@ services:
     restart: unless-stopped
     # A deploy's SIGTERM lets requests in flight finish; a money transaction may wait up to 20 s on a row lock.
     stop_grace_period: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
     env_file:
       - /srv/smartfleet/.env.prod
     environment:
@@ -39,10 +85,14 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ap-southeast-1
+        # AWS_REGION is set in /srv/smartfleet/deploy.env; deploy.sh and sf-compose pass it on.
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
         awslogs-group: /smartfleet/prod
         awslogs-create-group: "true"
         tag: "api-prod"
+        # Slow log delivery must never stall the API: when the buffer is full, lines are dropped.
+        mode: non-blocking
+        max-buffer-size: 4m
 
   api-staging:
     image: ${IMAGE_STAGING:-smartfleet-api:not-deployed}
@@ -51,12 +101,18 @@ services:
     restart: unless-stopped
     # A deploy's SIGTERM lets requests in flight finish; a money transaction may wait up to 20 s on a row lock.
     stop_grace_period: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
     env_file:
       - /srv/smartfleet/.env.staging
     environment:
       - API_PORT=3002
       - NODE_ENV=staging
-      - NODE_OPTIONS=--max-old-space-size=384
+      - NODE_OPTIONS=--max-old-space-size=256
+    # Staging shares the 2 GB server with live: a smaller heap, and a hard memory cap so a test can't
+    # starve the live API.
+    mem_limit: 512m
     expose:
       - "3002"
     networks:
@@ -64,15 +120,20 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ap-southeast-1
+        awslogs-region: ${AWS_REGION:-ap-southeast-1}
         awslogs-group: /smartfleet/staging
         awslogs-create-group: "true"
         tag: "api-staging"
+        mode: non-blocking
+        max-buffer-size: 4m
 
 volumes:
   caddy_data:
   caddy_config:
+  redis_data:
 
 networks:
   smartfleet:
+    # A fixed name, so deploy.sh's one-off containers can join it (docker run --network smartfleet).
+    name: smartfleet
     driver: bridge

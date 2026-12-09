@@ -10,18 +10,30 @@ on:
         description: 'The full 40-character commit SHA to deploy: one that passed CI and was deployed to staging'
         required: true
 
+# Repository variables: AWS_DEPLOY_ROLE_ARN, AWS_REGION and EC2_INSTANCE_ID, as in deploy-staging.yml,
+# and PROD_API_URL (optional) for the public check at the end. No secrets: GitHub's OIDC token replaces
+# stored AWS keys, and Session Manager replaces SSH.
+
 jobs:
   promote:
-    name: Deploy production container on EC2
+    name: Deploy the API and the office website to production
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
+      id-token: write   # GitHub's OIDC token, for AWS
       contents: read
       checks: read
       statuses: read
+    # The deploy role trusts this environment's token (repo:<owner>/<repo>:environment:production).
+    # Required reviewers on it would approve each live deploy, where the GitHub plan offers them (a private
+    # repository needs Enterprise; iam/README.md). Without them, anyone with write access can deploy.
     environment:
       name: production
       url: ${{ vars.PROD_API_URL }}
+    # One deploy at a time on the server: deploy-staging uses the same group.
+    concurrency:
+      group: smartfleet-server
+      cancel-in-progress: false
     # Inputs reach the shell as environment variables only, never pasted into a script.
     env:
       CONFIRM: ${{ inputs.confirm }}
@@ -54,24 +66,30 @@ jobs:
             echo "Commit $SHA has no successful staging deploy (deploy/staging: $state). Deploy it to staging first."; exit 1
           fi
 
-      - name: Write SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/ec2.pem
-          chmod 600 ~/.ssh/ec2.pem
-          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
 
-      - name: Run deploy script on EC2
-        run: |
-          ssh -i ~/.ssh/ec2.pem \
-              -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
-              "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" \
-              "sudo bash /srv/smartfleet/src/infrastructure/aws/deploy.sh prod '$SHA'"
+      - name: Sign in to AWS (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+          # 2 hours, not the default 1: a deploy with a fresh build can outlast 1 hour, and ssm-run.sh must
+          # still read its result. The role's "Maximum session duration" must be 2 hours (iam/README.md).
+          role-duration-seconds: 7200
+
+      # Session Manager Run Command: the server fetches this commit with its read-only deploy key and runs
+      # that commit's deploy.sh (RDS snapshot, migrations, the API, then the office website).
+      - name: Run deploy.sh on the server
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: bash infrastructure/aws/ssm-run.sh "$SHA" "bash infrastructure/aws/deploy.sh prod '$SHA'"
 
       - name: Verify production runs this commit (public URL)
         if: vars.PROD_API_URL != ''
         run: |
-          for i in {1..20}; do
+          for _ in $(seq 1 20); do
             if curl -fsSL "${{ vars.PROD_API_URL }}/api/v1/health" | grep -q "\"version\":\"$SHA\""; then
               echo "prod live at $SHA"; exit 0
             fi

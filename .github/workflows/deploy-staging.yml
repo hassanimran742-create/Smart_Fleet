@@ -1,17 +1,21 @@
 name: Deploy → Staging (AWS EC2)
 
+# Manual only: main still holds old code, so a push to main no longer deploys.
+# Actions → "Deploy → Staging (AWS EC2)" → Run workflow: choose the branch under "Use workflow from",
+# or give a ref. GitHub shows this button only when a file with this name is on the default branch.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Git ref to deploy: a branch, a tag or a full commit SHA (default: the commit this workflow runs on)'
+        description: 'Git ref to deploy: a branch, a tag or a full commit SHA (default: the head of the branch chosen above)'
         required: false
 
-concurrency:
-  group: deploy-staging
-  cancel-in-progress: false
+# Repository variables (Settings → Secrets and variables → Actions → Variables):
+#   AWS_DEPLOY_ROLE_ARN  the role this workflow signs in to (infrastructure/aws/iam/github-deploy-*.json)
+#   AWS_REGION           the server's region (ap-southeast-1 when unset)
+#   EC2_INSTANCE_ID      the server, i-...
+#   STAGING_API_URL, STAGING_WEBSITE_ORIGIN  for the smoke tests (optional)
+# No secrets: GitHub's OIDC token replaces stored AWS keys, and Session Manager replaces SSH.
 
 jobs:
   # One commit for the whole run: CI is checked on it, deploy.sh deploys it, and it is recorded on it.
@@ -21,7 +25,7 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
@@ -43,35 +47,49 @@ jobs:
           wait-interval: 15
 
   deploy:
-    name: Build + restart staging container on EC2
+    name: Deploy the API and the office website to staging
     runs-on: ubuntu-latest
     needs: [resolve, wait-for-ci]
-    timeout-minutes: 60   # t3.micro builds are slow; allow plenty
+    timeout-minutes: 100
+    # The deploy role trusts this environment's token (repo:<owner>/<repo>:environment:staging).
+    environment: staging
+    # One deploy at a time on the server: promote-prod uses the same group.
+    concurrency:
+      group: smartfleet-server
+      cancel-in-progress: false
     permissions:
+      id-token: write   # GitHub's OIDC token, for AWS
       contents: read
       statuses: write
+    env:
+      SHA: ${{ needs.resolve.outputs.sha }}
     steps:
-      - name: Write SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/ec2.pem
-          chmod 600 ~/.ssh/ec2.pem
-          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
 
-      - name: Run deploy script on EC2
-        run: |
-          SHA="${{ needs.resolve.outputs.sha }}"
-          ssh -i ~/.ssh/ec2.pem \
-              -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
-              "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" \
-              "sudo bash /srv/smartfleet/src/infrastructure/aws/deploy.sh staging '$SHA'"
+      - name: Sign in to AWS (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+          # 2 hours, not the default 1: a deploy with a fresh build can outlast 1 hour, and ssm-run.sh must
+          # still read its result. The role's "Maximum session duration" must be 2 hours (iam/README.md).
+          role-duration-seconds: 7200
+
+      # Session Manager Run Command: the server fetches this commit with its read-only deploy key and runs
+      # that commit's deploy.sh (the API, then the office website). The full log stays on the server.
+      - name: Run deploy.sh on the server
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: bash infrastructure/aws/ssm-run.sh "$SHA" "bash infrastructure/aws/deploy.sh staging '$SHA'"
 
       # promote-prod accepts only a commit that carries this status.
       - name: Record the staging deploy on the commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api "repos/${{ github.repository }}/statuses/${{ needs.resolve.outputs.sha }}" \
+          gh api "repos/${{ github.repository }}/statuses/$SHA" \
             -f state=success -f context=deploy/staging -f description="Deployed to staging and healthy" >/dev/null
 
   smoke:
@@ -85,10 +103,10 @@ jobs:
       EXPECTED_VERSION: ${{ needs.resolve.outputs.sha }}
       WEBSITE_ORIGIN: ${{ vars.STAGING_WEBSITE_ORIGIN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'

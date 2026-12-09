@@ -1,0 +1,36 @@
+# Files docker build leaves out of the build context (apps/api/Dockerfile builds from the repo root).
+# A smaller context is a faster build on the server, and no local file or secret ends up in an image.
+#
+# Before you add a path, check the COPY lines of apps/api/Dockerfile. The image needs: package.json,
+# package-lock.json, turbo.json and tsconfig.base.json at the root; apps/api (its src, prisma,
+# scripts, package.json, tsconfig*.json and nest-cli.json); and packages/* (their src, package.json and
+# tsconfig.json). Comments must be on their own lines.
+
+# Version control and CI
+.git
+.github
+
+# Installed and built files: the image installs and builds its own
+**/node_modules
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+**/coverage
+
+# Env files and local settings: never in an image
+**/.env
+**/.env.*
+**/.vscode
+**/.idea
+**/*.log
+**/.DS_Store
+
+# What the API build doesn't read: the other apps, the API's tests, docs, server files, pilot data
+apps/admin-web
+apps/mobile
+apps/api/test
+docs
+infrastructure
+pilot
+scripts
+railway.toml

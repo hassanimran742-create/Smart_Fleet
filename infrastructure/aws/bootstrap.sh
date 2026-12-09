@@ -1,57 +1,118 @@
 #!/bin/bash
-# Smart_Fleet EC2 first-boot bootstrap.
-# Paste this into "User data" when launching the EC2 instance in Phase D.
-# It runs ONCE on first boot as root.
+# Smart Fleet: first-boot setup of the EC2 server (Amazon Linux 2023; t4g Graviton or t3a x86).
+# Paste the whole file into "User data" when you launch the server. It runs once, as root, on first
+# boot. It is safe to run again by hand, as root: bash bootstrap.sh
 #
-# What it does:
-#   1. Updates the OS
-#   2. Installs Docker + Compose v2 plugin
-#   3. Installs AWS CLI v2 and CloudWatch Agent
-#   4. Creates /srv/smartfleet/ layout
-#   5. Enables Docker logging to CloudWatch
+# It installs Docker, the Compose plugin (pinned, checksum checked), git, Amazon Linux's own AWS CLI v2
+# and the CloudWatch agent (memory, swap and disk metrics; the setup and deploy logs); makes a 2 GB swap
+# file; creates /srv/smartfleet and its folders; and installs sf-compose. It starts no app.
+# Log: /srv/smartfleet/bootstrap.log (and /var/log/cloud-init-output.log).
 #
-# It does NOT:
-#   - Create the .env.prod / .env.staging files (you scp those in Phase G)
-#   - Start the API containers (you docker-compose up after env files are placed)
+# It never reboots. Amazon Linux 2023 stays on the release it booted with, so patch it by hand once a
+# month (infrastructure/aws/README.md, "Monthly OS updates").
 
-set -euxo pipefail
+set -euo pipefail
 
-# --- OS updates + base tools ---
-dnf update -y
-dnf install -y docker curl tar gzip jq
+BASE=/srv/smartfleet
+# Docker Compose: https://github.com/docker/compose/releases/tag/v5.8.1
+# The sha256 sums come from that release's checksums.txt.
+COMPOSE_VERSION=v5.8.1
+COMPOSE_SHA256_aarch64=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
+COMPOSE_SHA256_x86_64=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+COMPOSE_PLUGIN=/usr/local/lib/docker/cli-plugins/docker-compose
+SWAP_FILE=/swapfile
+SWAP_MB=2048
+AGENT_CONFIG=/opt/aws/amazon-cloudwatch-agent/etc/smartfleet-agent.json
 
-# --- Docker ---
+mkdir -p "$BASE"
+chmod 0750 "$BASE"
+exec > >(tee -a "$BASE/bootstrap.log") 2>&1
+echo "== smartfleet bootstrap started $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+set -x
+
+# --- Packages. Amazon Linux 2023 ships curl-minimal: installing "curl" would clash with it.
+# --releasever=latest: the newest Amazon Linux release, not only the one this image was made from.
+dnf upgrade -y --releasever=latest
+dnf install -y docker git jq tar gzip findutils util-linux awscli-2 amazon-cloudwatch-agent dnf-utils
+
+# --- Docker. Each long-running container sets its own log rotation (docker-compose.aws.yml).
 systemctl enable --now docker
-usermod -aG docker ec2-user
 
-# --- Docker Compose v2 plugin ---
-mkdir -p /usr/local/lib/docker/cli-plugins
-curl -SL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 \
-  -o /usr/local/lib/docker/cli-plugins/docker-compose
-chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+# --- The Compose plugin, for this server's CPU type: aarch64 on t4g, x86_64 on t3a.
+ARCH=$(uname -m)
+case "$ARCH" in
+  aarch64) COMPOSE_SHA256=$COMPOSE_SHA256_aarch64 ;;
+  x86_64) COMPOSE_SHA256=$COMPOSE_SHA256_x86_64 ;;
+  *) echo "unsupported CPU type: $ARCH"; exit 1 ;;
+esac
+if [ "$(sha256sum "$COMPOSE_PLUGIN" 2>/dev/null | cut -d' ' -f1)" != "$COMPOSE_SHA256" ]; then
+  curl -fsSL --retry 5 -o /tmp/docker-compose \
+    "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$ARCH"
+  echo "$COMPOSE_SHA256  /tmp/docker-compose" | sha256sum -c -
+  install -D -m 0755 /tmp/docker-compose "$COMPOSE_PLUGIN"
+  rm -f /tmp/docker-compose
+fi
+docker compose version
 
-# --- AWS CLI v2 (for ECR login, S3 sync, etc.) ---
-cd /tmp
-curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
-unzip -q awscliv2.zip
-./aws/install
-rm -rf awscliv2.zip aws
+# --- 2 GB of swap: room for the image build next to the two running APIs.
+# https://repost.aws/knowledge-center/ec2-memory-swap-file
+if ! grep -qx "$SWAP_FILE" <<<"$(swapon --show=NAME --noheadings)"; then
+  if [ ! -f "$SWAP_FILE" ]; then
+    dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$SWAP_MB" status=none
+    chmod 0600 "$SWAP_FILE"
+    mkswap "$SWAP_FILE"
+  fi
+  swapon "$SWAP_FILE"
+fi
+grep -q "^$SWAP_FILE " /etc/fstab || echo "$SWAP_FILE none swap defaults 0 0" >> /etc/fstab
+cat > /etc/sysctl.d/90-smartfleet.conf <<'EOF'
+# Swap only under memory pressure: the swap file is a safety net, not working memory.
+vm.swappiness = 10
+# Redis asks for this, so that its background saves can't fail when memory is low.
+vm.overcommit_memory = 1
+EOF
+sysctl --system >/dev/null
 
-# --- CloudWatch Agent ---
-dnf install -y amazon-cloudwatch-agent
+# --- The Smart Fleet folders, and empty settings and env files (filled in by hand; see the README).
+mkdir -p "$BASE/src" "$BASE/site/admin" "$BASE/site/admin-staging" "$BASE/backups" "$BASE/pilot" "$BASE/logs"
+for file in .env.prod .env.staging deploy.env; do
+  [ -e "$BASE/$file" ] || install -m 0600 /dev/null "$BASE/$file"
+done
 
-# Config: ship system journal + Docker container stdout to /smartfleet/system
-cat >/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'JSON'
+# --- sf-compose: docker compose with the server settings and the images deploy.sh recorded.
+# In /usr/local/sbin: a root login shell (sudo -i) has it on its PATH on Amazon Linux 2023 (/etc/profile),
+# but not /usr/local/bin. The link keeps /usr/local/bin/sf-compose working too.
+cat > /usr/local/sbin/sf-compose <<'EOF'
+#!/bin/bash
+# docker compose for Smart Fleet on this server, as root. It reads the server settings (deploy.env,
+# for AWS_REGION) and the images deploy.sh recorded (images.env), as deploy.sh does.
+# Examples: sf-compose ps | sf-compose logs -f api-prod | sf-compose up -d caddy
+set -euo pipefail
+cd /srv/smartfleet
+touch images.env
+set -a
+. ./deploy.env
+set +a
+exec docker compose --env-file images.env -f docker-compose.aws.yml "$@"
+EOF
+chmod 0755 /usr/local/sbin/sf-compose
+ln -sfn /usr/local/sbin/sf-compose /usr/local/bin/sf-compose
+
+# --- The CloudWatch agent: memory, swap and disk metrics, and the setup and deploy logs (30 days).
+# No /var/log/messages: Amazon Linux 2023 keeps system logs in journald.
+# https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-Configuration-File-Details.html
+# https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/start-CloudWatch-Agent-on-premise-SSM-onprem.html
+mkdir -p "$(dirname "$AGENT_CONFIG")"
+cat > "$AGENT_CONFIG" <<'JSON'
 {
-  "agent": {
-    "metrics_collection_interval": 60,
-    "run_as_user": "root"
-  },
+  "agent": { "metrics_collection_interval": 60, "run_as_user": "root" },
   "metrics": {
     "namespace": "Smartfleet/EC2",
+    "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
     "metrics_collected": {
       "mem": { "measurement": ["mem_used_percent"] },
-      "disk": { "measurement": ["used_percent"], "resources": ["/"] }
+      "swap": { "measurement": ["swap_used_percent"] },
+      "disk": { "measurement": ["used_percent"], "resources": ["/"], "drop_device": true }
     }
   },
   "logs": {
@@ -59,14 +120,22 @@ cat >/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'JSON'
       "files": {
         "collect_list": [
           {
-            "file_path": "/var/log/messages",
-            "log_group_name": "/smartfleet/system",
-            "log_stream_name": "{instance_id}/messages"
-          },
-          {
             "file_path": "/var/log/cloud-init-output.log",
             "log_group_name": "/smartfleet/system",
-            "log_stream_name": "{instance_id}/cloud-init"
+            "log_stream_name": "{instance_id}/cloud-init",
+            "retention_in_days": 30
+          },
+          {
+            "file_path": "/srv/smartfleet/bootstrap.log",
+            "log_group_name": "/smartfleet/system",
+            "log_stream_name": "{instance_id}/bootstrap",
+            "retention_in_days": 30
+          },
+          {
+            "file_path": "/srv/smartfleet/logs/deploy-*.log",
+            "log_group_name": "/smartfleet/system",
+            "log_stream_name": "{instance_id}/deploy",
+            "retention_in_days": 30
           }
         ]
       }
@@ -74,22 +143,11 @@ cat >/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'JSON'
   }
 }
 JSON
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c "file:$AGENT_CONFIG"
+systemctl enable amazon-cloudwatch-agent
 
-systemctl enable --now amazon-cloudwatch-agent
-
-# --- Smart_Fleet directory layout ---
-mkdir -p /srv/smartfleet
-chown root:root /srv/smartfleet
-chmod 0750 /srv/smartfleet
-
-# Placeholder for env files; real ones come via scp in Phase G.
-touch /srv/smartfleet/.env.prod /srv/smartfleet/.env.staging
-chmod 0600 /srv/smartfleet/.env.prod /srv/smartfleet/.env.staging
-
-# --- Mark bootstrap as done ---
-echo "smartfleet-bootstrap-complete $(date -u +%Y-%m-%dT%H:%M:%SZ)" > /srv/smartfleet/bootstrap.log
-
-echo "[bootstrap] Done. Next steps:"
-echo "  1. scp Caddyfile + docker-compose.aws.yml to /srv/smartfleet/"
-echo "  2. Edit /srv/smartfleet/.env.prod and .env.staging"
-echo "  3. cd /srv/smartfleet && docker compose -f docker-compose.aws.yml up -d"
+set +x
+echo "smartfleet-bootstrap-complete $(date -u +%Y-%m-%dT%H:%M:%SZ) arch=$ARCH compose=$COMPOSE_VERSION"
+echo "Next (infrastructure/aws/README.md, Fresh start): reboot once if the kernel was updated"
+echo "(dnf needs-restarting -r), add the deploy key, clone the repo to $BASE/src, copy the compose"
+echo "file and the Caddyfile, and fill in deploy.env, .env.prod and .env.staging."

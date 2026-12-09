@@ -9,6 +9,9 @@ RUN npm install
 
 FROM node:20-alpine AS build
 WORKDIR /workspace
+# tsc and nest build need more than V8's default heap on a 2 GB server; Node's docs suggest 1536 MB
+# there. This stage only: the running API gets its heap from docker-compose.aws.yml (NODE_OPTIONS).
+ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY --from=deps /workspace/node_modules ./node_modules
 COPY . .
 # Build shared workspace packages first so apps/api can resolve them
