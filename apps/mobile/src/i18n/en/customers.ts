@@ -127,8 +127,8 @@ export const customers = {
 
   /** The stand-in map (components/MapStub.tsx) for a build without the map. */
   map: {
-    unavailable: 'Map preview unavailable',
-    unavailableBody: 'Use the search above to set the delivery spot. The map comes back in a later app update.',
+    unavailable: 'No map in this app',
+    unavailableBody: 'Search for the place above, or tap “Use my location” at the spot.',
     selected: '{{label}} · {{lat}}, {{lng}}',
     selectedDefault: 'Selected spot',
   },

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Linking, StyleSheet, View } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { MAPS_ENABLED, Marker } from '../../components/AppMap';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ORDER_CANCEL_REASONS,
@@ -210,7 +210,8 @@ function OrderBody({
 
       <FactsCard order={order} visit={visit} />
 
-      {order.stage === 'ON_THE_WAY' ? <TrackingCard order={order} /> : null}
+      {/* An APK without the map shows no tracking card (nor polls for it): the stub has nothing to show. */}
+      {order.stage === 'ON_THE_WAY' && MAPS_ENABLED ? <TrackingCard order={order} /> : null}
 
       {order.cancel.allowed ? (
         <Button

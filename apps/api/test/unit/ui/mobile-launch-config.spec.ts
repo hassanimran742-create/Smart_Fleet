@@ -3,10 +3,13 @@
  * §3.1). app.config.ts is run here as `expo prebuild` and `expo config` run it: with the build's
  * environment variables set, reading its default export.
  */
+import * as fs from 'fs';
 import * as path from 'path';
 import type { ExpoConfig } from '@expo/config-types';
 
-const CONFIG_FILE = path.resolve(__dirname, '..', '..', '..', '..', 'mobile', 'app.config.ts');
+const MOBILE = path.resolve(__dirname, '..', '..', '..', '..', 'mobile');
+const MOBILE_SRC = path.join(MOBILE, 'src');
+const CONFIG_FILE = path.join(MOBILE, 'app.config.ts');
 
 /** Every variable app.config.ts reads, cleared before each load so the machine's own never leak in. */
 const BUILD_VARS = [
@@ -128,5 +131,49 @@ describe('Phone apps: Android production settings', () => {
       { type: 'property', key: 'hermesEnabled', value: 'true' },
       { type: 'property', key: 'android.minSdkVersion', value: '26' },
     ]);
+  });
+});
+
+/** Every .ts/.tsx file under `dir`, relative to apps/mobile/src with forward slashes. */
+function sourceFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return /\.tsx?$/.test(entry.name) ? [path.relative(MOBILE_SRC, full).split(path.sep).join('/')] : [];
+  });
+}
+
+describe('Phone apps: the shop app without a Maps key shows a card, never the crashing map', () => {
+  const shop: BuildEnv = { APP_VARIANT: 'distributor' };
+
+  it('extra.mapsEnabled is true only when the shop build writes a Maps key into its manifest', () => {
+    const withKey = loadConfig({ ...shop, GOOGLE_MAPS_ANDROID_API_KEY: 'test-key' });
+    expect(withKey.extra?.mapsEnabled).toBe(true);
+    expect(withKey.android?.config?.googleMaps?.apiKey).toBe('test-key');
+    expect(loadConfig(shop).extra?.mapsEnabled).toBe(false);
+    expect(loadConfig({ ...shop, GOOGLE_MAPS_ANDROID_API_KEY: ' ' }).extra?.mapsEnabled).toBe(false);
+    expect(loadConfig({ ...shop, GOOGLE_MAPS_ANDROID_API_KEY: 'test-key', SF_NO_MAP: '1' }).extra?.mapsEnabled).toBe(false);
+    // The driver app's manifest never has the key.
+    const driver = loadConfig({ APP_VARIANT: 'driver', GOOGLE_MAPS_ANDROID_API_KEY: 'test-key' });
+    expect(driver.extra?.mapsEnabled).toBe(false);
+    expect(driver.android?.config).toBeUndefined();
+  });
+
+  it('only AppMap imports react-native-maps, and it draws the real map only when the build says so', () => {
+    const importers = sourceFiles(MOBILE_SRC).filter((file) =>
+      /from 'react-native-maps'|require\('react-native-maps'\)/.test(fs.readFileSync(path.join(MOBILE_SRC, file), 'utf8')),
+    );
+    expect(importers).toEqual(['components/AppMap.tsx']);
+    const appMap = fs.readFileSync(path.join(MOBILE_SRC, 'components', 'AppMap.tsx'), 'utf8');
+    expect(appMap).toMatch(/Constants\.expoConfig\?\.extra\?\.mapsEnabled === true/);
+    expect(appMap).toMatch(/\(MAPS_ENABLED \? RealMapView : StubMapView\)/);
+    expect(appMap).toMatch(/\(MAPS_ENABLED \? RealMarker : StubMarker\)/);
+    for (const screen of ['screens/distributor/shared/LocationPicker.tsx', 'screens/distributor/OrderDetailScreen.tsx']) {
+      expect(fs.readFileSync(path.join(MOBILE_SRC, screen), 'utf8')).toMatch(/^import MapView, \{[^}]*\bMarker\b[^}]*\} from '(\.\.\/)+components\/AppMap';$/m);
+    }
+    // The order's tracking card (and its polling) shows only with the real map.
+    expect(fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'distributor', 'OrderDetailScreen.tsx'), 'utf8')).toMatch(
+      /order\.stage === 'ON_THE_WAY' && MAPS_ENABLED \? <TrackingCard/,
+    );
   });
 });

@@ -6,8 +6,9 @@ import { colors, Icon, ltr, radius, space, Text } from '../ui';
 /**
  * A stand-in for react-native-maps, for a build whose binary can't show the native map (an APK built
  * without the Google Maps key crashes on MapView). It has the same names (default `MapView`, `Marker`,
- * `animateToRegion`), so a screen switches with one import line. The shop screens use the real map,
- * which the 0.1.0 distributor APK carries; nothing imports this file today.
+ * `animateToRegion`) and takes the props the screens pass, so AppMap.tsx hands it to the screens in
+ * place of the real map when the build has no key. Only the delivery-spot picker shows it: the order's
+ * tracking card is hidden without a map.
  */
 
 export interface Region {
@@ -17,11 +18,19 @@ export interface Region {
   longitudeDelta?: number;
 }
 
+/** react-native-maps' `MapPressEvent` and `MarkerDragStartEndEvent`, as far as the screens read them. */
+export interface MapCoordinateEvent {
+  nativeEvent: { coordinate: { latitude: number; longitude: number } };
+}
+
 export interface MapViewProps {
   initialRegion?: Region;
   region?: Region;
   style?: StyleProp<ViewStyle>;
-  onPress?: (event: { nativeEvent: { coordinate: { latitude: number; longitude: number } } }) => void;
+  /** Never called: the card has no map to tap. */
+  onPress?: (event: MapCoordinateEvent) => void;
+  /** Ignored (the real map's Google Maps buttons). */
+  toolbarEnabled?: boolean;
   children?: ReactNode;
 }
 
@@ -53,6 +62,11 @@ export interface MarkerProps {
   coordinate: { latitude: number; longitude: number };
   title?: string;
   description?: string;
+  /** Ignored: the stub's marker is a line of text. */
+  pinColor?: string;
+  /** Ignored, with `onDragEnd`: there is no pin to drag. */
+  draggable?: boolean;
+  onDragEnd?: (event: MapCoordinateEvent) => void;
 }
 
 /** The chosen spot as text: "Delivery spot · 31.5204, 74.3587". */

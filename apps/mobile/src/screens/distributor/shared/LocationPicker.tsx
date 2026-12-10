@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, type MapPressEvent, type MarkerDragStartEndEvent } from 'react-native-maps';
+import MapView, { Marker, type MapPressEvent, type MarkerDragStartEndEvent } from '../../../components/AppMap';
 import * as Location from 'expo-location';
 import { Button, colors, Field, Icon, layout, radius, sizes, space, Text } from '../../../ui';
 import { CostLine, roundPin, type CostPanelState, type Pin } from './CostPanel';

@@ -24,9 +24,10 @@ function refuseImpossibleReleaseConfig(): void {
     problems.push(`EXPO_PUBLIC_API_BASE_URL must be an https:// address (it is ${apiBaseUrl ? `"${apiBaseUrl}"` : 'not set'})`);
   }
   // The Maps key goes into the APK's manifest, so only a native build (prebuild and Gradle; the APK
-  // build script sets SF_NATIVE_BUILD=1) needs it. The shop app's map screens crash without one.
+  // build script sets SF_NATIVE_BUILD=1) needs it. Without one the shop app has no map (AppMap shows a
+  // card), which must be a choice (SF_NO_MAP=1), not a forgotten key.
   if (process.env.SF_NATIVE_BUILD === '1' && appVariant === 'distributor' && !googleMapsKey && process.env.SF_NO_MAP !== '1') {
-    problems.push('the shop app has no GOOGLE_MAPS_ANDROID_API_KEY: set it, or set SF_NO_MAP=1 to build without the map on purpose');
+    problems.push('the shop app has no GOOGLE_MAPS_ANDROID_API_KEY: set it, or set SF_NO_MAP=1 to build without the map on purpose (the screens then show a card instead of the map)');
   }
   if (problems.length > 0) {
     throw new Error(`app.config.ts refuses this ${env} build:\n- ${problems.join('\n- ')}`);
@@ -89,10 +90,10 @@ const config: ExpoConfig = {
     // No Android backup of the app's data: the saved sign-in (SecureStore) can't be read after a restore
     // to another phone anyway, and nothing else on the phone is worth restoring. Expo's default is true.
     allowBackup: false,
-    // Google Maps SDK for Android — needed for the distributor app's location
-    // picker (AddClient, PlaceOrder, TrackOrder). Maps SDK display is free of
-    // charge; key is restricted to package + SHA-1 at the Google Cloud Console.
-    // Provided as an EAS secret named GOOGLE_MAPS_ANDROID_API_KEY.
+    // Google Maps SDK for Android, for the shop app's map (the delivery-spot picker on Add customer and
+    // New address, and the order's tracking card). The key (GOOGLE_MAPS_ANDROID_API_KEY, given to the
+    // native build, never committed) is restricted to the package and the signing key's SHA-1 in Google
+    // Cloud. An empty key leaves it out of the manifest; `extra.mapsEnabled` below then shows the MapStub.
     config: isDriver
       ? undefined
       : {
@@ -104,6 +105,10 @@ const config: ExpoConfig = {
   extra: {
     apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:3000/api/v1',
     variant,
+    // True only when this build writes a Maps key into the shop app's manifest (SF_NO_MAP=1 builds
+    // without the map on purpose). src/components/AppMap.tsx shows the real map only then: the native
+    // MapView crashes the app without a key.
+    mapsEnabled: !isDriver && googleMapsKey !== '' && process.env.SF_NO_MAP !== '1',
   },
   plugins: [
     ['expo-camera', { recordAudioAndroid: false }],
