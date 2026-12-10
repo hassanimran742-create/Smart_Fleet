@@ -74,7 +74,7 @@ EOF
 sysctl --system >/dev/null
 
 # --- The Smart Fleet folders, and empty settings and env files (filled in by hand; see the README).
-mkdir -p "$BASE/src" "$BASE/site/admin" "$BASE/site/admin-staging" "$BASE/backups" "$BASE/pilot" "$BASE/logs"
+mkdir -p "$BASE/src" "$BASE/site/admin" "$BASE/site/admin-staging" "$BASE/site/apex/app" "$BASE/backups" "$BASE/pilot" "$BASE/logs"
 for file in .env.prod .env.staging deploy.env; do
   [ -e "$BASE/$file" ] || install -m 0600 /dev/null "$BASE/$file"
 done

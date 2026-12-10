@@ -29,7 +29,9 @@
 #      before), prune old build cache, keep this script's newest 5 pre-deploy snapshots, and keep
 #      the API logs 30 days in CloudWatch.
 # The website: build apps/admin-web for this environment in a throwaway node container, then switch
-# /srv/smartfleet/site/<admin|admin-staging>/current to the new build in one step.
+# /srv/smartfleet/site/<admin|admin-staging>/current to the new build in one step. A live deploy then
+# copies the public site (infrastructure/aws/site: the company page and the app download page) into
+# /srv/smartfleet/site/apex, leaving the APKs there as they are.
 #
 # Needs on the server (infrastructure/aws/README.md, "Fresh start on a new AWS account"):
 #   - bootstrap.sh has run (Docker, Compose, git, the AWS CLI, swap, the folders);
@@ -173,6 +175,38 @@ publish_site() {
   rm -rf "$work"
 }
 
+# The public site on the bare domain (live deploys only): the company page at / and the Android
+# download page at /app/, from infrastructure/aws/site at $FULL_SHA, copied into $BASE/site/apex
+# (docker-compose.aws.yml mounts it; the Caddyfile's $DOMAIN block serves it). It only adds and
+# replaces files, never deletes one, and never touches an .apk: the APKs are put in
+# $BASE/site/apex/app/ by hand (DEPLOY_RUNBOOK.md) and are never in the repo.
+publish_apex() {
+  local dest="$BASE/site/apex"
+  local work="$BASE/tmp/apex-$ENV"
+  local rel
+  rm -rf "$work"
+  mkdir -p "$work" "$dest/app" || return 1
+  git -C "$REPO_DIR" archive "$FULL_SHA" infrastructure/aws/site | tar -x -C "$work" || return 1
+  if [ ! -f "$work/infrastructure/aws/site/index.html" ] || [ ! -f "$work/infrastructure/aws/site/app/index.html" ]; then
+    echo "==> [$ENV] warning: infrastructure/aws/site has no index.html or app/index.html; the public site is unchanged"
+    rm -rf "$work"
+    return 1
+  fi
+  # Each file goes in under a temporary name, then is renamed over the old one: Caddy serves the old
+  # page or the new one, never half a file.
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    install -D -m 0644 "$work/infrastructure/aws/site/$rel" "$dest/$rel.new" || return 1
+    mv -f "$dest/$rel.new" "$dest/$rel" || return 1
+  done < <(cd "$work/infrastructure/aws/site" && find . -type f ! -name '*.apk' -print0)
+  chmod a+rx "$dest" "$dest/app"
+  rm -rf "$work"
+  if ! grep -qxF "$DOMAIN {" "$BASE/Caddyfile" 2>/dev/null; then
+    echo "==> [$ENV] warning: $BASE/Caddyfile has no '$DOMAIN {' block: copy the repo's Caddyfile and match DOMAIN"
+  fi
+  echo "==> [$ENV] public site updated: https://$DOMAIN/ and https://$DOMAIN/app/ (the APKs in $dest/app/ are unchanged)"
+}
+
 # Removes smartfleet-api images beyond the newest $KEEP_IMAGES. Never one a container uses or
 # images.env names, nor the one this service ran before this deploy: a quick rollback reuses it.
 prune_images() {
@@ -248,6 +282,7 @@ echo "==> [$ENV] at commit $FULL_SHA"
 
 if [ "$PART" = site ]; then
   publish_site
+  if [ "$ENV" = prod ]; then publish_apex || echo "==> [$ENV] warning: the public site at https://$DOMAIN/ was not updated"; fi
   exit 0
 fi
 
@@ -343,5 +378,6 @@ keep_logs
 if [ "$PART" = all ]; then
   echo "==> [$ENV] the API is live; now the office website (if only this part fails: deploy.sh $ENV $FULL_SHA site)"
   publish_site
+  if [ "$ENV" = prod ]; then publish_apex || echo "==> [$ENV] warning: the public site at https://$DOMAIN/ was not updated"; fi
 fi
 echo "==> [$ENV] done at commit $FULL_SHA"

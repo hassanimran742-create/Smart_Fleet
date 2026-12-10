@@ -9,7 +9,8 @@
 # The domain is smartfleetpk.com, as in DOMAIN in /srv/smartfleet/deploy.env. For another domain, change
 # both: sed -i 's/smartfleetpk\.com/<your domain>/g' /srv/smartfleet/Caddyfile (deploy.sh warns when they
 # differ). sed -i writes a new file, which a running Caddy doesn't see: then `sf-compose restart caddy`.
-# All four names must point at the server's Elastic IP before Caddy starts.
+# All five names (api., staging., admin., admin-staging. and the bare domain) must point at the server's
+# Elastic IP before Caddy starts.
 #
 # The hosts the apps call: eas.json and the website build use https://api.smartfleetpk.com (prod)
 # and https://staging.smartfleetpk.com (staging). From Inc 2 the same hosts serve the customer's
@@ -126,6 +127,29 @@ admin.smartfleetpk.com {
 admin-staging.smartfleetpk.com {
 	root * /srv/site/admin-staging/current
 	import office_website
+}
+
+# The public site on the bare domain (docker-compose.aws.yml mounts /srv/smartfleet/site/apex):
+#   /        the company page (infrastructure/aws/site/index.html);
+#   /app/    the Android download page (site/app/index.html) and the APKs next to it (shop.apk, driver.apk).
+# deploy.sh copies the pages from the repo on every live deploy; the APKs are put in
+# /srv/smartfleet/site/apex/app/ by hand (DEPLOY_RUNBOOK.md) and are never in the repo. Old phones open
+# APP_UPDATE_URL, https://smartfleetpk.com/app/. no-cache under /app/: a replaced APK or page is fetched
+# again, never an old copy. The APK type is a named matcher: Caddy reads `header *.apk` as a header
+# called "*.apk", and a path like /*.apk never matches /app/shop.apk (in a path pattern, slashes count).
+smartfleetpk.com {
+	root * /srv/site/apex
+	redir /app /app/ 308
+	header /app/* Cache-Control "no-cache"
+	@apk path *.apk
+	header @apk Content-Type application/vnd.android.package-archive
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	file_server
 }
 
 # When a short link domain is chosen (CUSTOMER_PAGE §5), it serves only the link page and a robots.txt

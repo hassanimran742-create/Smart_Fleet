@@ -48,6 +48,9 @@ services:
       # at the new build. Caddy sees the switch at once because it mounts the folder, not the build.
       - /srv/smartfleet/site/admin:/srv/site/admin:ro
       - /srv/smartfleet/site/admin-staging:/srv/site/admin-staging:ro
+      # The public site on the bare domain: the company page at / and the Android download page and
+      # APKs at /app/ (deploy.sh copies the pages; the APKs are put in site/apex/app/ by hand).
+      - /srv/smartfleet/site/apex:/srv/site/apex:ro
       # The certificates. Never delete this volume: Let's Encrypt allows only a few new certificates a week.
       - caddy_data:/data
       - caddy_config:/config
