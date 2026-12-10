@@ -74,18 +74,19 @@ The phones: the launch apps are new Android APKs, version 1.0.0, installed from 
   Never a file whose name ends in `-staging.apk` or `-REHEARSAL.apk`. A staging APK talks to the staging server and is signed with the staging key, a rehearsal APK with a throwaway key, under the same package names: a phone that installed either can't take the live APK over it ("App not installed"), so putting it right means deleting the app on each of those phones.
 - With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager), download it next to the served file as `<name>.apk.new`, check it, and only then put it in place:
   ```bash
-  set -e
-  cd /srv/smartfleet/site/apex/app
-  curl -fsS -o shop.apk.new "<the presigned link>"
-  # 1. The bytes the build made: the 64 hex digits from distributor-<version>-<sha7>.apk.sha256.
-  echo "<sha256 from the build's .sha256>  shop.apk.new" | sha256sum -c -
-  # 2. The app inside: the live server and the shop app (python3 comes with Amazon Linux 2023).
-  python3 -c 'import json,sys,zipfile;e=json.loads(zipfile.ZipFile(sys.argv[1]).read("assets/app.config"))["extra"];sys.exit(0 if e["apiBaseUrl"]=="https://api.smartfleetpk.com/api/v1" and e["variant"]==sys.argv[2] else 1)' shop.apk.new distributor
-  echo "shop.apk.new: the live shop app"
-  # 3. In one step: a phone never gets half a file.
-  mv -f shop.apk.new shop.apk
+  ( set -e
+    cd /srv/smartfleet/site/apex/app
+    curl -fsS -o shop.apk.new "<the presigned link>"
+    # 1. The bytes the build made: the 64 hex digits from distributor-<version>-<sha7>.apk.sha256.
+    echo "<sha256 from the build's .sha256>  shop.apk.new" | sha256sum -c -
+    # 2. The app inside: the live server and the shop app (python3 comes with Amazon Linux 2023).
+    python3 -c 'import json,sys,zipfile;e=json.loads(zipfile.ZipFile(sys.argv[1]).read("assets/app.config"))["extra"];sys.exit(0 if e["apiBaseUrl"]=="https://api.smartfleetpk.com/api/v1" and e["variant"]==sys.argv[2] else 1)' shop.apk.new distributor
+    echo "shop.apk.new: the live shop app"
+    # 3. In one step: a phone never gets half a file.
+    mv -f shop.apk.new shop.apk
+  )
   ```
-  `set -e` stops at the first failed check, before the `mv`: the served `shop.apk` is untouched. Then `rm -f shop.apk.new` and find out why (usually the wrong file was uploaded). The same for `driver.apk`, with `driver-<version>-<sha7>.apk.sha256` and `driver.apk.new driver`. Then delete the S3 copies and their versions. The page and the APKs are served `no-cache`, so phones never get an old copy.
+  Paste the whole block, brackets included. `set -e` stops it at the first failed check, before the `mv`: the served `shop.apk` is untouched. The brackets run it in a child shell, so a failed check ends only that, never the Session Manager session, and `set -e` and the `cd` don't stay on afterwards. Then `rm -f /srv/smartfleet/site/apex/app/shop.apk.new` and find out why (usually the wrong file was uploaded). The same for `driver.apk`, with `driver-<version>-<sha7>.apk.sha256` and `driver.apk.new driver`. Then delete the S3 copies and their versions. The page and the APKs are served `no-cache`, so phones never get an old copy.
 - Update the version on `app/index.html` (in the repo) with each new APK, and deploy live.
 - The ops bucket's `app/` holds the APKs only for those minutes: the server role can't read it, which is why the link is presigned.
 
