@@ -681,9 +681,17 @@ Then, as soon as the Elastic IP exists (Step 14):
 7. In the hosted zone, **Create record**, five **A** records pointing at the Elastic IP, TTL 300: `api`,
    `staging`, `admin`, `admin-staging`, and the bare domain (leave **Record name** empty), which serves the
    public site and the Android download page.
-8. The domain sends no email, so tell other servers to refuse mail that claims to come from it: `MX` `0 .`,
-   `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Replace them if email is added later
-   (for example the contact address on the company page, `hello@<domain>`, needs a mail provider's records).
+8. Email. The company page gives `hello@<domain>` as its only contact, and an AWS Activate application points
+   at that page, so the address must receive mail **before the page is shown to anyone**. One of:
+   - **A mail provider for `hello@`** (the owner chooses it; forwarding to a mailbox the owner reads is
+     enough). Publish only that provider's records: its `MX`, its SPF `TXT` and its DKIM records, and `TXT`
+     on `_dmarc` `"v=DMARC1; p=none"` until its DKIM passes, then `p=quarantine`. Check: a mail from an
+     outside mailbox to `hello@<domain>` arrives.
+   - **No mail at all.** Tell other servers to refuse mail that claims to come from the domain: `MX` `0 .`,
+     `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Mail to `hello@` then bounces at
+     once, so first change the contact in `infrastructure/aws/site/index.html` to one the owner reads, and
+     deploy live.
+   Never both: a null `MX` (`0 .`) next to a provider's `MX` breaks the provider's mail.
 9. Check each name from two public resolvers, for example `nslookup api.<domain> 1.1.1.1` and
    `nslookup api.<domain> 8.8.8.8`. All five must return the Elastic IP before Caddy starts.
    - If Let's Encrypt can't reach the server, Caddy retries with longer and longer waits.
@@ -805,7 +813,8 @@ The deploy steps live in the repo docs. This guide only points to them and lists
 7. **The public site**: `https://<domain>/` is a one-page company page (what Smart Fleet does, the contact
    address `hello@<domain>`), which also serves as the company website an AWS Activate credit application asks
    for; `https://<domain>/app/` is the download page. Both come from `infrastructure/aws/site/` with each live
-   deploy.
+   deploy. **Before the AWS Activate application** (or any other use of the page), Step 21 item 8's mail check
+   passes: a test mail to `hello@<domain>` arrives, or the page names another contact.
 8. Then Step 20 (uptime check and the web check), the off-site dump (`infrastructure/aws/README.md`), and
    `GO_LIVE_CHECKLIST.md`, including the restore drill.
 
