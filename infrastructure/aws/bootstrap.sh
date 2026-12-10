@@ -150,5 +150,5 @@ systemctl enable amazon-cloudwatch-agent
 set +x
 echo "smartfleet-bootstrap-complete $(date -u +%Y-%m-%dT%H:%M:%SZ) arch=$ARCH compose=$COMPOSE_VERSION"
 echo "Next (infrastructure/aws/README.md, Fresh start): reboot once if the kernel was updated"
-echo "(dnf needs-restarting -r), add the deploy key, clone the repo to $BASE/src, copy the compose"
-echo "file and the Caddyfile, and fill in deploy.env, .env.prod and .env.staging."
+echo "(dnf needs-restarting -r), clone the repo to $BASE/src over HTTPS, copy the compose file and the"
+echo "Caddyfile, and fill in deploy.env, .env.prod and .env.staging."

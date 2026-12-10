@@ -4,8 +4,8 @@
 # no open port, no AWS keys stored in GitHub.
 #
 # Usage: ssm-run.sh <full commit sha> "<command>"
-#   On the server, as root, it takes the deploy lock, fetches the commit into /srv/smartfleet/src with
-#   the server's read-only deploy key, checks it out, and runs the command there. So the deploy.sh of
+#   On the server, as root, it takes the deploy lock, fetches the commit into /srv/smartfleet/src (over
+#   HTTPS: the repository is public), checks it out, and runs the command there. So the deploy.sh of
 #   that commit is the one that runs, for example:
 #     ssm-run.sh "$SHA" "bash infrastructure/aws/deploy.sh staging '$SHA'"
 #

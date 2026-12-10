@@ -52,7 +52,7 @@ this table first, then use the new value in every step.
 | Setting | Default | Also set in |
 |---|---|---|
 | `<domain>` | The owner's domain. The repo's example is `smartfleetpk.com`. | DNS; `DOMAIN` in `deploy.env` (the website builds use it); `infrastructure/aws/Caddyfile`; the env files (`PUBLIC_LINK_BASE_URL`, `CORS_ORIGINS`); `apps/mobile/eas.json` |
-| Hostnames | `api.<domain>`, `staging.<domain>`, `admin.<domain>`, `admin-staging.<domain>` | DNS, Caddyfile, env files |
+| Hostnames | `api.<domain>`, `staging.<domain>`, `admin.<domain>`, `admin-staging.<domain>`, and the bare `<domain>` (the public site: the company page at `/`, the Android download page at `/app/`) | DNS, Caddyfile, env files (`APP_UPDATE_URL=https://<domain>/app/`) |
 | Region | `ap-southeast-1`, Asia Pacific (Singapore) | every step; `AWS_REGION` in `deploy.env` (the compose file takes the log region from it); `S3_REGION` and the bucket names in the env files; the ARNs in `infrastructure/aws/iam/*.json`; the GitHub variable `AWS_REGION` |
 | Zone | `ap-southeast-1a`. Pick one zone and use it for both the server and the database. | Steps 12 and 13 |
 | Setup | Option A: one server plus an RDS database | Part 3. For Option B see Part 10. |
@@ -272,7 +272,7 @@ https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-new-instanc
 |---|---|---|---|
 | `smartfleet-files-prod` | live photos and day-end sheets | **Enable** | yes |
 | `smartfleet-files-staging` | test files | **Disable** | no |
-| `smartfleet-ops` | spare: copies and backups made by hand (nothing uses it at launch; the server builds the website itself) | **Enable** | yes |
+| `smartfleet-ops` | `backups/`: the weekly encrypted database copy (`offsite-dump.sh`; the server may only add files there). `app/` and `pilot/`: APKs and setup files on their way to the server, for minutes, through short-lived links (no SSH) | **Enable** | yes |
 
 For each bucket:
 1. Bucket namespace: choose the **account regional namespace**. The console adds
@@ -351,9 +351,13 @@ https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html
      on those snapshots only, and the read-only `rds:DescribeDBSnapshots` to wait for one and find old ones.
 5. Replace `<ACCOUNT_ID>` (the 12-digit account ID) and `<DB_INSTANCE_ID>` (`smartfleet-db`). **Next** → name
    `smartfleet-server` → **Create policy**.
+6. A second inline policy, the same way: paste `infrastructure/aws/iam/server-offsite-dump-policy.json`, replace
+   `<ACCOUNT_ID>` → name `smartfleet-offsite-dump`. It allows only `s3:PutObject` under `backups/` in the ops
+   bucket, for the weekly encrypted database copy (`offsite-dump.sh`). Check with the IAM policy simulator:
+   `s3:PutObject` on `<ops bucket>/backups/x` is allowed, on `<ops bucket>/other/x` it is denied.
 
-This role has no S3 permission: it can't touch the app's file buckets, and containers can't borrow it
-(Step 13).
+The role can't touch the app's file buckets, and can only add files under `backups/` in the ops bucket: it
+can't list, read or delete them. Containers can't borrow it (Step 13).
 
 Docs: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html
 
@@ -461,7 +465,18 @@ Docs: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/working-with-eips.html
 
 ### Step 15. The first shell, and checks
 
-**EC2 → Instances** → select `smartfleet-server` → **Connect** → **Session Manager** → **Connect**. A terminal
+**From the lead's PC instead (Run Command).** Steps 15 and 16, and the server prep, can also run as scripts
+through Run Command, with no browser shell: put the commands in a file, turn it into Run Command parameters with
+`jq` (strip Windows line endings first), send it with `aws ssm send-command --document-name AWS-RunShellScript`,
+and read the result with `aws ssm get-command-invocation`. Rules for these scripts:
+- no `-it`, no `psql` prompt, no editor: Run Command has no keyboard. `psql` takes the password from
+  `PGPASSWORD`, read from Parameter Store inside the script (`aws ssm get-parameter --with-decryption`);
+- never print a secret: Run Command keeps the output in its history. Print counts, not values;
+- start with `set -u`, not `set -eu`, where a command is expected to fail: the container check below *should*
+  time out (exit 28), and `cloud-init status --wait` returns non-zero on a degraded boot. Write
+  `... || echo "exit=$? (28 = good)"` and `cloud-init status --wait || echo "cloud-init exit=$?"`.
+
+In the browser: **EC2 → Instances** → select `smartfleet-server` → **Connect** → **Session Manager** → **Connect**. A terminal
 opens in the browser as `ssm-user`. If Session Manager isn't ready, wait 5-10 minutes, then check the role is
 attached and the server has a public address.
 
@@ -488,7 +503,10 @@ Docs: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manag
 
 ### Step 16. The staging database, and the PostGIS check
 
-In the root shell on the server (`<rds-endpoint>` is the endpoint from Step 12):
+In the root shell on the server (`<rds-endpoint>` is the endpoint from Step 12). Through Run Command, run the
+same SQL with `psql -v ON_ERROR_STOP=1 -tAc "<sql>"` in `postgres:16-alpine`, with `-e PGPASSWORD` taken from
+Parameter Store (`/smartfleet/db/MASTER_PASSWORD`) inside the script, and print only `postgis_full_version()` and
+`SHOW ssl`:
 
 ```bash
 docker run --rm -it postgres:16-alpine psql \
@@ -581,7 +599,7 @@ Then the alarms: **CloudWatch → Alarms → All alarms → Create alarm → Sel
 | `sf-db-free-storage` | **RDS → Per-Database Metrics** → `FreeStorageSpace` (smartfleet-db) | Minimum, 5 minutes | < 4000000000 (bytes, about 4 GB) | 1 out of 1 | treat as missing |
 | `sf-db-cpu` | **RDS → Per-Database Metrics** → `CPUUtilization` (smartfleet-db) | Average, 5 minutes | > 80 | 3 out of 3 | treat as missing |
 
-- Six alarms here plus the uptime alarm (Step 20) fit inside the free 10.
+- Six alarms here plus the two of Step 20 (uptime, web check) and the API error alarm fit inside the free 10.
 - `sf-server-cpu-charged` means the server ran above its included CPU for long enough to be charged
   ($0.04 per vCPU-hour).
 - The memory and disk metrics appear a few minutes after the CloudWatch agent starts. If they don't, check
@@ -614,14 +632,20 @@ Uptime, with a Route 53 health check (about $1 a month for the HTTPS option; the
 Each check request writes one short line to the API log. With three regions that stays far inside the free
 5 GB of logs.
 
-Certificates:
-6. HTTPS health checks don't validate certificates, so they don't catch an expiring one. Sign up for a free
-   certificate-expiry monitor. Let's Encrypt suggests Red Sift Certificates Lite, free for up to 250
-   certificates.
-7. Add `api.<domain>`, `staging.<domain>`, `admin.<domain>` and `admin-staging.<domain>`. Send its alerts to
-   the alert mailbox.
+Certificates, with the server's own web check (mandatory):
+6. HTTPS health checks don't validate certificates ("checks don't fail if a certificate is invalid or
+   expired"), so they don't catch an expiring one. The server checks itself instead: install `web-check.sh` and
+   its hourly timer (`infrastructure/aws/README.md`, "Web check"). Each hour it checks the certificate (14 days
+   or more left) and the HTTPS answer of all five names, and sends `Smartfleet/Web WebCheckOK` (1 = all good).
+7. The alarm: **CloudWatch → Alarms → Create alarm → Select metric** → **Smartfleet/Web** → **Metrics with no
+   dimensions** → `WebCheckOK`. **Statistic** **Minimum**, **Period** **1 hour**. **Lower than** **1**. **Datapoints
+   to alarm** **1 out of 1**. **Missing data** **treat as bad (breaching)**, so a stopped timer or a server that is
+   down alarms too. Notification **In alarm** → `smartfleet-alerts`. **Name** `sf-web-check`. The metric appears
+   after the first run.
+8. Check: `systemctl start sf-web-check.service` on the server; within the hour the alarm moves to **OK**.
 
-Caddy renews certificates by itself, well before they expire. This watch catches the day it doesn't.
+Caddy renews certificates by itself, well before they expire. This check catches the day it doesn't (a DNS or
+registrar change, port 80 closed, a rate limit). It needs no outside account.
 
 Docs: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-creating-values.html ,
 https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-determining-health-of-endpoints.html ,
@@ -632,30 +656,46 @@ https://letsencrypt.org/2025/06/26/expiration-notification-service-has-ended/
 
 ## Part 6. DNS and GitHub
 
-### Step 21. DNS
+### Step 21. DNS (a Route 53 hosted zone)
 
-The day before the switch (at least one old TTL before it):
-1. In the DNS host, set the TTL of `api`, `staging`, `admin` and `admin-staging` to **300** seconds, where
-   these records exist.
-2. CAA: run `dig CAA <domain> +short` (or `nslookup -type=CAA <domain>`). No answer is fine. If there are CAA
-   records, add `0 issue "letsencrypt.org"`, or Caddy can't get certificates.
-3. Cloudflare: if the domain's DNS is on Cloudflare, these four records must be **DNS only** (grey cloud), not
-   **Proxied**. Caddy must face the internet directly to get and renew its certificates.
-4. Delete any `AAAA` (IPv6) record for these four names. The server has no IPv6, and Let's Encrypt prefers
-   IPv6 when an `AAAA` record exists.
+The domain is registered at GoDaddy. Its DNS moves to a **Route 53 hosted zone in this account** ($0.50 a
+month): the lead changes records with the same audited AWS login, and there is no other DNS account to keep.
+Only the owner can change the name servers at GoDaddy (about 5 minutes, once).
 
-The switch day (D-2 in `GO_LIVE_CHECKLIST.md`, the rehearsal), before Caddy starts:
-5. Make four **A** records pointing at the Elastic IP, TTL 300: `api`, `staging`, `admin`, `admin-staging`.
-6. Check each name from two public resolvers, for example `nslookup api.<domain> 1.1.1.1` and
-   `nslookup api.<domain> 8.8.8.8`. All four must return the Elastic IP before Caddy starts.
+Before the switch:
+1. Make sure the owner controls the GoDaddy login, with 2-step sign-in and the domain lock on, and auto-renew
+   on (the domain expires on 2027-06-15). Whoever holds that login can point the domain anywhere.
+2. **Route 53 → Hosted zones → Create hosted zone** → **Domain name** `<domain>` → **Public hosted zone** →
+   **Create**. Note the four name servers of its `NS` record (`ns-….awsdns-….com`, `.net`, `.org`, `.co.uk`).
+   Never delete this zone while GoDaddy points at it.
+3. The owner, in GoDaddy: the domain → **DNS** → **Nameservers** → **Change** → **I'll use my own
+   nameservers** → the four names → **Save**.
+4. Check: `nslookup -type=NS <domain> a.gtld-servers.net` shows the four new names within about an hour (the
+   `.com` registry). If it still shows the old ones an hour after the owner's "done", the change didn't save.
+   Public resolvers (1.1.1.1, 8.8.8.8) can keep the old answer for up to 2 days, so do this at least a day
+   before Caddy starts.
+5. CAA: none is needed. If one is ever added, it must allow `letsencrypt.org`.
+6. No `AAAA` (IPv6) records: the server has no IPv6, and Let's Encrypt prefers IPv6 when one exists.
+
+Then, as soon as the Elastic IP exists (Step 14):
+7. In the hosted zone, **Create record**, five **A** records pointing at the Elastic IP, TTL 300: `api`,
+   `staging`, `admin`, `admin-staging`, and the bare domain (leave **Record name** empty), which serves the
+   public site and the Android download page.
+8. The domain sends no email, so tell other servers to refuse mail that claims to come from it: `MX` `0 .`,
+   `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Replace them if email is added later
+   (for example the contact address on the company page, `hello@<domain>`, needs a mail provider's records).
+9. Check each name from two public resolvers, for example `nslookup api.<domain> 1.1.1.1` and
+   `nslookup api.<domain> 8.8.8.8`. All five must return the Elastic IP before Caddy starts.
    - If Let's Encrypt can't reach the server, Caddy retries with longer and longer waits.
-   - Let's Encrypt allows 5 failed checks per name per hour, and 5 certificates for the same names per week.
-   - Never delete Caddy's `caddy_data` volume. It holds the certificates.
+   - Let's Encrypt allows 5 certificates for the same set of names per 7 days, with no override, and 5
+     failed checks per name per hour.
+   - Never delete Caddy's `caddy_data` volume. It holds the certificates: a wiped volume asks for every
+     certificate again.
 
 A week after launch:
-7. Raise the TTLs back to 3600.
-8. Turn off the old hosting (the old server, and the Cloudflare Pages or R2 items in `docs/deployment.md`)
-   once nothing uses them.
+10. Raise the TTLs to 3600.
+11. Turn off the old hosting (the old server, and the Cloudflare Pages or R2 items in `docs/deployment.md`)
+    once nothing uses them.
 
 Docs: https://letsencrypt.org/docs/caa/ , https://letsencrypt.org/docs/rate-limits/ ,
 https://caddyserver.com/docs/automatic-https
@@ -664,23 +704,11 @@ https://caddyserver.com/docs/automatic-https
 
 This needs the code on GitHub, which needs the owner's OK to push.
 
-**a. A read-only deploy key, so the server can fetch the code.** Do this before the first deploy. In the
-root shell on the server:
-
-```bash
-mkdir -p -m 700 /root/.ssh
-ssh-keygen -t ed25519 -N "" -f /root/.ssh/github_deploy -C "smartfleet-server"
-printf 'Host github.com\n  IdentityFile /root/.ssh/github_deploy\n  IdentitiesOnly yes\n' >> /root/.ssh/config
-cat /root/.ssh/github_deploy.pub
-```
-
-1. GitHub → the repository → **Settings → Deploy keys → Add deploy key** → **Title**
-   `smartfleet-server (read-only)` → paste the `.pub` line → leave **Allow write access** unticked → **Add key**.
-2. On the server: `ssh -T git@github.com`. Compare the fingerprint with GitHub's published SSH key
-   fingerprints before you type `yes`. It must answer "successfully authenticated".
-3. Clone to `/srv/smartfleet/src`, as the runbook says.
-
-A deploy key opens one repository only, and it is read-only unless you allow writes.
+**a. No deploy key.** The repository is public, so the server clones and fetches it over HTTPS with no key
+and no GitHub login: `git clone https://github.com/<owner>/<repo>.git /srv/smartfleet/src` (the runbook).
+`deploy.sh` and `ssm-run.sh` then fetch each commit by its SHA from `origin`. Nothing secret may ever go into
+the repository: env files, keys, `deploy.env` and pilot data files stay on the server and in the vaults. If
+the repository is ever made private, add a read-only deploy key then (GitHub → **Settings → Deploy keys**).
 
 **b. Deploys from GitHub with no SSH and no AWS keys stored in GitHub (OIDC).** Do this after the server
 exists, because the policy names its instance ID. Until then, deploy by hand from Session Manager.
@@ -745,6 +773,10 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    - Copy each secret into the password manager the moment you make it.
    - Give the owner a sealed paper copy of the live `ENCRYPTION_KEY` and `BLIND_INDEX_KEY`. If they are lost or
      changed, the stored CNICs can't be read.
+   - **The staging template:** its secret placeholders end in `_STAGING` (`REPLACE_ENCRYPTION_KEY_STAGING`). A
+     script that fills the files must replace **whole lines**, one per key (`s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=<value>|`).
+     Replacing only `REPLACE_ENCRYPTION_KEY` leaves `<value>_STAGING`: no `REPLACE_` is left to warn you, but
+     the boot guards refuse a key that isn't exactly 64 hex characters. The README lists the checks.
 2. **Values from this guide, and where they go:**
 
    | From this guide | Goes into |
@@ -755,6 +787,8 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    | The Region | `S3_REGION=ap-southeast-1` |
    | `smartfleet-db` | `RDS_INSTANCE_ID` in `/srv/smartfleet/deploy.env` (with `AWS_REGION=ap-southeast-1`). Without it, a live deploy is refused. |
    | `<domain>` and the alert mailbox | `DOMAIN` and `ACME_EMAIL` in `/srv/smartfleet/deploy.env`. Without them, every deploy is refused. |
+   | The ops bucket's full name | `OPS_BUCKET` in `/srv/smartfleet/deploy.env` (the off-site dump) |
+   | `production` | `APP_ENV=production` in `.env.prod`, exactly that one line: a live deploy refuses anything else |
    | The hostnames | `PUBLIC_LINK_BASE_URL` (`https://api.<domain>`; staging `https://staging.<domain>`) and `CORS_ORIGINS` (`https://admin.<domain>`; staging `https://admin-staging.<domain>`) |
 
 3. **The first deploy**: one deploy of the latest commit, staging first, then live. It applies every
@@ -764,10 +798,16 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    once: put it in the password manager, then give it to the person (runbook).
 5. **The office website**: each deploy builds it on the server for its environment and publishes it. Start
    Caddy only after Step 21's DNS check (runbook).
-6. **The phones**: the apps call `https://api.<domain>/api/v1` (`apps/mobile/eas.json`). Publish the EAS
-   Update with `EXPO_PUBLIC_API_BASE_URL=https://api.<domain>/api/v1`, as the runbook shows. If the domain isn't
-   the example one, change `eas.json` first.
-7. Then Step 20 (uptime and certificate watch), and `GO_LIVE_CHECKLIST.md`, including the restore drill.
+6. **The phones**: the 1.0.0 Android apps call `https://api.<domain>/api/v1` (`apps/mobile/eas.json`; if the
+   domain isn't the example one, change it before the build). They take no over-the-air updates. Before Caddy
+   starts, set the lowest app versions to 1.0.0, so the old pilot apps are refused. Each phone deletes the old
+   app and installs the APK from `https://<domain>/app/` (the runbook, "The public site and the APKs").
+7. **The public site**: `https://<domain>/` is a one-page company page (what Smart Fleet does, the contact
+   address `hello@<domain>`), which also serves as the company website an AWS Activate credit application asks
+   for; `https://<domain>/app/` is the download page. Both come from `infrastructure/aws/site/` with each live
+   deploy.
+8. Then Step 20 (uptime check and the web check), the off-site dump (`infrastructure/aws/README.md`), and
+   `GO_LIVE_CHECKLIST.md`, including the restore drill.
 
 ---
 
@@ -783,7 +823,8 @@ and 03:45, when the night jobs run.
 | Monthly | Old database snapshots | **RDS → Snapshots → Manual**: `deploy.sh` keeps its newest 5 `smartfleet-predeploy-*` snapshots and deletes older ones after each live deploy. Check that there are no more than about 5 (a live deploy log with "could not delete" or "could not list" means the tidy-up failed: delete the extra ones by hand). Snapshots made by hand are never deleted by the script: delete them yourself when no longer needed, as manual snapshots are kept (and billed) forever. |
 | Monthly | Server snapshots | **EC2 → Snapshots**: about 7 recent daily snapshots, the newest from last night. |
 | Monthly | Money | **Billing and Cost Management → Credits**: balance and expiry dates. **Bills**: cost by service. Any budget email? |
-| Monthly | Alarms and watches | Every alarm **OK**, the uptime check **Healthy**, no certificate warnings. |
+| Monthly | Alarms and watches | Every alarm **OK** (`sf-web-check` included), the uptime check **Healthy**. |
+| Weekly | Off-site dump | Download the newest `backups/smartfleet_prod-<time>.dump.enc` and its `.sha256` from the ops bucket to `D:\smart-fleet\backups\`; `sha256sum -c` it. Monthly, copy one to the owner's USB stick. |
 | Monthly | Logins | **IAM → Users**: every person has MFA; no unused access keys (see **Last used**). Root unused. |
 | Every 1-3 months | Caddy and Redis images | Root shell: `sf-compose pull caddy redis`, then `sf-compose up -d caddy redis`. The API images are built on the server and never pulled. |
 | Every 3 months | Restore drill | `GO_LIVE_CHECKLIST.md`, "Restore drill". |

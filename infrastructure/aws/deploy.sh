@@ -36,11 +36,11 @@
 #
 # Needs on the server (infrastructure/aws/README.md, "Fresh start on a new AWS account"):
 #   - bootstrap.sh has run (Docker, Compose, git, the AWS CLI, swap, the folders);
-#   - the repo cloned at /srv/smartfleet/src with the read-only deploy key;
+#   - the repo cloned at /srv/smartfleet/src (over HTTPS: the repository is public);
 #   - /srv/smartfleet/docker-compose.aws.yml and Caddyfile copied from this folder;
 #   - /srv/smartfleet/.env.prod and .env.staging filled in from the .env.*.example files here;
 #   - /srv/smartfleet/deploy.env filled in from deploy.env.example (DOMAIN, ACME_EMAIL, AWS_REGION,
-#     RDS_INSTANCE_ID);
+#     RDS_INSTANCE_ID, OPS_BUCKET);
 #   - the server role with iam/server-role-policy.json (RDS snapshots, API logs).
 
 set -euo pipefail

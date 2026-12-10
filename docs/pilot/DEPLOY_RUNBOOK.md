@@ -8,13 +8,15 @@ For the IT person who deploys Smart Fleet.
 
 ## Fresh start on a new AWS account
 
-The setup: one EC2 server (Caddy, the live and staging APIs, Redis), RDS PostgreSQL 16 with `smartfleet_prod` and `smartfleet_staging`, and S3 for the files. The hostnames stay `api.`, `staging.`, `admin.` and `admin-staging.` on the existing domain, so the phones keep their address.
+The setup: one EC2 server (Caddy, the live and staging APIs, Redis), RDS PostgreSQL 16 with `smartfleet_prod` and `smartfleet_staging`, and S3 for the files. The hostnames stay `api.`, `staging.`, `admin.` and `admin-staging.` on the existing domain. The bare domain `smartfleetpk.com` serves the public site: the company page at `/` and the Android download page at `/app/` (`APP_UPDATE_URL`), with the APKs next to it (`infrastructure/aws/site/`, the Caddyfile's `smartfleetpk.com` block).
+
+The phones: the launch apps are new Android APKs, version 1.0.0, installed from `https://smartfleetpk.com/app/`. They take **no over-the-air updates**: the old Expo account is removed from the app config. The old pilot apps can't update themselves to them (another signing key), so each phone **deletes the old app and installs the APK**, and the server refuses every app below 1.0.0 from before Caddy starts (step 5).
 
 1. **Get a shell on the server: Session Manager, no SSH.** EC2 → Instances → `smartfleet-server` → **Connect** → **Session Manager** → **Connect**, then `sudo -i` (Docker and `/srv/smartfleet` need root).
    - Port 22 is closed. Session Manager needs no open port and no SSH key.
    - It closes an idle window after about 20 minutes. Run long jobs with `nohup`, as below.
    - https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
-2. **Set up the server files** as in `infrastructure/aws/README.md`, "Fresh start", steps 1-4: the deploy key and the clone, the compose file and the Caddyfile, `deploy.env`, `.env.prod` and `.env.staging`.
+2. **Set up the server files** as in `infrastructure/aws/README.md`, "Fresh start", steps 1-4: the clone (the repository is public: HTTPS, no deploy key), the compose file and the Caddyfile, `deploy.env`, `.env.prod` and `.env.staging`. Without an interactive shell, the lead does the same through Run Command from this PC (`NEW_ACCOUNT_SETUP.md`, Steps 15-16): the env files are filled from Parameter Store, **one whole line per key** (the staging template's placeholders end in `_STAGING`, so replacing only `REPLACE_ENCRYPTION_KEY` would leave `<key>_STAGING`, which the boot guards refuse).
 3. **Deploy staging, then live.** It is one deploy of one commit, with no release order. On the empty databases, `prisma/scripts/migrate.sh` applies `0_baseline` and the seven migrations after it in one run (inc1a, inc1b, inc2, inc3, users_app_seen, flat_delivery_cost, owner_batch_1208).
    ```bash
    cd /srv/smartfleet/src && SHA=$(git rev-parse HEAD)
@@ -26,18 +28,49 @@ The setup: one EC2 server (Caddy, the live and staging APIs, Redis), RDS Postgre
    - `migrate status` then shows `8 migrations found` and `Database schema is up to date!` (`. /srv/smartfleet/images.env`, then `docker run --rm --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" npx prisma migrate status`).
    - If it stops: a `REFUSED` or `BOOT_REFUSED` line names what to fix, and nothing has changed. Release 2, step 11 explains `MIGRATION_BLOCKED` and `FAILED health check`.
 4. **The office website is published by the same deploy.** `deploy.sh` builds `apps/admin-web` on the server in a throwaway `node` container, for that environment: `https://api.<domain>/api/v1` and `VITE_APP_ENV=live` for live, `https://staging.<domain>/api/v1` and `test` for staging. Then it points `/srv/smartfleet/site/admin/current` (or `admin-staging`) at the new build in one step. To publish only the website: `bash infrastructure/aws/deploy.sh prod <SHA> site`.
-5. **DNS, then Caddy.** When `api`, `staging`, `admin` and `admin-staging` all answer with the Elastic IP (`NEW_ACCOUNT_SETUP.md`, Step 21), run `sf-compose up -d caddy` and watch `sf-compose logs -f caddy` until each name has its certificate.
-6. **The first office login.** The empty database has no users. Create the first named office login inside the deployed image, on live and then on staging (`.env.staging`, `$IMAGE_STAGING`):
+5. **Lock out the old apps, then DNS, then Caddy.**
+   1. **Before Caddy starts**, set the lowest app versions to `1.0.0` on live and on staging. The APIs are reachable from outside only through Caddy, so no old app reaches them before this. The old pilot apps were built for `https://api.smartfleetpk.com/api/v1`, and an app that sends no version counts as `0.1.0`, so from now on every old app is refused (426) on its next call. Run it once with `--dry-run` added at the end (it checks and writes nothing), then as shown:
+      ```bash
+      . /srv/smartfleet/images.env
+      for k in app.minVersion.distributor app.minVersion.driver; do
+        docker run --rm --log-driver none --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" \
+          node dist/modules/settings/cli/set-setting.js --key "$k" --value '"1.0.0"' --reason "Launch: only the 1.0.0 apps"
+      done
+      ```
+      Then the same with `.env.staging` and `"$IMAGE_STAGING"`. The API sees the change within 30 seconds: `docker exec smartfleet-api-prod wget -qO- http://localhost:3001/api/v1/app/config` shows `1.0.0` (staging: `smartfleet-api-staging`, port 3002).
+   2. **DNS:** when all five names, `api`, `staging`, `admin`, `admin-staging` and the bare domain, answer with the Elastic IP from two public resolvers (`NEW_ACCOUNT_SETUP.md`, Step 21), run `sf-compose up -d caddy` and watch `sf-compose logs -f caddy` until each of the five has its certificate. Caddy has never run before this, so the command creates it. Never delete the `caddy_data` volume.
+   3. **The public site:** `https://smartfleetpk.com/` is the company page and `https://smartfleetpk.com/app/` the download page (the live deploy copied both from the repo). `curl -sI https://smartfleetpk.com/app/x.apk` of a test file shows `application/vnd.android.package-archive`. `bash infrastructure/aws/check-caddy-site.sh` checks the same on a PC with Docker before the server does.
+6. **The first office logins.** The empty database has no users. Create two named office logins (an office password can't be reset by another office login yet), inside the deployed image, on live and then on staging (`.env.staging`, `$IMAGE_STAGING`). The CLI reads no keyboard, so it runs **without `-it`**, also through Run Command, and its output goes to a file only root can read, never to the screen or the Run Command history:
    ```bash
    . /srv/smartfleet/images.env
-   docker run --rm -it --log-driver none --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" \
-     node dist/modules/users/cli/create-office-user.js --name "<name>" --phone <phone>
+   umask 077
+   docker run --rm --log-driver none --network smartfleet --env-file /srv/smartfleet/.env.prod "$IMAGE_PROD" \
+     node dist/modules/users/cli/create-office-user.js --name "<name>" --phone <phone> > /srv/smartfleet/pilot/office-1-prod.txt 2>&1
    ```
-   It prints the password once: put it in the password manager, then give it to the person. A phone that already has a login is refused, and nothing is created.
+   Read the file once in a Session Manager shell, put the password in the password manager, then `shred -u` the file. Give the password to the person in person. A phone that already has a login is refused, and nothing is created.
 7. **Check it:** release 2, step 4's three checks (health with the commit, the CORS preflight from `https://admin.<domain>`, the boot log's CORS line and no "Could not check bucket"). Then sign in to both websites, and upload and open a test photo on staging.
-8. **Then release 2's steps 7 to 9, as written:** switch the day-end sheet off, load the pilot data (`pilot-setup.js --dry-run`, then the real run), update the phones to JS 0.1.2 and set the lowest app versions, then switch things on. Keep `MESSAGING_PROVIDER=mock` (the drivers share the customer's link by WhatsApp) until the owner picks an SMS company. Skip step 10: an empty database has no seeded logins.
-9. **Deploys from GitHub** after that: `NEW_ACCOUNT_SETUP.md`, Step 22b, and `infrastructure/aws/README.md`, "Deploying". Run **Deploy → Staging** once on the same commit before the first **Promote → Production**.
-10. **Do the restore drill** below before real orders start.
+8. **Then release 2's steps 7 and 8, and the end of step 9:** switch the day-end sheet off while the data loads, load the pilot data (`pilot-setup.js --dry-run`, then the real run, output to a root-only file), then switch things on (step 9, sub-step 5). **Not** step 9's phone update: there is no over-the-air update and no JS 0.1.2 on the new account. Instead:
+   - the lowest app versions are already `1.0.0` (step 5);
+   - put the APKs on the download page ([The public site and the APKs](#the-public-site-and-the-apks));
+   - on every phone: **delete the old app first** (Settings → Apps → the old app → Uninstall), then install the 1.0.0 APK from `https://smartfleetpk.com/app/` and sign in. The new app can't install over the old one ("App not installed": another signing key);
+   - check every phone on the office website, Distributors and Drivers pages: **App: up to date** (hover: 1.0.0).
+   Keep `MESSAGING_PROVIDER=mock` (the drivers share the customer's link by WhatsApp) until the owner picks an SMS company. Skip step 10: an empty database has no seeded logins.
+9. **Later deploys:** from the lead's PC through Run Command (`ssm-run.sh <sha> "bash infrastructure/aws/deploy.sh staging '<sha>'"`, then `prod`), after CI is green on that exact commit; or from GitHub once it is set up (`NEW_ACCOUNT_SETUP.md`, Step 22b, and `infrastructure/aws/README.md`, "Deploying"). Staging first, always. A deploy that builds an image runs outside 09:00-21:00 Pakistan time once real clients use the system (the build shares the 2 GB server with live).
+10. **The server's own checks:** install the hourly web check and the weekly off-site dump (`infrastructure/aws/README.md`, "Web check" and "Off-site dump"), and add the `sf-web-check` alarm (`NEW_ACCOUNT_SETUP.md`, Step 20).
+11. **Do the restore drill** below before real orders start, including the off-site dump and a rollback rehearsal on staging (`rollback.sh staging <previous image>`).
+
+### The public site and the APKs
+
+- The pages are in the repo, `infrastructure/aws/site/` (`index.html`, the company page; `app/index.html`, the download page). Every live deploy copies them into `/srv/smartfleet/site/apex/`; it never deletes a file there and never touches an `.apk`.
+- The APKs are never in the repo. They go in `/srv/smartfleet/site/apex/app/` as `shop.apk` and `driver.apk` (the names the page links to). With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager):
+  ```bash
+  cd /srv/smartfleet/site/apex/app
+  curl -fsS -o shop.apk.new "<the presigned link>" && sha256sum shop.apk.new     # compare with the build's .sha256
+  mv -f shop.apk.new shop.apk                                                     # in one step: never half a file
+  ```
+  The same for `driver.apk`. Then delete the S3 copies and their versions. The page and the APKs are served `no-cache`, so phones never get an old copy.
+- Update the version on `app/index.html` (in the repo) with each new APK, and deploy live.
+- The ops bucket's `app/` holds the APKs only for those minutes: the server role can't read it, which is why the link is presigned.
 
 **Where the logs are**
 
@@ -48,6 +81,8 @@ The setup: one EC2 server (Caddy, the live and staging APIs, Redis), RDS Postgre
 | Caddy and Redis | on the server only: `sf-compose logs caddy`, `sf-compose logs redis` |
 | First boot | `/srv/smartfleet/bootstrap.log`; CloudWatch `/smartfleet/system` |
 | Pre-deploy snapshots | RDS → Snapshots → Manual (`smartfleet-predeploy-*`); `/srv/smartfleet/snapshots.log` |
+| Which image each API ran (the rollback target) | `/srv/smartfleet/images.log`: `<UTC time> <env> <previous image> -> <new image>`, one line per deploy or rollback |
+| The web check and the off-site dump | `journalctl -u sf-web-check`, `journalctl -u sf-offsite-dump`; the metric `Smartfleet/Web WebCheckOK` and its alarm `sf-web-check` |
 
 ### Restore drill (before go-live, then every 3 months)
 
@@ -69,7 +104,9 @@ A backup counts only once a restore has worked. This costs about $0.03-0.05 (1-2
 3. **Delete `sf-restore-test`**: **Actions → Delete**, without a final snapshot.
 4. **Once,** restore a `smartfleet-predeploy-*` snapshot the same way (**Snapshots → Manual → Actions → Restore snapshot**), check it, and delete it. https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html
 5. **Files:** in the live bucket (versioning is on), upload a test file to `restore-drill/`, delete it, turn on **Show versions**, and delete its **delete marker**: the file is back. Then delete the test file and its versions.
-6. Write down the date and the times in the team's notes.
+6. **The off-site dump:** run it once (`systemctl start sf-offsite-dump.service`; `journalctl -u sf-offsite-dump` ends with `done: … (sha256 …)`). On the lead's PC, download the newest `backups/smartfleet_prod-<time>.dump.enc` and its `.sha256` from the ops bucket to `D:\smart-fleet\backups\`, then follow the restore steps at the top of `infrastructure/aws/offsite-dump.sh`: check the `.sha256`, decrypt with the passphrase from the vault, restore into a scratch **PostGIS** container (`postgis/postgis:16-3.4`, or the PostGIS version RDS runs), run step 2's counts against it, then delete the container and the plain dump.
+7. **A rollback, on staging** (for a release without a migration): deploy a newer commit to staging, then `bash /srv/smartfleet/src/infrastructure/aws/rollback.sh staging <the previous image from /srv/smartfleet/images.log>`. It ends with `rolled back: healthy at commit <sha>`. Note how long it took.
+8. Write down the date and the times in the team's notes.
 
 ---
 
@@ -283,7 +320,7 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
    - **Cylinder makers first.** A cylinder is known by its maker and the serial stamped on it, and its label reads "ALP 240225". The file's `makers` list (as in the sample: `[{ "name": "Alpha Cylinders", "shortName": "ALP" }]`) is written before any cylinder, and must hold every maker its cylinders name. A short name can't be a shop's code. Makers can also be added later on the office website (Cylinders & labels, Makers): **before shops add cylinders, the office adds the makers.**
    - **Starting stock on live is a list or nothing.** Each cylinder is listed with its stamps: `"stock": [{ "distributor": "AG", "state": "FULL", "cylinders": [{ "maker": "ALP", "serial": "240225", "cylinderType": "STD_11_8KG", "testDate": "2025-12", "tareKg": 13.5 }] }]`. Stock by count makes old-style labels, and the run refuses it without `--test` ("Stock by count makes old-style labels. List each cylinder, or add them in the shop app."). Leaving stock out is fine: the shops add their cylinders by scanning in the app, and the office on Cylinders & labels, Add cylinders.
    - The labels file has the columns Cylinder number (the label), QR value, Size, State, Shop code, Shop, Maker, Serial, Test date and Tare kg. Stickers for cylinders added later are printed from the office website (Cylinders & labels, Stickers).
-9. **Update the phones over the air, in this order.**
+9. **Update the phones over the air, in this order.** (Old server only. On the new account there is no over-the-air update: the phones delete the old app and install the 1.0.0 APK, and the lowest app versions are 1.0.0 from before Caddy starts; see [Fresh start](#fresh-start-on-a-new-aws-account), steps 5 and 8.)
    1. **Publish the update** (JS 0.1.2, with the owner's batch) of both apps. Use a computer with the repo at `$R2` (run `npm ci`), signed in to the Expo account that owns the apps (`eas login`).
       ```bash
       cd apps/mobile
@@ -350,7 +387,7 @@ Start only when release 1 runs on that environment: `migrate status` lists `0_ba
     2. Point `DATABASE_URL` in the env file, and `RDS_INSTANCE_ID` in `deploy.env`, at the restored database.
     3. Deploy release 1 again with `deploy.sh prod $R1`. Its image is still on the host.
     4. Put the previous website build back.
-    5. If the phone update was already published, put the phones back on the update before it. `eas update:list --branch distributor-production` shows it (and the same for `driver-production`). Then run `eas update:republish --group <its group id>`.
+    5. If the phone update was already published, put the phones back on the update before it. `eas update:list --branch distributor-production` shows it (and the same for `driver-production`). Then run `eas update:republish --group <its group id>`. (Old server only: the 1.0.0 apps of the new account take no over-the-air updates.)
 
 ## After the switch-over
 
@@ -371,7 +408,7 @@ Use this when release 2 (six migrations, JS 0.1.1) already runs and only the own
 3. **Deploy to staging, check it, then to production:** `deploy.sh staging $R3`, then `deploy.sh prod $R3`. The env files need no change (the messaging variables of release 2, step 2, are only for a real SMS company). The log shows `Applying migration …` once (owner_batch_1208), and `migrate status` shows `7 migrations found`. The migration only adds, so it needs no readiness check, and the running API keeps working during the deploy.
 4. **Publish the office website** built from `$R3` (release 2, step 5) and **update Caddy** (release 2, step 6).
 5. **Add the cylinder makers** on the office website (Cylinders & labels, Makers) before any shop adds cylinders.
-6. **Update the phones as in release 2, step 9:** publish JS 0.1.2, set both lowest app versions to 0.1.2, restart every phone, and check that every row reads "App: up to date" (hover: 0.1.2). Only then switch customer confirmation on. If it is already on, the drivers' links wait for their update (the office can send them from the order meanwhile). Leave "Not confirmed at trip end" off.
+6. **Update the phones as in release 2, step 9:** publish JS 0.1.2, set both lowest app versions to 0.1.2, restart every phone, and check that every row reads "App: up to date" (hover: 0.1.2). Only then switch customer confirmation on. If it is already on, the drivers' links wait for their update (the office can send them from the order meanwhile). Leave "Not confirmed at trip end" off. (Old server only: on the new account the phones install the 1.0.0 APK instead; see [Fresh start](#fresh-start-on-a-new-aws-account), step 8.)
 7. **To roll back,** restore the snapshot of step 2, as in release 2, step 12, with `$R2` in place of `$R1`. Putting the old image back is not enough: the previous code can't read the batch's new rows (an undone delivery, the two new problem kinds, a cylinder added by its serial).
 
 ## Snapshots and restores
