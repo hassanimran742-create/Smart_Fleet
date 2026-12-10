@@ -30,7 +30,8 @@
 #   SF_KEY_PASSWORD                optional; defaults to SF_KEYSTORE_PASSWORD (PKCS12)
 #   GOOGLE_MAPS_ANDROID_API_KEY    shop app only; empty = no map (SF_NO_MAP=1)
 #   SF_GRADLE_XMX (default 3g), SF_GRADLE_WORKERS (default 2)   memory and parallelism
-# Mounts: /repo (the main clone, read-only), /keys (read-only), /out (results, writable).
+# Mounts: /repo (the main clone, read-only), the ONE key file at /keys/<name>.p12 (read-only; the
+#   build stops if anything else is next to it), /out (results, writable).
 
 set -Eeuo pipefail
 umask 022
@@ -115,7 +116,13 @@ for name in SF_KEYSTORE_FILE SF_KEYSTORE_PASSWORD SF_KEY_ALIAS; do
   [ -n "${!name:-}" ] || die "$name is not set (see README.md: the key stays in D:\\smart-fleet\\keys, the password is typed in)"
 done
 [ -f "$SF_KEYSTORE_FILE" ] && [ -r "$SF_KEYSTORE_FILE" ] ||
-  die "SF_KEYSTORE_FILE=$SF_KEYSTORE_FILE is not a readable file inside the box (is /keys mounted?)"
+  die "SF_KEYSTORE_FILE=$SF_KEYSTORE_FILE is not a readable file inside the box (is the key file mounted?)"
+# The box gets ONE key file, never the keys folder: code that runs during the build (app.config.ts,
+# Gradle plugins from npm packages, Metro, babel) must not see the other key or a password file.
+KEY_NEIGHBOURS=$(find "$(dirname "$SF_KEYSTORE_FILE")" -mindepth 1 -maxdepth 1 ! -samefile "$SF_KEYSTORE_FILE" -printf '%f ')
+[ -z "$KEY_NEIGHBOURS" ] ||
+  die "$(dirname "$SF_KEYSTORE_FILE") holds more than the key (${KEY_NEIGHBOURS:0:120}...). Mount ONLY the one key file," \
+    "e.g. -v D:/smart-fleet/keys/smartfleet-release.p12:/keys/smartfleet-release.p12:ro, never the keys folder"
 
 step "Checking the signing key"
 if ! KS_LIST=$(keytool -list -v -storetype PKCS12 -keystore "$SF_KEYSTORE_FILE" \

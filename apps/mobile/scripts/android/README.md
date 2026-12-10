@@ -4,7 +4,7 @@ Builds the two phone apps (shop = `distributor`, `driver`) as signed release APK
 
 ```
 committed code ──► Docker build box ──► <variant>-<version>-<sha7>.apk + .sha256 + .js.map + .build.txt
-   (/repo, read-only)     (this folder)        signed with OUR key (/keys, read-only), checked, copied to /out
+   (/repo, read-only)     (this folder)        signed with OUR key (one key file, read-only), checked, copied to /out
 ```
 
 - No Expo, Google or Apple account is used. The box downloads only public packages: Debian, Google's Android SDK repository, npm and Maven.
@@ -25,12 +25,14 @@ committed code ──► Docker build box ──► <variant>-<version>-<sha7>.a
 |---|---|---|
 | Production key | `D:\smart-fleet\keys\smartfleet-release.p12` (alias `smartfleet`) | **Never in the repo: the repo is public.** Never on C: (Storage Sense deletes old files there). The owner keeps the master copy and 2 offline backups. Lose it and every phone must uninstall and reinstall. |
 | Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet-staging`) | A separate key, so a staging APK can never install over a client's app. |
-| Key passwords | typed in at build time (`read -s`) | Never written to a file, never on the command line. |
+| Key passwords | typed in at build time (`read -s`) | Never written to a file, never on the command line. A password saved in a file belongs in the owner's password manager, never in `D:\smart-fleet\keys` or any folder mounted into the box. |
 | Google Maps key (shop app) | typed in at build time | Never written to a file. |
 | Results | `D:\smart-fleet\releases\<version>\` | Plus an offline copy. Existing files are never overwritten. |
 | Caches | Docker volumes `sf-android-gradle` and `sf-android-npm` | Inside Docker's disk on D:. Safe to delete; the next build downloads again. |
 
 The `.p12` extension matters: the repo's `.gitignore` ignores `*.p12` and `*.jks`.
+
+**The box sees one key file, never the keys folder.** Code from npm packages runs during the build (Gradle plugins, Metro, babel), so it must not see the other key or any password file. Mount the file itself (`-v D:/smart-fleet/keys/smartfleet-release.p12:/keys/smartfleet-release.p12:ro`). The build stops if anything else is next to the key.
 
 ### Environment variables
 
@@ -55,7 +57,7 @@ cd /d/smart-fleet/Smart_Fleet
 docker build -t sf-android-builder:sdk51 apps/mobile/scripts/android
 ```
 
-Make the production key (keytool asks for the password twice; nothing is shown):
+Make the production key (keytool asks for the password twice; nothing is shown). Only keytool runs here, no project code, so this one command may mount the keys folder:
 
 ```bash
 mkdir -p /d/smart-fleet/keys
@@ -70,8 +72,8 @@ For the staging key, use `/keys/smartfleet-staging.p12` and `-alias smartfleet-s
 Note each key's fingerprints (they are public and may be written down anywhere):
 
 ```bash
-winpty docker run --rm -it -v D:/smart-fleet/keys:/keys:ro sf-android-builder:sdk51 \
-  keytool -list -v -storetype PKCS12 -keystore /keys/smartfleet-release.p12 -alias smartfleet
+winpty docker run --rm -it -v D:/smart-fleet/keys/smartfleet-release.p12:/keys/smartfleet-release.p12:ro \
+  sf-android-builder:sdk51 keytool -list -v -storetype PKCS12 -keystore /keys/smartfleet-release.p12 -alias smartfleet
 ```
 
 - **SHA-256** goes to `--expect-cert-sha256` on every build, and later to Google's developer registration.
@@ -95,7 +97,7 @@ read -rsp 'Google Maps key (Enter = no map): ' GOOGLE_MAPS_ANDROID_API_KEY; echo
 for VARIANT in distributor driver; do
   docker run --rm --memory=6g --memory-swap=8g \
     -v D:/smart-fleet/Smart_Fleet:/repo:ro \
-    -v D:/smart-fleet/keys:/keys:ro \
+    -v D:/smart-fleet/keys/smartfleet-release.p12:/keys/smartfleet-release.p12:ro \
     -v D:/smart-fleet/releases/$VERSION:/out \
     -v sf-android-gradle:/root/.gradle -v sf-android-npm:/root/.npm \
     -e SF_KEYSTORE_FILE=/keys/smartfleet-release.p12 -e SF_KEY_ALIAS=smartfleet \
@@ -112,7 +114,7 @@ unset SF_KEYSTORE_PASSWORD GOOGLE_MAPS_ANDROID_API_KEY
 - Mount the **main clone** `D:/smart-fleet/Smart_Fleet` at `/repo`, not a worktree. A worktree's `.git` points to a Windows path the box can't follow. Commits made in any worktree are in the main clone too.
 - Build the two apps one after the other, never at the same time (memory).
 
-**Staging APKs** (for the team's test phones): the same, with `--profile staging`, `--expect-api-url https://staging.smartfleetpk.com/api/v1`, `SF_KEYSTORE_FILE=/keys/smartfleet-staging.p12`, `SF_KEY_ALIAS=smartfleet-staging`, the staging key's SHA-256 and its password. The files end in `-staging`.
+**Staging APKs** (for the team's test phones): the same, with `--profile staging`, `--expect-api-url https://staging.smartfleetpk.com/api/v1`, the staging key file mounted instead (`-v D:/smart-fleet/keys/smartfleet-staging.p12:/keys/smartfleet-staging.p12:ro`), `SF_KEYSTORE_FILE=/keys/smartfleet-staging.p12`, `SF_KEY_ALIAS=smartfleet-staging`, the staging key's SHA-256 and its password. The files end in `-staging`.
 
 ## What comes out
 
@@ -128,6 +130,7 @@ In `/out` (`D:\smart-fleet\releases\<version>\`), for example for the driver app
 ## The checks (each one stops the build)
 
 Before building:
+- nothing but the key file is next to it in the box (one key file mounted, not the keys folder);
 - the key in `SF_KEYSTORE_FILE` has the certificate given in `--expect-cert-sha256`;
 - the commit exists; `eas.json`'s profile sets the right `APP_VARIANT` and `EXPO_PUBLIC_ENV`, and an `https://` server address equal to `--expect-api-url` (a production build refuses a `staging` address, and the other way round);
 - the commit's app config has the expected version, package, variant and server address.
@@ -166,5 +169,6 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `commit ... is not in /repo` | Commit first; for a commit from another clone, `git fetch` it into the main clone. |
 | `already exists` | A result with that name is already there; move it away. Released files are never overwritten. |
 | `keytool can't open alias` | Wrong password, file or alias. |
+| `holds more than the key` | The keys folder was mounted. Mount only the one key file (see the release command). |
 | `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`). |
 | `NO GOOGLE MAPS KEY` banner | Not an error: the shop app is built without a map. Rebuild with the key to get the map. |
