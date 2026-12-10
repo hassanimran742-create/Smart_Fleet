@@ -11,6 +11,7 @@ import { FilesService } from '../../src/modules/files/files.service';
 import { SettingsService } from '../../src/modules/settings/settings.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app';
+import { NEW_SHOP_APP } from '../helpers/app-headers';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -152,8 +153,8 @@ describeDb('foundation: installed apps, health and status codes', () => {
     expect([entryAgain.headers['idempotent-replay'], entryAgain.body.entry.id]).toEqual(['true', entry.body.entry.id]);
     // Step 4.
     await db().user.update({ where: { id: std.DA.userId }, data: { passwordHash: await argon2.hash('Shop!Pass123') } });
-    const login = await http().post('/api/v1/auth/login').send({ phone: STANDARD_PHONES.DA, password: 'Shop!Pass123' }).expect(200);
-    await http().post('/api/v1/auth/refresh').send({ refreshToken: login.body.refreshToken }).expect(200);
+    const login = await http().post('/api/v1/auth/login').set(NEW_SHOP_APP).send({ phone: STANDARD_PHONES.DA, password: 'Shop!Pass123' }).expect(200);
+    await http().post('/api/v1/auth/refresh').set(NEW_SHOP_APP).send({ refreshToken: login.body.refreshToken }).expect(200);
     await http().post('/api/v1/orders/quote').set(shop).send(x1OrderBody(std)).expect(200);
     await http().post(`/api/v1/orders/${order.body.id}/cancel`).set(shop).set('Idempotency-Key', '33333333-cccc-4ccc-8ccc-000000000004').send({ reasonCode: 'CUSTOMER_CANCELLED' }).expect(200);
     // Step 5.

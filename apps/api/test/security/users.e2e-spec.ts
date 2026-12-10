@@ -5,6 +5,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { UserRole, UserStatus } from '@prisma/client';
 import { createTestApp } from '../helpers/app';
+import { NEW_SHOP_APP } from '../helpers/app-headers';
 import { authHeader, signAccessToken } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -153,7 +154,7 @@ describeDb('users: own profile and the office account controls', () => {
     const client = await createUser({ role: UserRole.CLIENT, name: 'Client Test' });
     await setPassword(std.SA2.id, 'Ops#Pass2026');
     await setPassword(client.id, 'Client#Pass2026');
-    const phone = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    const phone = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     const tvBefore = (await db().user.findUniqueOrThrow({ where: { id: std.DA.userId } })).tokenVersion;
     const reset = (id: string, password: string, as = office()) => http(app).post(`/api/v1/users/${id}/password`).set(as).send({ password });
 
@@ -162,12 +163,12 @@ describeDb('users: own profile and the office account controls', () => {
     expect((await db().user.findUniqueOrThrow({ where: { id: std.DA.userId } })).tokenVersion).toBe(tvBefore + 1);
     // Step 2.
     expect((await http(app).get('/api/v1/wallet').set(bearer(phone.body.accessToken)).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
-    expect((await http(app).post('/api/v1/auth/refresh').send({ refreshToken: phone.body.refreshToken }).expect(401)).body.code).toBe(
+    expect((await http(app).post('/api/v1/auth/refresh').set(NEW_SHOP_APP).send({ refreshToken: phone.body.refreshToken }).expect(401)).body.code).toBe(
       'AUTH_SESSION_REVOKED',
     );
     // Step 3.
     expect((await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(401)).body.code).toBe('AUTH_INVALID_CREDENTIALS');
-    const again = await login(app, STANDARD_PHONES.DA, 'NewShop#2026').expect(200);
+    const again = await login(app, STANDARD_PHONES.DA, 'NewShop#2026', 'distributor').expect(200);
     // Step 4.
     const hashes = async () =>
       (await db().user.findMany({ where: { id: { in: [std.SA2.id, client.id] } }, select: { id: true, passwordHash: true }, orderBy: { id: 'asc' } }));

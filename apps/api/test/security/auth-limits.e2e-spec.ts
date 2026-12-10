@@ -69,7 +69,7 @@ describeDb('auth: rate limits and code sign-in', () => {
     expect(blocked.body.accessToken).toBeUndefined();
     // Step 2: past the window.
     await clearWindows();
-    await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     // Step 3: 30 unknown numbers from one IP, then a right password: the 31st request is refused.
     await clearWindows();
     for (let i = 0; i < 30; i++) {
@@ -86,7 +86,7 @@ describeDb('auth: rate limits and code sign-in', () => {
     // Step 5: Redis down: the guard lets requests through.
     await clearWindows();
     app.get(RateLimitService).useStore({ eval: () => Promise.reject(new Error('Redis is down')) });
-    for (let i = 0; i < 6; i++) await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    for (let i = 0; i < 6; i++) await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
   }, 300_000);
 
   it('SEC-008 code (OTP) sign-in is off, can\'t be switched on over the API, and never creates users', async () => {

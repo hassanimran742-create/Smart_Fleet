@@ -10,6 +10,7 @@ import { describeDb } from '../helpers/describe-db';
 import { createUser } from '../helpers/factories';
 import { http } from '../helpers/http';
 import { createStandardData, STANDARD_PHONES, type StandardData } from '../helpers/standard-data';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../helpers/app-headers';
 import {
   advanceClock,
   bearer,
@@ -29,7 +30,9 @@ describeDb('auth: tokens and sessions', () => {
   let std: StandardData;
   const db = () => getTestPrisma();
   const me = (token: string) => http(app).get('/api/v1/auth/me').set(bearer(token));
-  const refresh = (refreshToken: string) => http(app).post('/api/v1/auth/refresh').send({ refreshToken });
+  // [launch] A shop or driver refreshes from its app (X-App-Version); the office from the website (no header).
+  const refresh = (refreshToken: string, from: Record<string, string> = NEW_SHOP_APP) =>
+    http(app).post('/api/v1/auth/refresh').set(from).send({ refreshToken });
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -67,7 +70,7 @@ describeDb('auth: tokens and sessions', () => {
     // Step 4: within 60 seconds (the lock applies on the next request).
     expect((await me(signedIn.body.accessToken).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
     // Step 5.
-    expect((await refresh(signedIn.body.refreshToken).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
+    expect((await refresh(signedIn.body.refreshToken, {}).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
     expect((await login(app, keeper.phone, 'Keeper#2026').expect(403)).body.code).toBe('AUTH_ROLE_LOCKED');
     // Step 6: the office can't lock itself out, nor repeat a role.
     for (const value of [['ADMIN', 'SUPER_ADMIN'], ['ADMIN', 'ADMIN']]) {
@@ -80,7 +83,7 @@ describeDb('auth: tokens and sessions', () => {
 
   it('SEC-009 bad access tokens are refused, and reusing an old refresh token ends the session', async () => {
     await setPassword(std.DA.userId, 'Shop!Pass2026');
-    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     // Step 1: no token, garbage, another secret, an edited payload and an expired token.
     const [header, , signature] = (signedIn.body.accessToken as string).split('.');
     const payload = JSON.parse(Buffer.from((signedIn.body.accessToken as string).split('.')[1], 'base64url').toString('utf8'));
@@ -112,7 +115,7 @@ describeDb('auth: tokens and sessions', () => {
     // A malformed refresh token is the same 401, never a 500.
     expect((await refresh('not-a-token').expect(401)).body.code).toBe('AUTH_REFRESH_INVALID');
     // Step 5.
-    await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
   });
 
   it('SEC-010 suspending a user or changing a password ends that user\'s other sessions within 60 seconds', async () => {
@@ -137,10 +140,11 @@ describeDb('auth: tokens and sessions', () => {
     // Step 2.
     const trips = await http(app).get('/api/v1/trips/mine').set(bearer(dr2.body.accessToken)).expect(401);
     expect(trips.body).toMatchObject({ code: 'AUTH_SESSION_REVOKED', message: 'Please sign in again.' });
-    expect((await refresh(dr2.body.refreshToken).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
+    expect((await refresh(dr2.body.refreshToken, NEW_DRIVER_APP).expect(401)).body.code).toBe('AUTH_SESSION_REVOKED');
     // Step 3.
     const changed = await http(app)
       .post('/api/v1/auth/change-password')
+      .set(NEW_SHOP_APP)
       .set(bearer(phone1.body.accessToken))
       .send({ currentPassword: 'Shop!Pass2026', newPassword: 'NewPass#2026' })
       .expect(200);
@@ -155,6 +159,7 @@ describeDb('auth: tokens and sessions', () => {
     // Step 6.
     const short = await http(app)
       .post('/api/v1/auth/change-password')
+      .set(NEW_SHOP_APP)
       .set(bearer(changed.body.accessToken))
       .send({ currentPassword: 'NewPass#2026', newPassword: 'short12' })
       .expect(400);
@@ -171,7 +176,7 @@ describeDb('auth: tokens and sessions', () => {
 
   it('SEC-010 a change made outside this API still ends the session within 60 seconds', async () => {
     await setPassword(std.DA.userId, 'Shop!Pass2026');
-    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     await me(signedIn.body.accessToken).expect(200);
     // Another process suspends the user (and bumps tv) without telling this one.
     await db().user.update({ where: { id: std.DA.userId }, data: { status: UserStatus.SUSPENDED, tokenVersion: { increment: 1 } } });
@@ -184,9 +189,10 @@ describeDb('auth: tokens and sessions', () => {
 
   it('SEC-010 a wrong current password is a field problem, not a sign-out', async () => {
     await setPassword(std.DA.userId, 'Shop!Pass2026');
-    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
+    const signedIn = await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     const res = await http(app)
       .post('/api/v1/auth/change-password')
+      .set(NEW_SHOP_APP)
       .set(bearer(signedIn.body.accessToken))
       .send({ currentPassword: 'NotMine#2026', newPassword: 'NewPass#2026' })
       .expect(400);

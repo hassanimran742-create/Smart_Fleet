@@ -1,6 +1,6 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-12-10 · **Cases:** 719 (P1 323 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-10 · **Cases:** 720 (P1 324 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
 
 These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
@@ -13,7 +13,7 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
 - [What changed on 8 Dec 2026](#what-changed-on-8-dec-2026)
 - Cases by area:
   - [FND · Platform foundations](#fnd--platform-foundations) (46)
-  - [SEC · Security and roles](#sec--security-and-roles) (39)
+  - [SEC · Security and roles](#sec--security-and-roles) (40)
   - [WAL · Wallet and history](#wal--wallet-and-history) (26)
   - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (39)
   - [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) (20)
@@ -88,6 +88,7 @@ Run the cases of every increment a release contains: Inc 1 from the first releas
 - **Expect**: what must happen. "Step 2: …" is the result of step 2. Amounts, words on screen and error codes must match exactly.
 - **Spec**: the decisions (ADR-nn in [DECISIONS.md](DECISIONS.md)) and the doc sections the case checks.
 - **Test file**: for an automated case, the file its test lives in (a suggested path until the test is written).
+- **Signing in as a shop or driver over the API** [launch]: a step that signs DA, DB or a driver in, refreshes their token or changes their password sends what the apps send, `X-App-Variant` (`distributor` or `driver`) and `X-App-Version: 1.0.0`, also where the step names only the variant or no header. Without `X-App-Version` such a call gets 426 APP_RESTART_TO_UPDATE and no tokens (SEC-040). The steps that leave the headers out on purpose say so (the old pilot apps: SEC-006 step 5, SEC-040).
 - **Note**: background for the tester, such as why a step is there or which fixture it needs. Every question the cases raised about the docs has been settled; the decisions are listed at the end, under [Spec questions and how they were settled](#spec-questions-and-how-they-were-settled).
 
 ### Recording results in the CSV
@@ -283,7 +284,7 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | Area | Cases | P1 | P2 | P3 | Inc 1 | Inc 2 | Inc 3 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [FND · Platform foundations](#fnd--platform-foundations) | 46 | 15 | 27 | 4 | 40 | 5 | 1 |
-| [SEC · Security and roles](#sec--security-and-roles) | 39 | 30 | 9 | 0 | 37 | 1 | 1 |
+| [SEC · Security and roles](#sec--security-and-roles) | 40 | 31 | 9 | 0 | 38 | 1 | 1 |
 | [WAL · Wallet and history](#wal--wallet-and-history) | 26 | 13 | 11 | 2 | 26 | 0 | 0 |
 | [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 39 | 21 | 17 | 1 | 39 | 0 | 0 |
 | [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) | 20 | 14 | 5 | 1 | 20 | 0 | 0 |
@@ -306,29 +307,29 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 37 | 1 | 29 | 7 | 30 | 6 | 1 |
 | [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **719** | **323** | **354** | **42** | **345** | **279** | **95** |
+| **Total** | **720** | **324** | **354** | **42** | **346** | **279** | **95** |
 
 ### Cases by type
 
 | Type | Who runs it | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
 | AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 85 | 19 | 52 | 14 |
-| AUTO-API | Developers and CI: HTTP against a real test database | 467 | 265 | 191 | 11 |
+| AUTO-API | Developers and CI: HTTP against a real test database | 468 | 266 | 191 | 11 |
 | MAN-SHOP | A tester with the shop app on a phone | 61 | 15 | 41 | 5 |
 | MAN-DRIVER | A tester with the driver app on a phone | 31 | 6 | 21 | 4 |
 | MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
 | MAN-OPS | Engineering or operations: bank app, command line, server or database | 11 | 9 | 2 | 0 |
-| **Total** |  | **719** | **323** | **354** | **42** |
+| **Total** |  | **720** | **324** | **354** | **42** |
 
 ### Cases by increment
 
 | Increment | What it covers | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| Inc 1 | Foundations, money and expenses | 345 | 163 | 164 | 18 |
+| Inc 1 | Foundations, money and expenses | 346 | 164 | 164 | 18 |
 | Inc 2 | Driver flow on scans, store receive and customer confirmation | 279 | 105 | 154 | 20 |
 | Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 95 | 55 | 36 | 4 |
-| **Total** |  | **719** | **323** | **354** | **42** |
+| **Total** |  | **720** | **324** | **354** | **42** |
 
 ## What changed on 8 Dec 2026
 
@@ -1438,7 +1439,7 @@ Note: Batch 2026-12-08, change 8. The old number helpers (formatNo, parseCylinde
 
 ## SEC · Security and roles
 
-Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts. 39 cases: P1 30 · P2 9 · P3 0.
+Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts. 40 cases: P1 31 · P2 9 · P3 0.
 
 ### SEC-001 · A distributor signs in with the phone typed in any normal form
 
@@ -1564,7 +1565,7 @@ Steps:
 2. Sign in as DR1 with X-App-Variant: distributor.
 3. Sign in as SA1 with X-App-Variant: distributor, then with driver.
 4. Sign in as DA with distributor, DR1 with driver and SA1 with admin-web.
-5. Sign in as DA and as DR1 with no variant header.
+5. Sign in as DA, DR1 and SA1 with no variant header.
 
 Expect:
 
@@ -1572,7 +1573,7 @@ Expect:
 - Step 2: 403 AUTH_WRONG_APP with details { role: "DRIVER", app: "Smart Fleet Driver app" } and "This account is for the Smart Fleet Driver app."
 - Step 3: 403 AUTH_WRONG_APP with details { role: "SUPER_ADMIN", app: "Smart Fleet Office website" } and "This account is for the Smart Fleet Office website."
 - Step 4: 200 for all three.
-- Step 5: 200, because installed 0.1.0 apps send no variant.
+- Step 5: there is no app check without a variant, but [launch] DA and DR1 get 426 APP_RESTART_TO_UPDATE and no tokens (the sign-in gate, SEC-040); SA1 gets 200.
 
 Spec: API_CONTRACT §1.2, §2.3 (AUTH_WRONG_APP), §7.1, Appendix A; UX_MOBILE §3.6, S1 (WrongApp); UX_ADMIN §2.10 (role gate) · Test file: `apps/api/test/security/auth-login.e2e-spec.ts, apps/api/test/security/security-units.spec.ts`
 
@@ -2373,6 +2374,36 @@ Expect:
 Spec: ADR-28; ADR-02; owner decision 2026-12-08 (change 9); API_CONTRACT §7.2, §7.10, §11.9 · Test file: `apps/api/test/b1208/review/photo-oracle.e2e-spec.ts, apps/api/test/b1208/review/review-units.spec.ts`
 
 Note: Batch 2026-12-08, review. Regression case for the review finding RV-SEC-1 (= RV-SRV-2; CHANGELOG, B1208-REVIEW); its tests are named "SEC-039 RV-SEC-1 …". Before the fix, change 9's photo re-sign (SEC-027) signed any uploads/ key a driver wrote into his own photo, so he could read the shop's private top-up screenshot. The unit test checks how the key is found in a signed link, a bare key or another host.
+
+### SEC-040 · A shop or driver gets tokens only from an app that sends a current X-App-Version; the office website needs none
+
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA), DRIVER (DR1), SUPER_ADMIN (SA1)
+
+Before: Launch build. DA, DR1 and SA1 are ACTIVE with passwords; app.minVersion.distributor and app.minVersion.driver are 0.0.0.
+
+Steps:
+
+1. POST /api/v1/auth/login as DA and as DR1 with the right password and no X-App-Variant or X-App-Version header (the old pilot apps); then as DA with a wrong password.
+2. Sign in as DA with X-App-Variant: distributor and no X-App-Version, and as DR1 with X-App-Variant: driver and X-App-Version: abc.
+3. Sign in as SA1 with no header, then with X-App-Variant: admin-web.
+4. Sign in as DA and as DR1 the way the 1.0.0 apps do: X-App-Variant distributor or driver, and X-App-Version 1.0.0.
+5. POST /api/v1/auth/refresh with DA's refresh token and no header, then with the shop app's headers. Refresh SA1's token with no header.
+6. With DA's new access token and no header, POST /api/v1/auth/change-password.
+7. As SA1, set app.minVersion.distributor to 1.0.1 (with a reason). Sign in as DA from the 1.0.0 shop app, and refresh DA's token from it. Sign in as DA with only X-App-Version: 1.0.0. Then sign in and refresh with X-App-Version 1.0.1. Sign in as DR1 from the 1.0.0 driver app and as SA1 with no header. Set the minimum back to 0.0.0.
+
+Expect:
+
+- Step 1: 426 APP_RESTART_TO_UPDATE "Delete this app and install the new one from smartfleetpk.com/app." for both, with no tokens and no word about a code, and no refresh token is stored. The wrong password is 401 AUTH_INVALID_CREDENTIALS: nothing about the account shows without its password.
+- Step 2: both 426 APP_RESTART_TO_UPDATE, no tokens.
+- Step 3: 200 both times: the office website sends no version.
+- Step 4: 200 with tokens, role DISTRIBUTOR and DRIVER.
+- Step 5: 426 APP_RESTART_TO_UPDATE without the header, and the refresh token stays unused (not revoked); then 200 with a new pair. SA1's refresh is 200.
+- Step 6: 426 APP_RESTART_TO_UPDATE; the password and the token version don't change.
+- Step 7: the 1.0.0 shop app's sign-in and refresh get 426 APP_UPDATE_REQUIRED "Please update the app to continue." (the update gate, so the app shows its update screen; the token stays unused). X-App-Version 1.0.0 alone gets 426 APP_RESTART_TO_UPDATE. With 1.0.1 the sign-in and the refresh answer 200. DR1 (the driver minimum is still 0.0.0) and SA1 get 200.
+
+Spec: API_CONTRACT §1.2, §2.3 (APP_RESTART_TO_UPDATE), §6 (426 gate), §7.1, Appendix A · Test file: `apps/api/test/security/auth-login.e2e-spec.ts, apps/api/test/unit/ui/mobile-rev23-app-version.spec.ts`
+
+Note: Launch, 2026-12-11. Regression case for the launch review finding on the old Expo account: the installed pilot apps still call api.smartfleetpk.com after the name-server change, and a sign-in without X-App-\* headers had no app check, so an unchanged old app could get tokens. The unit test checks that the 1.0.0 apps send X-App-Variant and X-App-Version on the sign-in and the refresh themselves.
 
 ## WAL · Wallet and history
 
@@ -17677,14 +17708,14 @@ Built from each case's "Spec" line.
 | Section | Title | Cases | Case IDs |
 |---|---|---:|---|
 | §1.1 | Money, time, numbers | 21 | FND-001, FND-005, FND-024, FND-025, FND-026, FND-027, FND-028, FND-029, FND-046, WAL-001, WAL-012, WAL-019, TOP-003, TOP-028, PRC-004, FEE-024, CUS-001, EXP-006, DRV-032, CYL-006, REF-013 |
-| §1.2 | Headers | 15 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
+| §1.2 | Headers | 16 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, SEC-040, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
 | §1.3 | Lists | 13 | FND-012, FND-036, FND-038, WAL-008, WAL-019, CUS-001, ORD-009, ORD-010, ORD-016, EXP-011, OFF-010, REF-032, REF-033 |
 | §1.4 | Words the server derives | 18 | FND-030, FND-045, WAL-005, WAL-006, TOP-002, TOP-011, FEE-001, ORD-001, ORD-005, ORD-008, ASG-005, ASG-009, OFF-020, OFF-021, DRV-016, REF-001, DAY-001, MIG-003 |
 | §1.5 | Reason code lists | 13 | WAL-012, TOP-012, TOP-021, TOP-024, FEE-012, FEE-017, FEE-020, FEE-027, ORD-007, ORD-012, DRV-007, DRV-009, DRV-029 |
 | §1.6 | allowedActions | 8 | SEC-031, TOP-013, FEE-016, FEE-029, ORD-007, ORD-011, ASG-012, ASG-014 |
 | §2.1 | Envelope | 16 | FND-005, FND-006, FND-007, FND-008, FND-009, FND-019, FND-023, SEC-002, SEC-004, FEE-002, CUS-002, ORD-016, CNF-023, CNF-028, REF-030, UXQ-013 |
 | §2.2 | Mapping | 16 | FND-005, FND-006, FND-007, FND-038, FND-039, FND-041, FND-043, WAL-012, PRC-004, ORD-012, ORD-020, EXP-006, DRV-002, CNF-048, CAS-006, MIG-014 |
-| §2.3 | Catalogue | 99 | FND-002, FND-003, FND-004, FND-007, FND-008, FND-016, FND-020, SEC-002, SEC-003, SEC-006, SEC-007, SEC-009, SEC-023, SEC-024, SEC-025, WAL-007, WAL-011, WAL-012, TOP-001, TOP-003, TOP-004, TOP-005, TOP-006, TOP-016, TOP-017, TOP-018, TOP-025, TOP-032, PRC-004, PRC-009, PRC-011, PRC-014, FEE-002, FEE-004, FEE-014, FEE-016, CUS-002, CUS-008, CUS-011, ORD-002, ASG-003, EXP-002, EXP-004, EXP-006, EXP-007, OFF-001, OFF-005, OFF-013, OFF-014, OFF-015, DRV-004, DRV-011, DRV-012, DRV-016, DRV-019, DRV-029, DRV-033, DRV-038, DRV-040, DRV-041, DRV-042, DRV-065, DRV-066, DRV-068, HLD-009, HLD-018, HLD-020, HLD-028, CYL-003, CYL-004, STR-004, STR-011, CNF-002, CNF-006, CNF-014, CNF-017, CNF-047, CAS-007, MSG-009, MSG-012, REF-002, REF-005, REF-012, REF-015, REF-024, REF-030, REF-031, DAY-004, DAY-005, DAY-006, DAY-008, DAY-010, DAY-013, DAY-014, DAY-020, SET-004, UXQ-013, UXQ-015, UXQ-026 |
+| §2.3 | Catalogue | 100 | FND-002, FND-003, FND-004, FND-007, FND-008, FND-016, FND-020, SEC-002, SEC-003, SEC-006, SEC-007, SEC-009, SEC-023, SEC-024, SEC-025, SEC-040, WAL-007, WAL-011, WAL-012, TOP-001, TOP-003, TOP-004, TOP-005, TOP-006, TOP-016, TOP-017, TOP-018, TOP-025, TOP-032, PRC-004, PRC-009, PRC-011, PRC-014, FEE-002, FEE-004, FEE-014, FEE-016, CUS-002, CUS-008, CUS-011, ORD-002, ASG-003, EXP-002, EXP-004, EXP-006, EXP-007, OFF-001, OFF-005, OFF-013, OFF-014, OFF-015, DRV-004, DRV-011, DRV-012, DRV-016, DRV-019, DRV-029, DRV-033, DRV-038, DRV-040, DRV-041, DRV-042, DRV-065, DRV-066, DRV-068, HLD-009, HLD-018, HLD-020, HLD-028, CYL-003, CYL-004, STR-004, STR-011, CNF-002, CNF-006, CNF-014, CNF-017, CNF-047, CAS-007, MSG-009, MSG-012, REF-002, REF-005, REF-012, REF-015, REF-024, REF-030, REF-031, DAY-004, DAY-005, DAY-006, DAY-008, DAY-010, DAY-013, DAY-014, DAY-020, SET-004, UXQ-013, UXQ-015, UXQ-026 |
 | §3.1 | Roles | 28 | FND-014, SEC-004, SEC-005, SEC-008, SEC-011, SEC-012, SEC-022, SEC-023, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-010, ORD-010, ASG-003, EXP-013, DRV-001, DRV-005, DRV-047, HLD-006, STR-006, CAS-009, REF-005, REF-018, REF-023, DAY-016, SET-001 |
 | §3.2 | Ownership policies | 37 | FND-017, FND-022, SEC-013, SEC-014, SEC-031, SEC-033, WAL-007, TOP-008, PRC-007, FEE-012, CUS-002, CUS-009, CUS-010, CUS-013, ORD-006, ORD-009, ASG-004, ASG-008, DRV-005, DRV-047, DRV-055, HLD-015, CYL-016, CYL-017, STR-005, CNF-040, CNF-041, CAS-009, MSG-038, REF-006, REF-011, REF-018, DAY-005, DAY-007, DAY-016, SET-012, RHS-006 |
 | §3.3 | Sessions | 16 | SEC-001, SEC-003, SEC-005, SEC-009, SEC-010, SEC-015, SEC-023, SEC-024, SEC-026, SEC-032, SEC-033, SEC-034, OFF-006, OFF-014, OFF-016, OFF-018 |
@@ -17707,9 +17738,9 @@ Built from each case's "Spec" line.
 | §5.7 | PaymentProvider and TopupService | 2 | TOP-001, TOP-025 |
 | §5.8 | FilesService | 6 | FND-015, FND-017, FND-018, TOP-004, TOP-008, EXP-007 |
 | §5.9 | Inc 2 interfaces | 7 | DRV-002, HLD-002, STR-007, CNF-037, CNF-038, MSG-001, REF-014 |
-| §6 | Settings registry | 53 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
+| §6 | Settings registry | 54 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, SEC-040, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
 | §7 | Increment 1 endpoints | 1 | ORD-011 |
-| §7.1 | App and auth | 18 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, OFF-001, SET-001, UXQ-013, UXQ-015 |
+| §7.1 | App and auth | 19 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, SEC-040, OFF-001, SET-001, UXQ-013, UXQ-015 |
 | §7.2 | Safety table for existing routes | 49 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
 | §7.3 | Distributors and their one store | 15 | FND-031, SEC-003, SEC-011, WAL-001, WAL-002, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, CYL-001, SET-005 |
 | §7.4 | Customers | 25 | FND-031, SEC-011, PRC-005, PRC-009, CUS-001, CUS-002, CUS-003, CUS-005, CUS-006, CUS-007, CUS-008, CUS-009, CUS-010, CUS-012, CUS-014, CUS-015, CUS-016, CUS-017, ORD-016, MSG-011, MSG-013, SET-006, SET-012, MIG-005, RHS-004 |
@@ -17755,7 +17786,7 @@ Built from each case's "Spec" line.
 | §11.7 | Customer contacts and who answered | 33 | SEC-012, SEC-013, CUS-013, CUS-015, CUS-016, CUS-017, CUS-018, CUS-019, OFF-026, OFF-027, CNF-025, CNF-028, CNF-039, CNF-044, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CNF-060, CNF-061, CNF-062, CNF-063, CAS-021, MSG-011, MSG-041, MIG-025, RHS-004, RHS-012, RHS-014 |
 | §11.8 | Cylinder identity | 39 | FND-001, FND-046, SEC-012, DRV-032, DRV-034, HLD-004, HLD-007, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, STR-001, STR-012, REF-014, DAY-001, DAY-007, DAY-019, DAY-020, DAY-028, SET-007, SET-012, SET-015, MIG-022, RHS-001 |
 | §11.9 | Attachments can be added later | 18 | SEC-012, SEC-027, SEC-039, TOP-002, TOP-008, TOP-026, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019, OFF-002, RHS-001, RHS-002 |
-| Appendix A | Compatibility for the installed APKs | 28 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, WAL-019, TOP-026, TOP-035, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, DRV-073, REF-002, REF-024 |
+| Appendix A | Compatibility for the installed APKs | 29 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, SEC-040, WAL-019, TOP-026, TOP-035, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, DRV-073, REF-002, REF-024 |
 | Appendix B | Audit actions | 72 | FND-002, FND-004, FND-014, SEC-003, SEC-005, SEC-010, SEC-022, SEC-023, SEC-026, SEC-027, WAL-004, WAL-010, TOP-002, TOP-015, TOP-021, PRC-002, PRC-005, FEE-001, FEE-009, FEE-011, FEE-022, CUS-013, ORD-001, ORD-012, ORD-013, ORD-015, EXP-002, EXP-003, EXP-005, EXP-008, EXP-009, OFF-006, OFF-008, OFF-011, OFF-014, OFF-015, OFF-016, OFF-017, OFF-027, DRV-007, DRV-032, DRV-039, DRV-040, HLD-004, HLD-016, HLD-027, CYL-002, CYL-007, CNF-021, CNF-022, CNF-039, CNF-056, CNF-060, CAS-002, CAS-005, CAS-007, MSG-010, MSG-011, REF-003, REF-007, REF-020, REF-023, DAY-008, DAY-009, DAY-013, DAY-014, SET-001, SET-005, SET-007, SET-009, MIG-003, MIG-005 |
 
 ## Spec questions and how they were settled

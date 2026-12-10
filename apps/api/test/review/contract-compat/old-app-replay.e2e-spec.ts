@@ -3,6 +3,10 @@
  * apps/mobile/src) against the new server. Every request is sent exactly as the old screens send it:
  * no X-App-Variant, no X-App-Version, no Idempotency-Key, the old bodies. Each step then checks the
  * fields the old screen reads (names and types), so a response that would break an old screen fails.
+ *
+ * [launch] The old sign-in itself gets no tokens any more: 426 APP_RESTART_TO_UPDATE, whose message the
+ * old screen shows (API_CONTRACT §7.1). The replay goes on with the tokens the new app gets for the same
+ * user, standing in for a session the old app held from before; every other call still sends no header.
  */
 import type { INestApplication } from '@nestjs/common';
 import * as argon2 from 'argon2';
@@ -11,7 +15,7 @@ import { CustodyType, CylinderState } from '@prisma/client';
 import { FilesService } from '../../../src/modules/files/files.service';
 import { SettingsService } from '../../../src/modules/settings/settings.service';
 import { createTestApp } from '../../helpers/app';
-import { NEW_SHOP_APP } from '../../helpers/app-headers';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../../helpers/app-headers';
 import { authHeader } from '../../helpers/auth';
 import { getTestPrisma, walletMismatches } from '../../helpers/db';
 import { describeDb } from '../../helpers/describe-db';
@@ -62,9 +66,23 @@ describeDb('REVIEW contract-compat: the installed 0.1.0 apps replayed against th
     await app?.close();
   });
 
-  async function oldLogin(phone: string): Promise<{ accessToken: string; refreshToken: string; role: string }> {
-    // PhoneScreen.tsx:41 — the phone field starts with "+923".
-    const res = await http(app).post(`${API}/auth/login`).set('Content-Type', 'application/json').send({ phone, password: PASSWORD });
+  /** Phones whose old sign-in was already checked: every sign-in counts toward the 5-per-phone limit. */
+  const oldSignInChecked = new Set<string>();
+
+  async function oldLogin(phone: string, newApp: Record<string, string>): Promise<{ accessToken: string; refreshToken: string; role: string }> {
+    // PhoneScreen.tsx:41 — the phone field starts with "+923". [launch] Refused with the text the old screen shows.
+    if (!oldSignInChecked.has(phone)) {
+      oldSignInChecked.add(phone);
+      const refused = await http(app).post(`${API}/auth/login`).set('Content-Type', 'application/json').send({ phone, password: PASSWORD });
+      expect({ status: refused.status, code: refused.body.code, message: refused.body.message, accessToken: refused.body.accessToken }).toEqual({
+        status: 426,
+        code: 'APP_RESTART_TO_UPDATE',
+        message: 'Delete this app and install the new one from smartfleetpk.com/app.',
+        accessToken: undefined,
+      });
+      expect(refused.body.message).not.toMatch(/otp|one-time code/i);
+    }
+    const res = await http(app).post(`${API}/auth/login`).set(newApp).send({ phone, password: PASSWORD });
     expect(res.status).toBeLessThan(300);
     expect(typeof res.body.accessToken).toBe('string');
     expect(typeof res.body.refreshToken).toBe('string');
@@ -73,7 +91,7 @@ describeDb('REVIEW contract-compat: the installed 0.1.0 apps replayed against th
   }
 
   it('the shop app: home, add customer, place order, track, top-up with receipt, refill, profile', async () => {
-    const { accessToken: token, role } = await oldLogin(STANDARD_PHONES.DA);
+    const { accessToken: token, role } = await oldLogin(STANDARD_PHONES.DA, NEW_SHOP_APP);
     expect(role).toBe('DISTRIBUTOR');
     const h = old(token);
 
@@ -246,7 +264,7 @@ describeDb('REVIEW contract-compat: the installed 0.1.0 apps replayed against th
     expect(otp.status).toBe(403);
     expect(otp.body.code).toBe('AUTH_OTP_DISABLED');
 
-    const { accessToken } = await oldLogin(STANDARD_PHONES.DA);
+    const { accessToken } = await oldLogin(STANDARD_PHONES.DA, NEW_SHOP_APP);
     // LedgerScreen.tsx:8-20 — entryType, Number(amountPaisa), Number(balanceAfterPaisa), createdAt.
     const ledger = await http(app).get(`${API}/ledger/me`).set(old(accessToken)).expect(200);
     expect(Array.isArray(ledger.body)).toBe(true);
@@ -294,7 +312,7 @@ describeDb('REVIEW contract-compat: the installed 0.1.0 apps replayed against th
       },
     });
 
-    const { accessToken: token, role } = await oldLogin(STANDARD_PHONES.DR1);
+    const { accessToken: token, role } = await oldLogin(STANDARD_PHONES.DR1, NEW_DRIVER_APP);
     expect(role).toBe('DRIVER');
     const h = old(token);
 

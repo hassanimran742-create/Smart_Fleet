@@ -4,6 +4,7 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import * as argon2 from 'argon2';
+import { NEW_SHOP_APP } from '../helpers/app-headers';
 import { authHeader } from '../helpers/auth';
 import { resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -217,14 +218,14 @@ describeDb('api-orders: office distributors and summary', () => {
     const row = await db.distributor.findUniqueOrThrow({ where: { id: created.body.id }, include: { user: true } });
     await db.user.update({ where: { id: row.userId }, data: { passwordHash: await argon2.hash('City!Pass123') } });
     await office().patch(`/distributors/${row.id}/approve`).expect(200);
-    const login = await http(app).post(`${API}/auth/login`).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(200);
+    const login = await http(app).post(`${API}/auth/login`).set(NEW_SHOP_APP).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(200);
     await office().patch(`/distributors/${row.id}/suspend`).send({ reason: 'Test suspend' }).expect(200);
     const old = await http(app).get(`${API}/distributors/me`).set('Authorization', `Bearer ${login.body.accessToken}`);
     expect([old.status, old.body.code]).toEqual([401, 'AUTH_SESSION_REVOKED']);
-    const again = await http(app).post(`${API}/auth/login`).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(403);
+    const again = await http(app).post(`${API}/auth/login`).set(NEW_SHOP_APP).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(403);
     expect(again.body).toMatchObject({ code: 'AUTH_ACCOUNT_NOT_ACTIVE', message: "This account isn't active. Call the office." });
     await office().patch(`/distributors/${row.id}/approve`).send({ reason: 'Test reactivate' }).expect(200);
-    await http(app).post(`${API}/auth/login`).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(200);
+    await http(app).post(`${API}/auth/login`).set(NEW_SHOP_APP).send({ phone: '0321 5550001', password: 'City!Pass123' }).expect(200);
   });
 
   it('OFF-013 a CNIC can belong to only one account, and it never comes back in a response', async () => {

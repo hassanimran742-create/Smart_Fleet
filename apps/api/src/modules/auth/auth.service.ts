@@ -7,9 +7,10 @@ import { normalizePkPhone } from '@smartfleet/shared-utils';
 import type { ChangePasswordInput, LoginInput } from '@smartfleet/shared-validation';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from 'crypto';
-import { RequestContext } from '../../common/context/request-context';
+import { compareVersions, RequestContext } from '../../common/context/request-context';
 import { AppError } from '../../common/errors/app-error';
 import { validationMessage } from '../../common/errors/messages';
+import { gatedVariant } from '../../common/interceptors/app-version.interceptor';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { SessionCheckService } from './session-check.service';
@@ -71,7 +72,8 @@ export class AuthService {
    * failing rule answers: (3) AUTH_INVALID_CREDENTIALS for a phone that isn't a Pakistani mobile, an
    * unknown phone, a user without a password or a wrong password; (4) AUTH_ROLE_LOCKED; (5)
    * AUTH_ACCOUNT_NOT_ACTIVE, also for a DISTRIBUTOR or DRIVER without its shop or driver row; (6)
-   * AUTH_WRONG_APP. Nothing about an account shows without its password.
+   * AUTH_WRONG_APP; (7) APP_RESTART_TO_UPDATE for a shop or driver sign-in from an app that doesn't send
+   * a current `X-App-Version` ({@link assertCurrentApp}). Nothing about an account shows without its password.
    */
   async login(body: LoginInput): Promise<LoginResponse> {
     const phone = normalizePkPhone(body.phone);
@@ -93,6 +95,7 @@ export class AuthService {
     if (variant && variant !== app) {
       throw new AppError('AUTH_WRONG_APP', { role: user.role, app: APP_DISPLAY_NAME[app] });
     }
+    await this.assertCurrentApp(user.role);
     return this.issueTokens(user);
   }
 
@@ -101,7 +104,9 @@ export class AuthService {
    * expired, unknown or already-used token is AUTH_REFRESH_INVALID (a reused one also revokes every
    * live refresh token of its user). A valid one whose user isn't ACTIVE, whose role is locked, whose
    * `tv` is old or who is a DISTRIBUTOR or DRIVER without its shop or driver row is
-   * AUTH_SESSION_REVOKED, and the token is revoked by the rotation.
+   * AUTH_SESSION_REVOKED, and the token is revoked by the rotation. A valid token of a DISTRIBUTOR or
+   * DRIVER sent from an app without a current `X-App-Version` is APP_RESTART_TO_UPDATE before the
+   * rotation, so the token isn't spent ({@link assertCurrentApp}).
    */
   async refresh(rawToken: string): Promise<LoginResponse> {
     const claims = await this.verifyRefreshToken(rawToken);
@@ -113,6 +118,7 @@ export class AuthService {
       await this.revokeAllRefreshTokens(stored.userId);
       throw new AppError('AUTH_REFRESH_INVALID');
     }
+    await this.assertCurrentApp(claims.role);
     // A guarded rotation: of two refreshes racing with one token, only one wins; the other is a reuse.
     const rotated = await this.prisma.refreshToken.updateMany({
       where: { id: stored.id, revokedAt: null },
@@ -133,8 +139,12 @@ export class AuthService {
    * `POST /auth/change-password`: checks the current password, stores the new one and bumps `tv`,
    * which ends every other session of the user; returns new tokens for this one. A wrong current
    * password is a field problem (400), not a 401, so the apps don't sign the person out for a typo.
+   * It issues tokens, so a shop or driver must send a current `X-App-Version` ({@link assertCurrentApp});
+   * nothing is checked or written before that.
    */
-  async changePassword(userId: string, body: ChangePasswordInput): Promise<LoginResponse> {
+  async changePassword(caller: { userId: string; role: string }, body: ChangePasswordInput): Promise<LoginResponse> {
+    const { userId } = caller;
+    await this.assertCurrentApp(caller.role);
     const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
     const matches = await this.verifyPassword(current?.passwordHash ?? null, body.currentPassword);
     if (!current || !matches) {
@@ -157,6 +167,26 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: ME_SELECT });
     if (!user) throw new AppError('AUTH_SESSION_REVOKED');
     return user;
+  }
+
+  /**
+   * [launch] The phone apps' token gate (API_CONTRACT §6, §7.1). A DISTRIBUTOR or DRIVER gets tokens
+   * (sign-in, refresh, password change) only from an app that sends `X-App-Version` at or above
+   * `app.minVersion.<its app>`; every 1.0.0 build sends it on every call (apps/mobile/src/api/client.ts
+   * `appHeaders`). Without a readable one it is the old pilot app (no `X-App-*` headers) or a client we
+   * don't know, refused whatever the minimum: an unchanged old app never gets a session. The refusal is
+   * 426 APP_RESTART_TO_UPDATE, "Delete this app and install the new one", which the old app shows as it
+   * is. The office's roles are never asked: the website sends no version. The update gate
+   * (AppVersionInterceptor) has already answered a call whose `X-App-Variant` names a phone app below its
+   * minimum (APP_UPDATE_REQUIRED, the new apps' update screen); this check covers the calls it can't
+   * place, because a sign-in has no role until its password is checked.
+   */
+  private async assertCurrentApp(role: string): Promise<void> {
+    const app = gatedVariant(undefined, role);
+    if (!app) return;
+    const version = RequestContext.current()?.appVersion;
+    if (version && compareVersions(version, await this.settings.get(`app.minVersion.${app}`)) >= 0) return;
+    throw new AppError('APP_RESTART_TO_UPDATE');
   }
 
   private async verifyRefreshToken(rawToken: string): Promise<TokenClaims> {

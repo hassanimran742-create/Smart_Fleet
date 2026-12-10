@@ -114,6 +114,23 @@ async function headersOnTheWire(client: ClientModule): Promise<Record<string, st
   return seen;
 }
 
+/** The X-App-* headers on a POST the client sends without a session (the sign-in and the refresh do). */
+async function headersOnPost(client: ClientModule, url: string): Promise<Record<string, string>> {
+  let seen: Record<string, string> = {};
+  const adapter: AxiosAdapter = async (config) => {
+    seen = {
+      url: String(config.url),
+      'X-App-Variant': String(config.headers.get('X-App-Variant') ?? ''),
+      'X-App-Version': String(config.headers.get('X-App-Version') ?? ''),
+      Authorization: String(config.headers.get('Authorization') ?? ''),
+    };
+    return { status: 200, statusText: 'OK', data: {}, headers: {}, config, request: {} } as AxiosResponse;
+  };
+  client.api.defaults.adapter = adapter;
+  await client.api.post(url, {}, { skipAuth: true, skipAuthRefresh: true });
+  return seen;
+}
+
 describe('REV23 contract-compat-02 The over-the-air JS sends its own release in X-App-Version', () => {
   it('REV23 contract-compat-02 the release is a plain x.y.z above 0.1.0 (the pilot APK and its JS), and never below the APK it ships in (1.0.0)', () => {
     expect(JS_RELEASE_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
@@ -212,5 +229,28 @@ describe('REV23 contract-compat-02 a restart answer that reaches this JS opens i
     // The client marks the app as needing an update on either code (RootNavigator then shows the gate).
     const client = fs.readFileSync(path.join(MOBILE_SRC, 'api', 'client.ts'), 'utf8');
     expect(client).toMatch(/if \(isUpdateRefusal\(error\)\) status\.markUpdateRequired\(\);/);
+  });
+});
+
+
+describe('LAUNCH the 1.0.0 apps name themselves on the calls that issue tokens', () => {
+  // The server gives a shop or driver tokens (sign-in, refresh, password change) only with a current
+  // X-App-Version (AuthService, API_CONTRACT §7.1): the old pilot apps send none and are told to delete
+  // themselves. The 1.0.0 apps must therefore send both headers on the sign-in itself, not only after it.
+  it.each(['driver', 'distributor'])('LAUNCH the %s build sends X-App-Variant and X-App-Version on POST /auth/login and /auth/refresh', async (variant) => {
+    const { appInfo, client } = loadPhone({ version: '1.0.0', variant });
+    for (const url of ['/auth/login', '/auth/refresh']) {
+      expect(await headersOnPost(client, url)).toEqual({ url, 'X-App-Variant': variant, 'X-App-Version': appInfo.APP_VERSION, Authorization: '' });
+    }
+    expect(appInfo.APP_VERSION).toBe('1.0.0');
+  });
+
+  it('LAUNCH the sign-in screen and the refresh both post through that client', () => {
+    const signIn = fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'auth', 'SignInScreen.tsx'), 'utf8');
+    expect(signIn).toMatch(/import \{ api \} from '\.\.\/\.\.\/api\/client';/);
+    expect(signIn).toMatch(/api\.post<LoginResponse>\(\s*'\/auth\/login'/);
+    const client = fs.readFileSync(path.join(MOBILE_SRC, 'api', 'client.ts'), 'utf8');
+    expect(client).toMatch(/api\.post<LoginResponse>\(\s*'\/auth\/refresh'/);
+    expect(client).toMatch(/headers: \{ 'Content-Type': 'application\/json', Accept: 'application\/json', \.\.\.appHeaders\(\) \}/);
   });
 });

@@ -1,9 +1,13 @@
 /**
- * Sign-in (API_CONTRACT §3.3, §7.1): SEC-001, SEC-002, SEC-003, SEC-004 and SEC-006.
+ * Sign-in (API_CONTRACT §3.3, §7.1): SEC-001, SEC-002, SEC-003, SEC-004, SEC-006 and SEC-040.
  */
 import type { INestApplication } from '@nestjs/common';
 import { DistributorStatus, UserRole, UserStatus } from '@prisma/client';
+import { createHash } from 'crypto';
+import { JS_RELEASE_VERSION } from '../../../mobile/src/api/release';
+import { SettingsService } from '../../src/modules/settings/settings.service';
 import { createTestApp } from '../helpers/app';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../helpers/app-headers';
 import { authHeader } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -16,6 +20,10 @@ import { bearer, claimsOf, login, secretsIn, setPassword, useMemoryRateLimits, t
 jest.setTimeout(TEST_TIMEOUT_MS);
 
 const OTP_WORDS = /OTP|one-time code/i;
+
+/** What the old pilot apps show (APP_RESTART_TO_UPDATE) and what the new apps' update screen opens on (APP_UPDATE_REQUIRED). */
+const DELETE_THIS_APP = { statusCode: 426, code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install the new one from smartfleetpk.com/app.' };
+const UPDATE_THE_APP = { statusCode: 426, code: 'APP_UPDATE_REQUIRED', message: 'Please update the app to continue.' };
 
 describeDb('auth: sign-in', () => {
   let app: INestApplication;
@@ -152,8 +160,96 @@ describeDb('auth: sign-in', () => {
     await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026', 'distributor').expect(200);
     await login(app, STANDARD_PHONES.DR1, 'Driver#2026', 'driver').expect(200);
     await login(app, STANDARD_PHONES.SA1, 'Office#2026', 'admin-web').expect(200);
-    // Step 5: installed 0.1.0 apps send no variant.
-    await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(200);
-    await login(app, STANDARD_PHONES.DR1, 'Driver#2026').expect(200);
+    // Step 5: no variant header: no app check, but [launch] a shop or driver account then gets no tokens (SEC-040).
+    expect((await login(app, STANDARD_PHONES.DA, 'Shop!Pass2026').expect(426)).body.code).toBe('APP_RESTART_TO_UPDATE');
+    expect((await login(app, STANDARD_PHONES.DR1, 'Driver#2026').expect(426)).body.code).toBe('APP_RESTART_TO_UPDATE');
+    await login(app, STANDARD_PHONES.SA1, 'Office#2026').expect(200);
+  });
+
+  it('SEC-040 a shop or driver gets tokens only from an app that sends a current X-App-Version; the office needs none', async () => {
+    await setPassword(std.DA.userId, 'Shop!Pass2026');
+    await setPassword(std.DR1.userId, 'Driver#2026');
+    await setPassword(std.SA1.id, 'Office#2026');
+    const office = authHeader(std.SA1.actor);
+    const signIn = (phone: string, password: string, headers: Record<string, string>) =>
+      http(app).post('/api/v1/auth/login').set(headers).send({ phone, password });
+    const refresh = (refreshToken: string, headers: Record<string, string>) =>
+      http(app).post('/api/v1/auth/refresh').set(headers).send({ refreshToken });
+    const refusal = (res: { body: Record<string, unknown> }) => ({
+      statusCode: res.body.statusCode,
+      code: res.body.code,
+      message: res.body.message,
+      accessToken: res.body.accessToken,
+    });
+    const storedToken = (refreshToken: string) =>
+      db().refreshToken.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(refreshToken).digest('hex') } });
+    const setMinimum = (variant: string, value: string) =>
+      http(app).patch(`/api/v1/settings/app.minVersion.${variant}`).set(office).send({ value, reason: 'Sign-in gate test' }).expect(200);
+    const tokensBefore = await db().refreshToken.count();
+
+    // Step 1: the old pilot apps (no X-App-* header) with the right password: told to delete the app, no tokens.
+    for (const phone of [STANDARD_PHONES.DA, STANDARD_PHONES.DR1]) {
+      const res = await signIn(phone, phone === STANDARD_PHONES.DA ? 'Shop!Pass2026' : 'Driver#2026', {}).expect(426);
+      expect(refusal(res)).toEqual({ ...DELETE_THIS_APP, accessToken: undefined });
+      expect(JSON.stringify(res.body)).not.toMatch(OTP_WORDS);
+    }
+    expect(await db().refreshToken.count()).toBe(tokensBefore);
+    // Nothing about the account shows without its password.
+    expect((await signIn(STANDARD_PHONES.DA, 'Wrong#Pass1', {}).expect(401)).body.code).toBe('AUTH_INVALID_CREDENTIALS');
+    // Step 2: a variant without a version, or with one that isn't x.y.z.
+    expect(refusal(await signIn(STANDARD_PHONES.DA, 'Shop!Pass2026', { 'X-App-Variant': 'distributor' }).expect(426))).toEqual({
+      ...DELETE_THIS_APP,
+      accessToken: undefined,
+    });
+    expect(refusal(await signIn(STANDARD_PHONES.DR1, 'Driver#2026', { 'X-App-Variant': 'driver', 'X-App-Version': 'abc' }).expect(426))).toEqual({
+      ...DELETE_THIS_APP,
+      accessToken: undefined,
+    });
+    limits.clear();
+    // Step 3: the office website sends no version (and may send no header at all).
+    await signIn(STANDARD_PHONES.SA1, 'Office#2026', {}).expect(200);
+    const officeSession = await signIn(STANDARD_PHONES.SA1, 'Office#2026', { 'X-App-Variant': 'admin-web' }).expect(200);
+    // Step 4: the 1.0.0 apps (their variant and version, apps/mobile/src/api/client.ts appHeaders).
+    const shop = await signIn(STANDARD_PHONES.DA, 'Shop!Pass2026', NEW_SHOP_APP).expect(200);
+    expect(shop.body).toMatchObject({ role: 'DISTRIBUTOR', accessToken: expect.any(String), refreshToken: expect.any(String) });
+    expect((await signIn(STANDARD_PHONES.DR1, 'Driver#2026', NEW_DRIVER_APP).expect(200)).body.role).toBe('DRIVER');
+
+    // Step 5: refresh. Without a version it is refused before the rotation, so the token isn't spent.
+    expect(refusal(await refresh(shop.body.refreshToken, {}).expect(426))).toEqual({ ...DELETE_THIS_APP, accessToken: undefined });
+    expect((await storedToken(shop.body.refreshToken)).revokedAt).toBeNull();
+    const renewed = await refresh(shop.body.refreshToken, NEW_SHOP_APP).expect(200);
+    expect(renewed.body.role).toBe('DISTRIBUTOR');
+    await refresh(officeSession.body.refreshToken, {}).expect(200);
+    // Step 6: a password change issues tokens too: nothing is changed without a version.
+    const tvBefore = (await db().user.findUniqueOrThrow({ where: { id: std.DA.userId } })).tokenVersion;
+    const change = await http(app)
+      .post('/api/v1/auth/change-password')
+      .set(bearer(renewed.body.accessToken))
+      .send({ currentPassword: 'Shop!Pass2026', newPassword: 'NewShop#2026' })
+      .expect(426);
+    expect(refusal(change)).toEqual({ ...DELETE_THIS_APP, accessToken: undefined });
+    expect((await db().user.findUniqueOrThrow({ where: { id: std.DA.userId } })).tokenVersion).toBe(tvBefore);
+
+    // Step 7: the shop minimum one release above the 1.0.0 apps.
+    const [major, minor, patch] = JS_RELEASE_VERSION.split('.').map(Number);
+    const next = `${major}.${minor}.${patch + 1}`;
+    await setMinimum('distributor', next);
+    limits.clear();
+    // The 1.0.0 shop app gets its update screen (the update gate reads X-App-Variant first)...
+    expect(refusal(await signIn(STANDARD_PHONES.DA, 'Shop!Pass2026', NEW_SHOP_APP).expect(426))).toEqual({ ...UPDATE_THE_APP, accessToken: undefined });
+    expect(refusal(await refresh(renewed.body.refreshToken, NEW_SHOP_APP).expect(426))).toEqual({ ...UPDATE_THE_APP, accessToken: undefined });
+    expect((await storedToken(renewed.body.refreshToken)).revokedAt).toBeNull();
+    // ...a version below the minimum without a variant is told to delete the app...
+    expect(refusal(await signIn(STANDARD_PHONES.DA, 'Shop!Pass2026', { 'X-App-Version': JS_RELEASE_VERSION }).expect(426))).toEqual({
+      ...DELETE_THIS_APP,
+      accessToken: undefined,
+    });
+    // ...and the next release signs in. The driver minimum didn't change.
+    await signIn(STANDARD_PHONES.DA, 'Shop!Pass2026', { 'X-App-Variant': 'distributor', 'X-App-Version': next }).expect(200);
+    await refresh(renewed.body.refreshToken, { 'X-App-Version': next }).expect(200);
+    await signIn(STANDARD_PHONES.DR1, 'Driver#2026', NEW_DRIVER_APP).expect(200);
+    await signIn(STANDARD_PHONES.SA1, 'Office#2026', {}).expect(200);
+    await setMinimum('distributor', '0.0.0');
+    app.get(SettingsService).invalidate();
   });
 });

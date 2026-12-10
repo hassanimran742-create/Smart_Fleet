@@ -11,7 +11,7 @@
  * main test; the routes S1, S2 and S3 build run in their own test, unless B1208_ALL_ROUTES=0 (on by default since G1).
  */
 import type { INestApplication } from '@nestjs/common';
-import { NEW_SHOP_APP } from '../../helpers/app-headers';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../../helpers/app-headers';
 import { createTestApp } from '../../helpers/app';
 import {
   addDeliveryStop,
@@ -47,7 +47,7 @@ interface Spec {
   body?: Record<string, unknown>;
   query?: Record<string, string>;
   idempotent?: boolean;
-  /** Extra headers (the Inc 3 shop app's on a route the 0.1.0 JS can't use, so the body is still fuzzed). */
+  /** Extra headers (the new app's on a route the 0.1.0 JS can't use, so the body is still fuzzed). */
   headers?: Record<string, string>;
 }
 
@@ -275,7 +275,7 @@ describeDb('review robustness: fuzzing Inc 1 inputs never gives a 5xx', () => {
       // Public and auth
       { name: 'POST /auth/login', method: 'post', path: '/auth/login', actor: null, body: { phone: '03211234567', password: 'secret123' } },
       { name: 'POST /auth/refresh', method: 'post', path: '/auth/refresh', actor: null, body: { refreshToken: 'x'.repeat(40) } },
-      { name: 'POST /auth/change-password', method: 'post', path: '/auth/change-password', actor: DR, body: { currentPassword: 'a', newPassword: 'abcdefgh1' } },
+      { name: 'POST /auth/change-password', method: 'post', path: '/auth/change-password', actor: DR, headers: NEW_DRIVER_APP, body: { currentPassword: 'a', newPassword: 'abcdefgh1' } },
       // Distributor
       { name: 'POST /clients', method: 'post', path: '/clients', actor: DA, idempotent: true, body: { name: 'Zara', phone: '0300 5550001', address: { label: 'Home', lat: 31.53, lng: 74.23 }, area: 'Gulberg', notes: 'n', secondPhone: '0321 5550202' } },
       // b1208: a customer's second number (S4).

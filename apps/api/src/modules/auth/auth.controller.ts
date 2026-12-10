@@ -71,7 +71,7 @@ export class AuthController {
     @CurrentUser() user: AuthContext,
     @Body(new ZodBody(changePasswordSchema)) body: ChangePasswordInput,
   ): Promise<LoginResponse> {
-    return this.auth.changePassword(user.userId, body);
+    return this.auth.changePassword(user, body);
   }
 
   @Get('me')

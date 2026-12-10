@@ -9,6 +9,7 @@ import * as argon2 from 'argon2';
 import { io, type Socket } from 'socket.io-client';
 import { RateLimitService, type RateLimitStore } from '../../src/common/rate-limit/rate-limit.service';
 import { SessionCheckService } from '../../src/modules/auth/session-check.service';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../helpers/app-headers';
 import { getTestPrisma } from '../helpers/db';
 import { http, type TestRequest } from '../helpers/http';
 
@@ -49,10 +50,23 @@ export async function setPassword(userId: string, password: string): Promise<voi
   await getTestPrisma().user.update({ where: { id: userId }, data: { passwordHash: await hashes.get(password) } });
 }
 
-/** `POST /auth/login`, optionally with an `X-App-Variant`. */
+/**
+ * The headers of a sign-in from `variant`: the shop and driver apps send their variant and version
+ * (helpers/app-headers.ts, as the 1.0.0 apps do), any other value only `X-App-Variant`, and none sends no
+ * header at all (the website, or the old pilot app).
+ */
+export function appHeadersOf(variant?: string): Record<string, string> {
+  if (variant === 'distributor') return NEW_SHOP_APP;
+  if (variant === 'driver') return NEW_DRIVER_APP;
+  return variant ? { 'X-App-Variant': variant } : {};
+}
+
+/**
+ * `POST /auth/login`, optionally from an app ({@link appHeadersOf}). [launch] A shop or driver account
+ * signs in only from its app with `X-App-Version` (426 APP_RESTART_TO_UPDATE without, API_CONTRACT §7.1).
+ */
 export function login(app: INestApplication, phone: string, password: string, variant?: string): TestRequest {
-  const req = http(app).post('/api/v1/auth/login');
-  return (variant ? req.set('X-App-Variant', variant) : req).send({ phone, password });
+  return http(app).post('/api/v1/auth/login').set(appHeadersOf(variant)).send({ phone, password });
 }
 
 /** An `OPTIONS` request (a CORS preflight); the typed client in test/helpers/http.ts has no `options`. */

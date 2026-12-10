@@ -21,7 +21,7 @@ import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole, UserStatus, type User } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { NEW_SHOP_APP } from '../../helpers/app-headers';
+import { NEW_DRIVER_APP, NEW_SHOP_APP } from '../../helpers/app-headers';
 import { createTestApp } from '../../helpers/app';
 import { authHeader, signAccessToken } from '../../helpers/auth';
 import { getTestPrisma, resetDb } from '../../helpers/db';
@@ -140,7 +140,7 @@ describeDb('review security: a role token without its profile', () => {
       '/users/me': REVOKED,
     });
     // Its refresh token gets no new pair either, so the app signs out (and the sign-in above is refused).
-    const refreshed = await http(app).post('/api/v1/auth/refresh').send({ refreshToken: old.refreshToken });
+    const refreshed = await http(app).post('/api/v1/auth/refresh').set(NEW_SHOP_APP).send({ refreshToken: old.refreshToken });
     expect({ ...outcome(refreshed), accessToken: refreshed.body.accessToken }).toEqual({ ...REVOKED, accessToken: undefined });
   });
 
@@ -164,7 +164,7 @@ describeDb('review security: a role token without its profile', () => {
       suggestions: REVOKED,
       refills: REVOKED,
     });
-    expect(outcome(await http(app).post('/api/v1/auth/refresh').send({ refreshToken: old.refreshToken }))).toEqual(REVOKED);
+    expect(outcome(await http(app).post('/api/v1/auth/refresh').set(NEW_DRIVER_APP).send({ refreshToken: old.refreshToken }))).toEqual(REVOKED);
 
     // The live-position socket refuses it the same way.
     const socket = connectDrivers(baseUrl, old.accessToken);

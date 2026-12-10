@@ -9,6 +9,7 @@ import type { INestApplication } from '@nestjs/common';
 import { AlertSeverity, AlertType, CustodyType, PaymentProviderName } from '@prisma/client';
 import { CnicVault } from '../../src/modules/users/cnic-vault.service';
 import { createTestApp } from '../helpers/app';
+import { NEW_SHOP_APP } from '../helpers/app-headers';
 import { authHeader, type TestActor } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
@@ -257,8 +258,8 @@ describeDb('secrets: the response crawler', () => {
   }, 900_000);
 
   it('SEC-017 the sign-in, refresh, profile and driver answers and the office\'s socket snapshot carry no secret', async () => {
-    const signedIn = await login(app, STANDARD_PHONES.DA, 'Crawl#Pass2026').expect(200);
-    const refreshed = await http(app).post('/api/v1/auth/refresh').send({ refreshToken: signedIn.body.refreshToken }).expect(200);
+    const signedIn = await login(app, STANDARD_PHONES.DA, 'Crawl#Pass2026', 'distributor').expect(200);
+    const refreshed = await http(app).post('/api/v1/auth/refresh').set(NEW_SHOP_APP).send({ refreshToken: signedIn.body.refreshToken }).expect(200);
     const profile = await http(app).patch('/api/v1/users/me').set(bearer(refreshed.body.accessToken)).send({ name: 'Ahmed Gas' }).expect(200);
     const driver = await http(app)
       .post('/api/v1/drivers')
