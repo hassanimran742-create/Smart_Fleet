@@ -4,15 +4,29 @@
  * - "/" is the company page, "/app/" the Android download page; "/app" redirects there.
  * - Any path ending in .apk gets the APK content type through a NAMED matcher (`header *.apk` would set
  *   a header called "*.apk", and `/*.apk` never matches /app/shop.apk).
- * - Both pages get a strict Content-Security-Policy, a Permissions-Policy and no Server header.
+ * - Both pages get a strict Content-Security-Policy, a Permissions-Policy and no Server header. The download
+ *   page's one script (the app's update screen links ?app=shop or ?app=driver: that button goes first) runs
+ *   by its sha256 alone.
  * - deploy.sh copies the pages on live deploys only and never deletes or overwrites an APK.
  * - Old phones are sent to https://smartfleetpk.com/app/ (APP_UPDATE_URL).
  */
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as vm from 'vm';
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..');
 const read = (...parts: string[]) => fs.readFileSync(path.join(REPO, ...parts), 'utf8').replace(/\r\n/g, '\n');
+
+/** The inline scripts of a page (each `<script>…</script>` on one line, with no attribute). */
+function inlineScripts(html: string): string[] {
+  return [...html.matchAll(/<script>([^<]*)<\/script>/g)].map((match) => match[1]);
+}
+
+/** A CSP source for a script: 'sha256-<base64 of its UTF-8 bytes' digest>'. */
+function hashSource(script: string): string {
+  return `'sha256-${createHash('sha256').update(script, 'utf8').digest('base64')}'`;
+}
 
 /** The body of one top-level site block of the Caddyfile. */
 function siteBlock(caddyfile: string, host: string): string {
@@ -42,8 +56,10 @@ describe('launch C10 the public site on the bare domain', () => {
   it('C10 the bare domain sends a strict policy: only its own inline styles and images load, no framing, no Server header', () => {
     expect(apex).toMatch(/^\t\tPermissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"$/m);
     const csp = apex.match(/^\t\tContent-Security-Policy "([^"]*)"$/m)?.[1];
+    const [script] = inlineScripts(read('infrastructure', 'aws', 'site', 'app', 'index.html'));
     expect(csp?.split('; ')).toEqual([
       "default-src 'none'",
+      `script-src ${hashSource(script)}`,
       "style-src 'unsafe-inline'",
       "img-src 'self' data:",
       "base-uri 'none'",
@@ -78,14 +94,18 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(app).toContain('href="/app/shop.apk"');
     expect(app).toContain('href="/app/driver.apk"');
     expect(app).toMatch(/Android 8 or newer/);
-    expect(app).toMatch(/delete the old app first/i);
     expect(app).toMatch(/Allow from this source/);
-    for (const [name, html] of [
-      ['index.html', home],
-      ['app/index.html', app],
-    ]) {
-      // Self-contained: no scripts and nothing loaded from elsewhere (no src, no outside link).
-      expect({ name, script: /<script/i.test(html), src: /\ssrc=/i.test(html) }).toEqual({ name, script: false, src: false });
+    for (const [name, html, scripts] of [
+      ['index.html', home, 0],
+      ['app/index.html', app, 1],
+    ] as const) {
+      // Self-contained: nothing loaded from elsewhere (no src, no outside link); only one-line inline scripts.
+      expect({ name, tags: html.match(/<script/gi)?.length ?? 0, inline: inlineScripts(html).length, src: /\ssrc=/i.test(html) }).toEqual({
+        name,
+        tags: scripts,
+        inline: scripts,
+        src: false,
+      });
       const links = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
       for (const link of links) {
         expect({ name, link, ok: link.startsWith('/') || link.startsWith('mailto:') || link === 'data:,' }).toEqual({ name, link, ok: true });
@@ -94,6 +114,64 @@ describe('launch C10 the public site on the bare domain', () => {
       // No personal phone numbers on a public page.
       expect({ name, phone: /\b03\d{2}[\s-]?\d{7}\b|\+92\d{10}\b/.test(html) }).toEqual({ name, phone: false });
     }
+  });
+
+  it('C10 the download page: Step 1 deletes the old app only on "App not installed", and later versions install over it', () => {
+    const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
+    const step1 = app.slice(app.indexOf('<div class="first"'), app.indexOf('</div>', app.indexOf('<div class="first"')));
+    expect(step1).toContain('<strong>Step 1: delete the old app only if Android says "App not installed"</strong>');
+    // The 1.0.0 apps carry the old label ("LPG Management"), so the old app is named by when it was installed.
+    expect(step1).toMatch(/A new version installs over it, so don't delete it first\./);
+    expect(step1).toMatch(/the old app from before the switch to smartfleetpk\.com/);
+    expect(app).not.toMatch(/delete the old app first|delete it before you install/i);
+    const howTo = app.slice(app.indexOf('<h2>How to delete the old app</h2>'), app.indexOf('</ol>', app.indexOf('<h2>How to delete the old app</h2>')));
+    expect(howTo).toContain('Only when Android said "App not installed".');
+  });
+
+  it('C10 the download page carries the privacy notice, marked as a draft for the owner', () => {
+    const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
+    const at = app.indexOf('<!-- DRAFT - owner to approve');
+    expect(at).toBeGreaterThan(app.indexOf('<h2>Step 3: install it</h2>'));
+    const notice = app.slice(at, app.indexOf('</p>', at));
+    expect(notice).toContain('<h2>Your data</h2>');
+    expect(notice).toContain('We keep your name and phone number');
+    expect(notice).toContain("the app also sends the phone's location while you are on duty");
+    expect(notice).toContain('stored on our servers in Singapore');
+    expect(notice).toContain('<a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a>');
+  });
+
+  it("C10 the update screen's ?app= puts that app's button first; the page works the same without it", () => {
+    const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
+    const [script] = inlineScripts(app);
+    // The page as the browser holds it: the two buttons in the .apps box, shop first.
+    const run = (search: string): string[] => {
+      const box = {
+        children: [] as Array<{ id: string; parentNode: unknown }>,
+        get firstElementChild() {
+          return this.children[0] ?? null;
+        },
+        insertBefore(node: { id: string }, before: { id: string } | null) {
+          this.children = this.children.filter((child) => child !== node);
+          const at = before ? this.children.indexOf(before as never) : this.children.length;
+          this.children.splice(at, 0, node as never);
+        },
+      };
+      for (const id of ['shop-app', 'driver-app']) box.children.push({ id, parentNode: box });
+      const document = { getElementById: (id: string) => box.children.find((child) => child.id === id) ?? null };
+      vm.runInNewContext(script, { document, location: { search }, URLSearchParams });
+      return box.children.map((child) => child.id);
+    };
+    expect(app).toMatch(/<a class="app" id="shop-app" href="\/app\/shop\.apk" download>/);
+    expect(app).toMatch(/<a class="app" id="driver-app" href="\/app\/driver\.apk" download>/);
+    expect(run('?app=driver')).toEqual(['driver-app', 'shop-app']);
+    expect(run('?app=shop')).toEqual(['shop-app', 'driver-app']);
+    for (const search of ['', '?app=', '?app=office', '?x=1']) expect({ search, order: run(search) }).toEqual({ search, order: ['shop-app', 'driver-app'] });
+    // The phone apps link it that way (appInfo.ts appDownloadUrl).
+    const appInfo = read('apps', 'mobile', 'src', 'api', 'appInfo.ts');
+    expect(appInfo).toMatch(/const app = variant === 'driver' \? 'driver' : 'shop';/);
+    expect(appInfo).toContain("'?'}app=${app}");
+    // The script runs only by its hash, which check-caddy-site.sh also checks against the running Caddy's policy.
+    expect(apex).toContain(`script-src ${hashSource(script)}`);
   });
 
   it('C10 deploy.sh publishes the pages on live deploys only, and never deletes or overwrites an APK', () => {

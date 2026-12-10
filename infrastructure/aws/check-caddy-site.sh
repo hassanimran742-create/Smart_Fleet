@@ -7,7 +7,8 @@
 #   /app/x.apk   the APK content type, no-cache;
 # with HSTS on each, and on / and /app/ the bare domain's strict Content-Security-Policy (exactly the one
 # its block in the Caddyfile declares, which must deny everything by default, framing, <base> and form
-# posts), a Permissions-Policy and no Server header. Run it on any PC with Docker (Git Bash on Windows works):
+# posts, and allow each inline script of the pages by its sha256 only), a Permissions-Policy and no Server
+# header. Run it on any PC with Docker and openssl (Git Bash on Windows has both):
 #   bash infrastructure/aws/check-caddy-site.sh
 #
 # Nothing leaves the PC: the container runs with --network none, and Caddy's own local CA signs the
@@ -77,6 +78,28 @@ if [ -n "$APEX_CSP" ]; then
 else
   fail "the smartfleetpk.com block declares no Content-Security-Policy"
 fi
+
+# Each page's scripts: one inline line each (<script>…</script>, no src), allowed by its own sha256. A
+# line break or any other change in a script changes its hash, and the browser then refuses to run it.
+for page in index.html app/index.html; do
+  html=$(tr -d '\r' < "$HERE/site/$page")
+  tags=$( (grep -o '<script' <<<"$html" || true) | wc -l | tr -d ' ')
+  inline=$(sed -n 's/.*<script>\([^<]*\)<\/script>.*/\1/p' <<<"$html")
+  lines=$(grep -c . <<<"$inline" || true)
+  if [ "$tags" != "$lines" ]; then
+    fail "$page has $tags script tag(s), but $lines one-line inline script(s)"
+    continue
+  fi
+  while IFS= read -r script; do
+    [ -n "$script" ] || continue
+    if ! command -v openssl >/dev/null; then fail "openssl is needed to check the script hashes"; break; fi
+    hash=$(printf '%s' "$script" | openssl dgst -sha256 -binary | openssl base64 -A)
+    case "$APEX_CSP" in
+      *"'sha256-$hash'"*) pass "$page: its inline script runs by its sha256 (sha256-$hash)" ;;
+      *) fail "$page: its inline script (sha256-$hash) is not in the policy" ;;
+    esac
+  done <<<"$inline"
+done
 
 # The bare domain's routes as Caddy reads them: the APK type is set for any path ending in .apk.
 APK_RULE='{"handle":[{"handler":"headers","response":{"set":{"Content-Type":["application/vnd.android.package-archive"]}}}],"match":[{"path":["*.apk"]}]}'

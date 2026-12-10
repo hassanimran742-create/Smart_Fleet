@@ -36,16 +36,20 @@
   <p class="muted">For Android phones (Android 8 or newer). Version 1.0.0.</p>
 
   <div class="first" role="note">
-    <strong>Step 1: delete the old app first</strong>
-    If your phone has the old "LPG Management" or Smart Fleet app, delete it before you install the new one.
-    The new app can't install over it.
+    <strong>Step 1: delete the old app only if Android says "App not installed"</strong>
+    Already have the app? A new version installs over it, so don't delete it first.
+    "App not installed" means your phone still has the old app from before the switch to smartfleetpk.com:
+    delete that one (see "How to delete the old app" below), then install again.
   </div>
 
   <h2>Step 2: download your app</h2>
   <div class="apps">
-    <a class="app" href="/app/shop.apk" download>Shop app<span>For distributors and shops</span></a>
-    <a class="app" href="/app/driver.apk" download>Driver app<span>For delivery drivers</span></a>
+    <a class="app" id="shop-app" href="/app/shop.apk" download>Shop app<span>For distributors and shops</span></a>
+    <a class="app" id="driver-app" href="/app/driver.apk" download>Driver app<span>For delivery drivers</span></a>
   </div>
+  <!-- The app's update screen opens this page with ?app=shop or ?app=driver: that app's button goes first.
+       One line on purpose: the Caddyfile allows exactly this script by its sha256, and a line break would change it. -->
+  <script>(function(){var a=new URLSearchParams(location.search).get('app'),b=document.getElementById(a==='driver'?'driver-app':a==='shop'?'shop-app':'');if(b&&b.parentNode.firstElementChild!==b)b.parentNode.insertBefore(b,b.parentNode.firstElementChild);})();</script>
 
   <h2>Step 3: install it</h2>
   <ol>
@@ -55,14 +59,19 @@
     <li>Open the app and sign in with the phone number and password the office gave you.</li>
   </ol>
 
+  <!-- DRAFT - owner to approve: the privacy notice (launch plan section 1.6, G5). Change it only with the owner's OK. -->
+  <h2>Your data</h2>
+  <p>We keep your name and phone number to run deliveries. For drivers, the app also sends the phone's location while you are on duty.
+    The data is stored on our servers in Singapore. Questions: <a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a></p>
+
   <h2>How to delete the old app</h2>
+  <p class="muted">Only when Android said "App not installed".</p>
   <ol>
     <li>Open <strong>Settings</strong> → <strong>Apps</strong>.</li>
-    <li>Tap the old app ("LPG Management" or Smart Fleet).</li>
+    <li>Tap the app ("LPG Management" or Smart Fleet).</li>
     <li>Tap <strong>Uninstall</strong>, then <strong>OK</strong>.</li>
+    <li>Download and install your app again (steps 2 and 3).</li>
   </ol>
-
-  <p class="muted">"App not installed"? The old app is still on the phone: delete it (above), then install again.</p>
 
   <footer>
     <p>Problems? Ask the Smart Fleet office. <a href="/">About Smart Fleet</a></p>

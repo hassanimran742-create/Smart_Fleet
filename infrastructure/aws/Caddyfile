@@ -143,15 +143,17 @@ smartfleetpk.com {
 	header /app/* Cache-Control "no-cache"
 	@apk path *.apk
 	header @apk Content-Type application/vnd.android.package-archive
-	# The pages run no script and load nothing from elsewhere (inline styles, a data: icon), so the policy
-	# allows only that: injected content on the page that serves the APKs can't load or send anything.
+	# The pages load nothing from elsewhere (inline styles, a data: icon), so the policy allows only that:
+	# injected content on the page that serves the APKs can't load or send anything. The one script, the
+	# download page's ?app= line (site/app/index.html), runs by its sha256 alone: a changed script needs
+	# its new hash here (launch-public-site.spec.ts and check-caddy-site.sh check that they match).
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'sha256-o6rVcQZwSVAMJleA0j71FP041jMP8lBIk07Xtq21x5M='; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
 	file_server
