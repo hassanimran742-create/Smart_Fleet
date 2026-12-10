@@ -13,7 +13,8 @@
 #      Step 8), worked out with aws sts get-caller-identity; OPS_BUCKET in deploy.env overrides it;
 #   4. only when every step succeeded, puts <that name>.sha256 next to it. A dump without its .sha256
 #      is incomplete: never restore from it.
-# Nothing unencrypted is written to disk. The server role may only write under backups/ in the ops
+# Nothing unencrypted is written to disk (the pg_dump container runs with --log-driver none, so Docker
+# keeps no log copy of the dump). The server role may only write under backups/ in the ops
 # bucket (iam/server-offsite-dump-policy.json): it can't list, read or delete what is there, but it could
 # overwrite a dump of the same name. The bucket keeps overwritten versions 30 days only and drops
 # unfinished uploads after 7 (its lifecycle rule), so the lead's weekly download is the copy a break-in on
@@ -114,7 +115,9 @@ sum_pid=$!
 say "dumping smartfleet_prod, encrypting and streaming it to $DEST"
 # The database address and the passphrase reach their one program as environment variables, so they
 # never appear in a process list. Any failed step fails the whole pipeline (pipefail).
-PGDUMP_URL="$db_url" docker run --rm -e PGDUMP_URL "$DUMP_IMAGE" \
+# --log-driver none: Docker also copies a container's output to its log file under /var/lib/docker
+# (json-file, the daemon's default), even while it streams to us. Here that output is the dump itself.
+PGDUMP_URL="$db_url" docker run --rm --log-driver none -e PGDUMP_URL "$DUMP_IMAGE" \
     sh -c 'exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"' \
   | PASS="$passphrase" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PASS \
   | tee "$WORK/stream" \

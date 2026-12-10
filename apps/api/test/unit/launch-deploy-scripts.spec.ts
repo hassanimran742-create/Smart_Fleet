@@ -193,7 +193,8 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       // pg_dump and the upload are two ends of one pipeline: they start together, so either logs first.
       expect(calls.slice(1, 3).sort()).toEqual(
         [
-          'docker run --rm -e PGDUMP_URL postgres:16-alpine sh -c exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"',
+          // --log-driver none: Docker keeps no log file copy of the dump (unencrypted) on the server's disk.
+          'docker run --rm --log-driver none -e PGDUMP_URL postgres:16-alpine sh -c exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"',
           `aws s3 cp - s3://${BUCKET}/backups/${name} --region ap-southeast-1 --only-show-errors`,
         ].sort(),
       );
