@@ -115,13 +115,13 @@ async function headersOnTheWire(client: ClientModule): Promise<Record<string, st
 }
 
 describe('REV23 contract-compat-02 The over-the-air JS sends its own release in X-App-Version', () => {
-  it('REV23 contract-compat-02 the release is a plain x.y.z above 0.1.0, the version the installed APK and its JS report', () => {
+  it('REV23 contract-compat-02 the release is a plain x.y.z above 0.1.0 (the pilot APK and its JS), and never below the APK it ships in (1.0.0)', () => {
     expect(JS_RELEASE_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(serverCompare(JS_RELEASE_VERSION, '0.1.0')).toBe(1);
     // Never below the APK this JS is built for (app.config.ts `version`, which runtimeVersion follows).
     const config = fs.readFileSync(path.join(MOBILE, 'app.config.ts'), 'utf8');
     const native = /\bversion:\s*'(\d+\.\d+\.\d+)'/.exec(config)?.[1];
-    expect(native).toBe('0.1.0');
+    expect(native).toBe('1.0.0');
     expect(serverCompare(JS_RELEASE_VERSION, native ?? '9.9.9')).toBeGreaterThanOrEqual(0);
     // The release file imports nothing, so other tests (and tools) can read it on its own.
     expect(fs.readFileSync(path.join(MOBILE_SRC, 'api', 'release.ts'), 'utf8')).not.toMatch(/^\s*import\s/m);

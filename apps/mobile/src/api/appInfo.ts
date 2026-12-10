@@ -12,14 +12,15 @@ export const APP_VARIANT: MobileVariant =
 
 export const IS_DRIVER_APP = APP_VARIANT === 'driver';
 
-/** The installed APK's own version ("0.1.0"). Over-the-air updates keep it; `runtimeVersion` follows it. */
+/** The installed APK's own version (app.config.ts `version`, "1.0.0" for the first production APK). */
 export const NATIVE_VERSION: string = Constants.expoConfig?.version ?? '0.0.0';
 
 /**
  * This app's version: the JS release (release.ts), or the native version when a newer APK carries older
  * JS. One value everywhere: sent as `X-App-Version`, checked against `app.minVersion.<variant>` by the
- * update gate (RootNavigator), and shown on Help. Over the air on the 0.1.0 APK it is the JS release, so
- * `app.minVersion` can stop the JS this release replaces (review23 contract-compat-02).
+ * update gate (RootNavigator), and shown on Help. With over-the-air updates off it is the APK's version;
+ * over the air it would be the JS release, so `app.minVersion` can stop the JS a release replaces (review23
+ * contract-compat-02).
  */
 export const APP_VERSION: string = laterVersion(JS_RELEASE_VERSION, NATIVE_VERSION);
 

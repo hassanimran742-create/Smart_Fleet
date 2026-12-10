@@ -9,7 +9,10 @@ const config: ExpoConfig = {
   name: isDriver ? `${baseName} Driver` : `${baseName}`,
   slug: isDriver ? 'smartfleet-driver' : 'smartfleet-distributor',
   scheme: isDriver ? 'smartfleet-driver' : 'smartfleet',
-  version: '0.1.0',
+  // The APK's version (Android versionName; runtimeVersion follows it, and android.versionCode is
+  // worked out from it below). Each new APK raises it: MINOR for a release (1.1.0, 1.2.0 …), PATCH for a
+  // rebuild of the same code. 1.0.0 is the first production APK, above every pilot JS (0.1.0 to 0.1.2).
+  version: '1.0.0',
   orientation: 'portrait',
   // Over-the-air updates are off: every change ships as a new APK. There is no Expo account, project id
   // or update URL here on purpose: whoever controls the update URL can run their own JS inside these
@@ -76,4 +79,21 @@ const config: ExpoConfig = {
   ],
 };
 
-export default config;
+/**
+ * Android's whole-number version, from `version`: major*10000 + minor*100 + patch (1.0.0 → 10000,
+ * 1.1.0 → 10100). It rises with `version` and no counter is kept anywhere. Android refuses to install a
+ * lower one over a higher one, so a rollback is a new, higher version built from the older commit.
+ */
+function androidVersionCode(version: string): number {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) throw new Error(`app.config.ts: version must be "x.y.z", not "${version}"`);
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (minor > 99 || patch > 99) throw new Error(`app.config.ts: minor and patch must be 0 to 99 for the versionCode ("${version}")`);
+  return major * 10000 + minor * 100 + patch;
+}
+
+function withAndroidVersionCode(expo: ExpoConfig): ExpoConfig {
+  return { ...expo, android: { ...expo.android, versionCode: androidVersionCode(expo.version ?? '') } };
+}
+
+export default withAndroidVersionCode(config);
