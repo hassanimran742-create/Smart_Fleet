@@ -26,7 +26,7 @@ deployment plan.
 |---|---|---|
 | `docker-compose.aws.yml` | Caddy, the two APIs and Redis. The API logs go to CloudWatch. | `/srv/smartfleet/` |
 | `Caddyfile` | `api.` and `staging.` go to the APIs; `admin.` and `admin-staging.` serve the office websites; the bare domain serves the public site (`/` the company page, `/app/` the Android download page and the APKs). Automatic Let's Encrypt certificates. | `/srv/smartfleet/` |
-| `deploy.env.example` | The server settings: `DOMAIN`, `ACME_EMAIL`, `AWS_REGION`, `RDS_INSTANCE_ID`, `OPS_BUCKET` | `/srv/smartfleet/deploy.env` |
+| `deploy.env.example` | The server settings: `DOMAIN`, `ACME_EMAIL`, `AWS_REGION`, `RDS_INSTANCE_ID` (and an optional `OPS_BUCKET`) | `/srv/smartfleet/deploy.env` |
 | `.env.prod.example`, `.env.staging.example` | The API settings and secrets of each environment | `/srv/smartfleet/.env.prod`, `.env.staging` |
 | `bootstrap.sh` | First-boot setup: Docker, Compose, git, the AWS CLI, the CloudWatch agent, 2 GB swap, the folders, `sf-compose` | EC2 "User data" |
 | `deploy.sh` | The deploy: API (build, checks, snapshot, migrations, restart, health) and office website; a live deploy also copies the public site | runs from `/srv/smartfleet/src` |
@@ -101,8 +101,9 @@ chmod 600 deploy.env .env.prod .env.staging
 **4. Fill in the settings** (`nano <file>`, or from Parameter Store through Run Command). Copy each secret
 into the password manager the moment you make it.
 - `deploy.env`: `DOMAIN` (the example is `smartfleetpk.com`), `ACME_EMAIL` (a mailbox someone reads),
-  `AWS_REGION`, `RDS_INSTANCE_ID` (`smartfleet-db`), `OPS_BUCKET` (the ops bucket's full name, for the
-  off-site dump). If the domain isn't the example one, also run
+  `AWS_REGION`, `RDS_INSTANCE_ID` (`smartfleet-db`). Leave `OPS_BUCKET` commented out: the off-site dump
+  works out the ops bucket's name from the account (`smartfleet-ops-<account id>-<region>-an`). If the domain
+  isn't the example one, also run
   `sed -i 's/smartfleetpk\.com/<your domain>/g' Caddyfile .env.prod .env.staging`.
 - **Replace whole lines, one per key**, when you fill the files with a script: `sed -e "s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=<value>|"`,
   never `s|REPLACE_ENCRYPTION_KEY|<value>|`. The staging template's placeholders end in `_STAGING`
@@ -309,7 +310,7 @@ units after a server rebuild.
 Every other copy of the data (RDS backups, snapshots) is in this one AWS account and Region. Every Saturday at
 18:30 UTC (23:30 in Pakistan) `offsite-dump.sh` dumps `smartfleet_prod`, encrypts it with the backup passphrase
 from Parameter Store (`/smartfleet/backup/PASSPHRASE`) and streams it to
-`s3://<OPS_BUCKET>/backups/smartfleet_prod-<UTC time>.dump.enc`, then puts a `.sha256` next to it. A dump without
+`s3://<ops bucket>/backups/smartfleet_prod-<UTC time>.dump.enc`, then puts a `.sha256` next to it. A dump without
 its `.sha256` is incomplete. Nothing unencrypted touches the disk. The server role may only add files under
 `backups/` (`iam/server-offsite-dump-policy.json`): it can't list, read or delete them. Install it once:
 

@@ -787,7 +787,7 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    | The Region | `S3_REGION=ap-southeast-1` |
    | `smartfleet-db` | `RDS_INSTANCE_ID` in `/srv/smartfleet/deploy.env` (with `AWS_REGION=ap-southeast-1`). Without it, a live deploy is refused. |
    | `<domain>` and the alert mailbox | `DOMAIN` and `ACME_EMAIL` in `/srv/smartfleet/deploy.env`. Without them, every deploy is refused. |
-   | The ops bucket's full name | `OPS_BUCKET` in `/srv/smartfleet/deploy.env` (the off-site dump) |
+   | The ops bucket | nothing: the off-site dump works out `smartfleet-ops-<account id>-ap-southeast-1-an`. Only a bucket with another name needs `OPS_BUCKET` in `/srv/smartfleet/deploy.env` |
    | `production` | `APP_ENV=production` in `.env.prod`, exactly that one line: a live deploy refuses anything else |
    | The hostnames | `PUBLIC_LINK_BASE_URL` (`https://api.<domain>`; staging `https://staging.<domain>`) and `CORS_ORIGINS` (`https://admin.<domain>`; staging `https://admin-staging.<domain>`) |
 

@@ -40,7 +40,7 @@
 #   - /srv/smartfleet/docker-compose.aws.yml and Caddyfile copied from this folder;
 #   - /srv/smartfleet/.env.prod and .env.staging filled in from the .env.*.example files here;
 #   - /srv/smartfleet/deploy.env filled in from deploy.env.example (DOMAIN, ACME_EMAIL, AWS_REGION,
-#     RDS_INSTANCE_ID, OPS_BUCKET);
+#     RDS_INSTANCE_ID);
 #   - the server role with iam/server-role-policy.json (RDS snapshots, API logs).
 
 set -euo pipefail

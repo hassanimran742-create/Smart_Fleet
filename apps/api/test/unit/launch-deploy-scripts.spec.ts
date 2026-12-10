@@ -151,7 +151,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
   const PASSPHRASE = 'f'.repeat(16) + '0123456789abcdef'.repeat(3);
   const BUCKET = 'smartfleet-ops-123456789012-ap-southeast-1-an';
   /** A server folder with deploy.env and .env.prod, and the stubs. */
-  function server(opts: { deployEnv?: string; envProd?: string; passphrase?: string; dockerExit?: number } = {}) {
+  function server(opts: { deployEnv?: string; envProd?: string; passphrase?: string; dockerExit?: number; account?: string } = {}) {
     const dir = scratch();
     fs.mkdirSync(`${dir}/base`);
     fs.writeFileSync(`${dir}/base/deploy.env`, opts.deployEnv ?? `DOMAIN=smartfleetpk.com\nAWS_REGION=ap-southeast-1\nOPS_BUCKET=${BUCKET}\n`);
@@ -163,6 +163,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       SMARTFLEET_BASE: `${dir}/base`,
       STUB_PASSPHRASE: opts.passphrase ?? PASSPHRASE,
       STUB_DOCKER_EXIT: String(opts.dockerExit ?? 0),
+      STUB_ACCOUNT: opts.account ?? '123456789012',
     });
     return { dir, run: () => bashWithEnv(`bash "${SCRIPT}"`, env), outputs: () => fs.readdirSync(`${dir}/out`).sort() };
   }
@@ -207,6 +208,25 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
     }
   });
 
+  withBash("C-S4 with deploy.env as the template has it (no OPS_BUCKET), the bucket is the account's ops bucket", () => {
+    // The template, with only ACME_EMAIL filled in (the launch plan's server prep replaces just that line).
+    const template = read('infrastructure', 'aws', 'deploy.env.example').replace(/^ACME_EMAIL=.*$/m, 'ACME_EMAIL=alerts@example.com');
+    expect(template).not.toMatch(/^[^#]*REPLACE_/m);
+    const s = server({ deployEnv: template, account: '210987654321' });
+    try {
+      const result = s.run();
+      expect({ code: result.code, out: result.out }).toEqual({ code: 0, out: expect.stringContaining('done: s3://smartfleet-ops-210987654321-ap-southeast-1-an/backups/') });
+      const calls = stubCalls(s.dir);
+      expect(calls.slice(0, 2)).toEqual([
+        'aws sts get-caller-identity --region ap-southeast-1 --query Account --output text',
+        'aws ssm get-parameter --region ap-southeast-1 --name /smartfleet/backup/PASSPHRASE --with-decryption --query Parameter.Value --output text',
+      ]);
+      expect(calls.filter((call) => call.startsWith('aws s3 cp - s3://smartfleet-ops-210987654321-ap-southeast-1-an/backups/smartfleet_prod-'))).toHaveLength(2);
+    } finally {
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+
   withBash('C-S4 a failed pg_dump fails the run, and no checksum marks the partial upload as good', () => {
     const s = server({ dockerExit: 1 });
     try {
@@ -217,23 +237,22 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
     }
   });
 
-  withBash('C-S4 refuses, before any AWS call, without the ops bucket, the live database or a long passphrase', () => {
-    const cases: Array<[string, Parameters<typeof server>[0], string, boolean]> = [
-      ['no OPS_BUCKET', { deployEnv: 'AWS_REGION=ap-southeast-1\n' }, 'set OPS_BUCKET', false],
-      ['the template value', { deployEnv: 'OPS_BUCKET=smartfleet-ops-REPLACE_ACCOUNT_ID-ap-southeast-1-an\n' }, 'set OPS_BUCKET', false],
-      ['the staging database', { envProd: 'DATABASE_URL=postgresql://u:p@h:5432/smartfleet_staging?schema=public&sslmode=require\n' }, "doesn't name the live database", false],
-      ['a template DATABASE_URL', { envProd: 'DATABASE_URL=postgresql://smartfleet_admin:REPLACE_DB_PASSWORD@REPLACE_RDS_ENDPOINT:5432/smartfleet_prod?schema=public\n' }, 'not filled in', false],
-      ['a short passphrase', { passphrase: 'short' }, 'shorter than 32 characters', true],
+  withBash('C-S4 refuses, before anything is dumped, a bad bucket or region, the wrong database, no account id or a short passphrase', () => {
+    const cases: Array<[string, Parameters<typeof server>[0], string, string[]]> = [
+      ['an old template value', { deployEnv: 'OPS_BUCKET=smartfleet-ops-REPLACE_ACCOUNT_ID-ap-southeast-1-an\n' }, 'is not a bucket name', []],
+      ['a bucket name with capitals', { deployEnv: 'OPS_BUCKET=Smartfleet-Ops\n' }, 'is not a bucket name', []],
+      ['a bad region', { deployEnv: 'AWS_REGION=AP-SOUTHEAST-1\n' }, 'is not a region name', []],
+      ['the staging database', { envProd: 'DATABASE_URL=postgresql://u:p@h:5432/smartfleet_staging?schema=public&sslmode=require\n' }, "doesn't name the live database", []],
+      ['a template DATABASE_URL', { envProd: 'DATABASE_URL=postgresql://smartfleet_admin:REPLACE_DB_PASSWORD@REPLACE_RDS_ENDPOINT:5432/smartfleet_prod?schema=public\n' }, 'not filled in', []],
+      ['no account id', { deployEnv: 'AWS_REGION=ap-southeast-1\n', account: 'None' }, 'gave no account id', ['aws sts get-caller-identity']],
+      ['a short passphrase', { passphrase: 'short' }, 'shorter than 32 characters', ['aws ssm get-parameter']],
     ];
-    for (const [name, opts, why, askedForPassphrase] of cases) {
+    for (const [name, opts, why, expectedCalls] of cases) {
       const s = server(opts);
       try {
         const result = s.run();
         expect({ name, code: result.code, refused: result.out.includes(`REFUSED: `) && result.out.includes(why) }).toEqual({ name, code: 1, refused: true });
-        expect({ name, calls: stubCalls(s.dir).map((call) => call.split(' ').slice(0, 3).join(' ')) }).toEqual({
-          name,
-          calls: askedForPassphrase ? ['aws ssm get-parameter'] : [],
-        });
+        expect({ name, calls: stubCalls(s.dir).map((call) => call.split(' ').slice(0, 3).join(' ')) }).toEqual({ name, calls: expectedCalls });
       } finally {
         fs.rmSync(s.dir, { recursive: true, force: true });
       }
@@ -252,7 +271,10 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
     expect(policy.Statement).toEqual([
       { Sid: 'OffsiteDumpAddOnly', Effect: 'Allow', Action: 's3:PutObject', Resource: 'arn:aws:s3:::smartfleet-ops-<ACCOUNT_ID>-ap-southeast-1-an/backups/*' },
     ]);
-    expect(read('infrastructure', 'aws', 'deploy.env.example')).toMatch(/^OPS_BUCKET=smartfleet-ops-REPLACE_ACCOUNT_ID-ap-southeast-1-an$/m);
+    // deploy.env needs no account id: the only placeholder left is ACME_EMAIL, which the server prep fills in.
+    const deployEnv = read('infrastructure', 'aws', 'deploy.env.example');
+    expect(deployEnv.split('\n').filter((line) => /^[^#]*REPLACE_/.test(line))).toEqual(['ACME_EMAIL=REPLACE_WITH_A_REAL_MAILBOX']);
+    expect(deployEnv).toMatch(/^# OPS_BUCKET=smartfleet-ops-<account id>-ap-southeast-1-an$/m);
   });
 });
 

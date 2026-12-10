@@ -8,7 +8,9 @@
 #   2. dumps the live database (pg_dump -Fc, in a postgres:16-alpine container) from DATABASE_URL in
 #      /srv/smartfleet/.env.prod, without Prisma's schema=public, which pg_dump refuses;
 #   3. encrypts the stream (openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt) and streams it to
-#      s3://<OPS_BUCKET>/backups/smartfleet_prod-<UTC time>.dump.enc (OPS_BUCKET in deploy.env);
+#      s3://<ops bucket>/backups/smartfleet_prod-<UTC time>.dump.enc. The ops bucket is
+#      smartfleet-ops-<account id>-<AWS_REGION>-an (the account regional namespace, NEW_ACCOUNT_SETUP.md
+#      Step 8), worked out with aws sts get-caller-identity; OPS_BUCKET in deploy.env overrides it;
 #   4. only when every step succeeded, puts <that name>.sha256 next to it. A dump without its .sha256
 #      is incomplete: never restore from it.
 # Nothing unencrypted is written to disk. The server role may only add files under backups/ in the ops
@@ -59,8 +61,13 @@ set -a
 . "$DEPLOY_CONF"
 set +a
 AWS_REGION="${AWS_REGION:-ap-southeast-1}"
+case "$AWS_REGION" in
+  '' | *[!a-z0-9-]*) refuse "AWS_REGION in $DEPLOY_CONF is not a region name" ;;
+esac
+# OPS_BUCKET is optional: without it the name is worked out below, after the local checks.
 case "${OPS_BUCKET:-}" in
-  '' | *REPLACE* | *[!a-z0-9.-]*) refuse "set OPS_BUCKET in $DEPLOY_CONF to the ops bucket's name (deploy.env.example)" ;;
+  '') ;;
+  *REPLACE* | *[!a-z0-9.-]*) refuse "OPS_BUCKET in $DEPLOY_CONF is not a bucket name: delete the line (the name is worked out) or give the ops bucket's full name" ;;
 esac
 
 # DATABASE_URL as the API reads it (the last such line wins in a Docker env file), without
@@ -73,6 +80,14 @@ case "$db_url" in
   postgresql://*/smartfleet_prod | postgresql://*/smartfleet_prod\?*) ;;
   *) refuse "DATABASE_URL in $ENV_FILE doesn't name the live database smartfleet_prod" ;;
 esac
+
+# The ops bucket in the account regional namespace. get-caller-identity needs no permission.
+if [ -z "${OPS_BUCKET:-}" ]; then
+  account=$(aws sts get-caller-identity --region "$AWS_REGION" --query Account --output text) ||
+    refuse "could not read the account id (aws sts get-caller-identity); or set OPS_BUCKET in $DEPLOY_CONF"
+  [[ "$account" =~ ^[0-9]{12}$ ]] || refuse "aws sts get-caller-identity gave no account id; or set OPS_BUCKET in $DEPLOY_CONF"
+  OPS_BUCKET="smartfleet-ops-$account-$AWS_REGION-an"
+fi
 
 passphrase=$(aws ssm get-parameter --region "$AWS_REGION" --name "$PASSPHRASE_PARAMETER" --with-decryption \
   --query Parameter.Value --output text) || refuse "could not read $PASSPHRASE_PARAMETER from Parameter Store"
