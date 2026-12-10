@@ -88,7 +88,7 @@ else
   if [ "$PROFILE" = production ]; then
     KEY_FILE=$KEYS/smartfleet-release.p12 ALIAS=smartfleet CERT=$(pinned RELEASE_CERT_SHA256)
   else
-    KEY_FILE=$KEYS/smartfleet-staging.p12 ALIAS=smartfleet-staging CERT=$(pinned STAGING_CERT_SHA256)
+    KEY_FILE=$KEYS/smartfleet-staging.p12 ALIAS=smartfleet CERT=$(pinned STAGING_CERT_SHA256)
   fi
   [ -n "$CERT" ] || die "can't read the pinned certificate SHA-256 from $HERE/build-apk.sh"
   # Staging APKs never sit next to production ones, so they can't be published by mistake.

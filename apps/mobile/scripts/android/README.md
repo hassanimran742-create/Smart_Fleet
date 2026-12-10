@@ -25,7 +25,7 @@ committed code ──► step 1: build ──────► unsigned APK ──
 | What | Where | Rule |
 |---|---|---|
 | Production key | `D:\smart-fleet\keys\smartfleet-release.p12` (alias `smartfleet`) | **Never in the repo: the repo is public.** Never on C: (Storage Sense deletes old files there). The owner keeps the master copy and 2 offline backups. Lose it and every phone must uninstall and reinstall. |
-| Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet-staging`) | A separate key, so a staging APK can never install over a client's app. |
+| Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet`, like the release key) | A separate key, so a staging APK can never install over a client's app. |
 | Key passwords | typed in at build time (`read -s` in `run-build.sh`) | Never written to a file, never on a command line, never in step 1. A password saved in a file belongs in the owner's password manager, never in `D:\smart-fleet\keys` or any folder mounted into the box. |
 | Google Maps key (shop app) | typed in at build time | Never written to a file. It ends up in the APK's manifest; Google restricts it to our package and SHA-1. |
 | Production results | `D:\smart-fleet\releases\<version>\` | The only APKs that are ever published (see "Which file is published"). Plus an offline copy. Existing files are never overwritten. |
@@ -88,7 +88,7 @@ winpty docker run --rm -it --network none -v D:/smart-fleet/keys:/keys sf-androi
     -dname "CN=<company name>, O=<company name>, C=PK"
 ```
 
-For the staging key, use `/keys/smartfleet-staging.p12` and `-alias smartfleet-staging`.
+For the staging key, use `/keys/smartfleet-staging.p12` and the same alias `smartfleet`.
 
 Note each key's fingerprints (they are public and may be written down anywhere):
 
@@ -138,7 +138,7 @@ docker run --rm -i --network none --memory=2g -v D:/smart-fleet/build-work/<name
 - If anything stops, fix the cause and run `run-build.sh` again; it starts step 1 afresh. Nothing reaches the results folder unless every check passed.
 - For staging, step 2's results folder is `D:/smart-fleet/releases/<version>/staging`; for a rehearsal, `.../rehearsal` (see What comes out).
 
-**Staging APKs** (for the team's test phones): the same with `--profile staging`. `run-build.sh` then takes the staging key (`smartfleet-staging.p12`, alias `smartfleet-staging`), its pinned SHA-256 and `https://staging.smartfleetpk.com/api/v1`, asks for the staging key's password, and puts the results in `D:\smart-fleet\releases\<version>\staging\`. The files end in `-staging`. A staging build can't be signed with the release key, or the other way round.
+**Staging APKs** (for the team's test phones): the same with `--profile staging`. `run-build.sh` then takes the staging key (`smartfleet-staging.p12`, alias `smartfleet`), its pinned SHA-256 and `https://staging.smartfleetpk.com/api/v1`, asks for the staging key's password, and puts the results in `D:\smart-fleet\releases\<version>\staging\`. The files end in `-staging`. A staging build can't be signed with the release key, or the other way round.
 
 ## What comes out
 
