@@ -137,7 +137,7 @@ On the APK:
 - `aapt2 dump badging`: package `com.smartfleet.<variant>`, versionCode = major×10000 + minor×100 + patch (1.0.0 → 10000), versionName, minSdk 26, targetSdk 34, native code `arm64-v8a` and `armeabi-v7a`;
 - manifest: over-the-air updates off; no `u.expo.dev` and no old Expo project id; the Maps key there only when one was given;
 - the embedded app config (`assets/app.config`, which the app reads at run time): the server address, variant and version; no `localhost`, `127.0.0.1`, `10.0.2.2` or `u.expo.dev`; for the shop app, `extra.mapsEnabled` true with a key and false without;
-- the JS bundle is Hermes bytecode, and its source map exists.
+- the JS bundle is Hermes bytecode; it and the embedded update manifest have no `u.expo.dev` or old project id; its source map exists. The server address is not in the JS bundle itself: the JS reads it from the embedded app config. The bundle does contain `http://localhost:3000/api/v1`, the unused fallback in `src/api/appInfo.ts`.
 
 ### Rehearsal
 
@@ -145,9 +145,18 @@ On the APK:
 
 ## Time, memory, disk
 
-- Measured on this PC: see the first build in the release notes. A full build exports the commit, runs `npm ci` and builds the native code from scratch every time (no stale build files).
-- Memory: the Docker VM has about 8 GB. The box runs with `--memory=6g`, one Gradle JVM (`-Xmx3g`), no parallel projects and Kotlin inside Gradle. Exit code 137 means it ran out of memory: stop other containers, or retry with `-e SF_GRADLE_WORKERS=1` or `-e SF_GRADLE_XMX=2560m`.
-- Disk (inside Docker's disk on D:): the image is about 6 GB; the Gradle and npm caches grow to a few GB.
+Every build exports the commit, runs `npm ci` and builds the native code from scratch (no stale build files). Measured on this PC (2026-12-10, driver app, Docker VM 8 CPUs / 8 GB):
+
+| | Time | Notes |
+|---|---|---|
+| Build the box image (once) | 7 min | about 3 GB downloaded |
+| First APK (empty caches) | 50 min | Gradle and its libraries downloaded first |
+| Each APK after that | 18 min | of which Gradle 16 min |
+| APK size | 48 MB | armeabi-v7a + arm64-v8a |
+
+- Memory: the box runs with `--memory=6g --memory-swap=8g`, one Gradle JVM (`-Xmx3g`), no parallel projects, Kotlin inside Gradle and Metro with 2 workers; it peaked at 5.4 GB. Exit code 137 means it ran out of memory: stop other containers, or retry with `-e SF_GRADLE_WORKERS=1` or `-e SF_GRADLE_XMX=2560m`.
+- The APK carries ARM code only: the build adds `abiFilters 'armeabi-v7a', 'arm64-v8a'`, because the prebuilt React Native libraries also carry x86 and x86_64 (emulators only; 88 MB instead of 48).
+- Disk (inside Docker's disk on D:): the image is 5.7 GB; the Gradle and npm caches grow to a few GB.
 
 ## When something fails
 

@@ -14,7 +14,8 @@
 #  4. env from eas.json's "<variant>-<profile>" build profile, plus SF_NATIVE_BUILD=1. The shop app
 #     without GOOGLE_MAPS_ANDROID_API_KEY gets SF_NO_MAP=1 (no map), with a loud warning;
 #  5. expo prebuild --platform android --clean, with the template baked into the image (offline);
-#  6. signing.gradle (our key, never the debug key), Gradle memory limits, Gradle 8.8 checksum;
+#  6. signing.gradle (our key, never the debug key), ARM code only (abiFilters), Gradle memory
+#     limits, the Gradle 8.8 checksum;
 #  7. ./gradlew assembleRelease for armeabi-v7a and arm64-v8a;
 #  8. check the APK (signer, badging, manifest, embedded app config, JS bundle), then copy to /out:
 #     <variant>-<version>-<sha7>.apk (staging builds end in -staging), its .sha256, the JS source
@@ -37,6 +38,7 @@ umask 022
 readonly MIN_SDK=26
 readonly TARGET_SDK=34
 readonly ABIS='armeabi-v7a,arm64-v8a'
+readonly ABI_FILTERS="'armeabi-v7a', 'arm64-v8a'"
 readonly NATIVE_CODE="'arm64-v8a' 'armeabi-v7a'"
 readonly GRADLE_DIST_URL='https\://services.gradle.org/distributions/gradle-8.8-all.zip'
 readonly GRADLE_DIST_SHA256='f8b4f4772d302c8ff580bc40d0f56e715de69b163546944f787c87abf209c961'
@@ -242,9 +244,22 @@ WRAPPER=$ANDROID/gradle/wrapper/gradle-wrapper.properties
 grep -qxF "distributionUrl=$GRADLE_DIST_URL" "$WRAPPER" ||
   die "the template asks for another Gradle ($(grep distributionUrl "$WRAPPER")); update GRADLE_DIST_* in build-apk.sh"
 printf 'distributionSha256Sum=%s\n' "$GRADLE_DIST_SHA256" >> "$WRAPPER"
-printf '\n// Smart Fleet release signing, added by build-apk.sh\napply from: "%s"\n' "$SIGNING_GRADLE" >> "$ANDROID/app/build.gradle"
+WORKERS=${SF_GRADLE_WORKERS:-2}
+[[ $WORKERS =~ ^[1-9][0-9]*$ ]] || die "SF_GRADLE_WORKERS must be a whole number"
+# Only the two ARM processor types go into the APK. The prebuilt React Native libraries also carry
+# x86 and x86_64 (emulators only); without this filter they double the APK (the first build: 88 MB).
+cat >> "$ANDROID/app/build.gradle" << EOF
+
+// Smart Fleet build box (build-apk.sh): ARM processors only; Metro with at most $WORKERS workers.
+android { defaultConfig { ndk { abiFilters $ABI_FILTERS } } }
+react { extraPackagerArgs = ["--max-workers", "$WORKERS"] }
+
+// Smart Fleet release signing (build-apk.sh)
+apply from: "$SIGNING_GRADLE"
+EOF
 # The Docker VM has about 8 GB, shared with other containers: one Gradle JVM, no parallel projects,
-# Kotlin inside it, no build cache. The last value of a key in gradle.properties wins.
+# Kotlin inside it (also for the included plugin builds, through -P below), no build cache.
+# The last value of a key in gradle.properties wins.
 cat >> "$ANDROID/gradle.properties" << EOF
 
 # Smart Fleet build box (build-apk.sh)
@@ -252,7 +267,7 @@ org.gradle.jvmargs=-Xmx${SF_GRADLE_XMX:-3g} -XX:MaxMetaspaceSize=1g -Dfile.encod
 org.gradle.daemon=false
 org.gradle.parallel=false
 org.gradle.caching=false
-org.gradle.workers.max=${SF_GRADLE_WORKERS:-2}
+org.gradle.workers.max=$WORKERS
 kotlin.compiler.execution.strategy=in-process
 reactNativeArchitectures=$ABIS
 EOF
@@ -260,7 +275,8 @@ EOF
 # ---------------------------------------------------------------- 7. build
 step "gradlew assembleRelease ($ABIS)"
 chmod +x "$ANDROID/gradlew"
-(cd "$ANDROID" && ./gradlew --no-daemon --console=plain assembleRelease -PreactNativeArchitectures="$ABIS")
+(cd "$ANDROID" && ./gradlew --no-daemon --console=plain assembleRelease \
+  -PreactNativeArchitectures="$ABIS" -Pkotlin.compiler.execution.strategy=in-process)
 APK=$ANDROID/app/build/outputs/apk/release/app-release.apk
 MAP=$ANDROID/app/build/generated/sourcemaps/react/release/index.android.bundle.map
 [ -f "$APK" ] || die "Gradle finished but $APK is missing"
@@ -320,7 +336,7 @@ elif [ -z "$MAPS_IN_MANIFEST" ]; then
 else
   fail "manifest has a Maps key although none was given"
 fi
-grep -o 'android.permission[.A-Z_]*' "$C/manifest.txt" | sort -u > "$C/permissions.txt" || true
+grep -o 'android\.permission\.[A-Z_]*' "$C/manifest.txt" | sort -u > "$C/permissions.txt" || true
 
 # Embedded app config: what the JS reads at run time (Constants.expoConfig: server address, variant).
 if unzip -p "$APK" assets/app.config > "$C/app.config.json" 2> /dev/null && [ -s "$C/app.config.json" ]; then
@@ -351,9 +367,19 @@ else
   fail "assets/app.config is missing from the APK"
 fi
 
-# JS bundle: Hermes bytecode, plus its source map.
-MAGIC=$(unzip -p "$APK" assets/index.android.bundle 2> /dev/null | head -c 8 | od -An -tx1 | tr -d ' \n' || true)
-expect "JS bundle is Hermes bytecode" "$MAGIC" "c61fbc03c103191f"
+# JS bundle: Hermes bytecode, no old update address, plus its source map. The server address is not
+# in the bundle: the JS reads it from the embedded app config above. (The bundle does hold
+# 'http://localhost:3000/api/v1', the unused fallback of src/api/appInfo.ts.)
+unzip -p "$APK" assets/index.android.bundle > "$C/index.android.bundle" 2> /dev/null || true
+expect "JS bundle is Hermes bytecode" "$(head -c 8 "$C/index.android.bundle" | od -An -tx1 | tr -d ' \n')" "c61fbc03c103191f"
+unzip -p "$APK" assets/app.manifest > "$C/app.manifest.json" 2> /dev/null || true
+for marker in "${FORBIDDEN_IN_CONFIG[@]}"; do
+  if grep -aqF "$marker" "$C/index.android.bundle" "$C/app.manifest.json"; then
+    fail "JS bundle or embedded update manifest contains $marker"
+  else
+    pass "JS bundle and embedded update manifest have no $marker"
+  fi
+done
 if [ -s "$MAP" ]; then pass "JS source map present"; else fail "JS source map missing ($MAP)"; fi
 
 if [ "$FAILED" -gt 0 ] && [ "$REHEARSAL" != 1 ]; then
