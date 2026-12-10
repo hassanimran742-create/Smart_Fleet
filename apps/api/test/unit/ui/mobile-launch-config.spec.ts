@@ -24,7 +24,8 @@ type BuildEnv = Partial<Record<(typeof BUILD_VARS)[number], string>>;
 function loadConfig(env: BuildEnv): ExpoConfig {
   const saved = new Map(BUILD_VARS.map((name) => [name, process.env[name]]));
   for (const name of BUILD_VARS) delete process.env[name];
-  Object.assign(process.env, env);
+  // process.env turns undefined into the text "undefined": leave such a variable unset.
+  for (const [name, value] of Object.entries(env)) if (value !== undefined) process.env[name] = value;
   try {
     let config: ExpoConfig | undefined;
     jest.isolateModules(() => {
@@ -57,5 +58,44 @@ describe('Phone apps: version 1.0.0 and a versionCode worked out from it', () =>
     expect(config.version).toBe('1.0.0');
     expect(config.runtimeVersion).toEqual({ policy: 'appVersion' });
     expect(config.android?.versionCode).toBe(10000);
+  });
+});
+
+describe('Phone apps: a production or staging config that cannot work is refused', () => {
+  const LIVE_URL = 'https://api.smartfleetpk.com/api/v1';
+
+  it.each(['production', 'staging'])('%s: refuses a build with no APP_VARIANT, or another name', (env) => {
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: env, EXPO_PUBLIC_API_BASE_URL: LIVE_URL })).toThrow(/APP_VARIANT must be "distributor" or "driver" \(it is not set\)/);
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: env, EXPO_PUBLIC_API_BASE_URL: LIVE_URL, APP_VARIANT: 'shop' })).toThrow(/APP_VARIANT/);
+  });
+
+  it.each(['production', 'staging'])('%s: refuses a server address that is missing or not https', (env) => {
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: env, APP_VARIANT: 'driver' })).toThrow(/EXPO_PUBLIC_API_BASE_URL must be an https:\/\/ address \(it is not set\)/);
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: env, APP_VARIANT: 'driver', EXPO_PUBLIC_API_BASE_URL: 'http://api.smartfleetpk.com/api/v1' })).toThrow(/https/);
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: env, APP_VARIANT: 'driver', EXPO_PUBLIC_API_BASE_URL: 'https://' })).toThrow(/https/);
+  });
+
+  it('names every problem at once', () => {
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: 'production' })).toThrow(/APP_VARIANT[\s\S]*EXPO_PUBLIC_API_BASE_URL/);
+  });
+
+  it('a native shop build needs the Maps key, or SF_NO_MAP=1 on purpose', () => {
+    const shop: BuildEnv = { EXPO_PUBLIC_ENV: 'production', APP_VARIANT: 'distributor', EXPO_PUBLIC_API_BASE_URL: LIVE_URL, SF_NATIVE_BUILD: '1' };
+    expect(() => loadConfig(shop)).toThrow(/no GOOGLE_MAPS_ANDROID_API_KEY: set it, or set SF_NO_MAP=1/);
+    expect(() => loadConfig({ ...shop, GOOGLE_MAPS_ANDROID_API_KEY: '   ' })).toThrow(/GOOGLE_MAPS_ANDROID_API_KEY/);
+    expect(loadConfig({ ...shop, SF_NO_MAP: '1' }).extra?.variant).toBe('distributor');
+    expect(loadConfig({ ...shop, GOOGLE_MAPS_ANDROID_API_KEY: 'test-key' }).android?.config?.googleMaps?.apiKey).toBe('test-key');
+    // Only a native build writes the key into the APK: reading the config (an export) needs none.
+    expect(() => loadConfig({ ...shop, SF_NATIVE_BUILD: undefined })).not.toThrow();
+    // The driver app has no map.
+    expect(() => loadConfig({ ...shop, APP_VARIANT: 'driver' })).not.toThrow();
+  });
+
+  it('a good production config loads, and development is never checked', () => {
+    const live = loadConfig({ EXPO_PUBLIC_ENV: 'production', APP_VARIANT: 'driver', EXPO_PUBLIC_API_BASE_URL: LIVE_URL });
+    expect(live.extra).toMatchObject({ apiBaseUrl: LIVE_URL, variant: 'driver' });
+    // `expo start` and CI: no environment, the shop app against a local server.
+    expect(loadConfig({}).extra).toMatchObject({ apiBaseUrl: 'http://localhost:3000/api/v1', variant: 'distributor' });
+    expect(() => loadConfig({ EXPO_PUBLIC_ENV: 'development', EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:3000/api/v1' })).not.toThrow();
   });
 });

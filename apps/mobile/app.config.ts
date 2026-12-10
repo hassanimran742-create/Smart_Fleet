@@ -1,6 +1,36 @@
 import { ExpoConfig } from '@expo/config-types';
 
 const variant = (process.env.APP_VARIANT ?? 'distributor') as 'distributor' | 'driver';
+const googleMapsKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim() ?? '';
+
+refuseImpossibleReleaseConfig();
+
+/**
+ * Stops a production or staging config that can't work, before prebuild, Gradle or an export uses it:
+ * otherwise a missing variable quietly builds the shop app, or an app that talks to
+ * http://localhost:3000. Development and CI set no EXPO_PUBLIC_ENV and are not checked.
+ */
+function refuseImpossibleReleaseConfig(): void {
+  const env = process.env.EXPO_PUBLIC_ENV;
+  if (env !== 'production' && env !== 'staging') return;
+  const problems: string[] = [];
+  const appVariant = process.env.APP_VARIANT;
+  if (appVariant !== 'distributor' && appVariant !== 'driver') {
+    problems.push(`APP_VARIANT must be "distributor" or "driver" (it is ${appVariant ? `"${appVariant}"` : 'not set'})`);
+  }
+  const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (!apiBaseUrl || !/^https:\/\/[^/\s]+/.test(apiBaseUrl)) {
+    problems.push(`EXPO_PUBLIC_API_BASE_URL must be an https:// address (it is ${apiBaseUrl ? `"${apiBaseUrl}"` : 'not set'})`);
+  }
+  // The Maps key goes into the APK's manifest, so only a native build (prebuild and Gradle; the APK
+  // build script sets SF_NATIVE_BUILD=1) needs it. The shop app's map screens crash without one.
+  if (process.env.SF_NATIVE_BUILD === '1' && appVariant === 'distributor' && !googleMapsKey && process.env.SF_NO_MAP !== '1') {
+    problems.push('the shop app has no GOOGLE_MAPS_ANDROID_API_KEY: set it, or set SF_NO_MAP=1 to build without the map on purpose');
+  }
+  if (problems.length > 0) {
+    throw new Error(`app.config.ts refuses this ${env} build:\n- ${problems.join('\n- ')}`);
+  }
+}
 
 const baseName = 'LPG Management';
 const isDriver = variant === 'driver';
@@ -61,7 +91,7 @@ const config: ExpoConfig = {
       ? undefined
       : {
           googleMaps: {
-            apiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY ?? '',
+            apiKey: googleMapsKey,
           },
         },
   },
