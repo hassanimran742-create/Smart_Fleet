@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 12.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
@@ -44,8 +44,7 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://api.smartfleetpk.com/api/v1",
         "EXPO_PUBLIC_ENV": "production"
       },
-      "android": { "buildType": "apk" },
-      "autoIncrement": true
+      "android": { "buildType": "apk" }
     },
     "driver-production": {
       "distribution": "internal",
@@ -55,8 +54,7 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://api.smartfleetpk.com/api/v1",
         "EXPO_PUBLIC_ENV": "production"
       },
-      "android": { "buildType": "apk" },
-      "autoIncrement": true
+      "android": { "buildType": "apk" }
     }
   },
   "submit": {
