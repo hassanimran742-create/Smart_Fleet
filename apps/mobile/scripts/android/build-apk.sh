@@ -32,7 +32,7 @@
 #  3. check the signed APK (signer, alignment, badging, manifest, embedded app config, JS bundle),
 #     then copy to /out: <variant>-<version>-<sha7>.apk (staging builds end in -staging), its
 #     .sha256, the JS source map (.js.map) and a .build.txt record. Existing files are never
-#     overwritten.
+#     overwritten, and /out never mixes production, staging and rehearsal APKs.
 #
 # check-key: step 2's key checks only. run-build.sh runs it before step 1, so a wrong password stops
 #   the build in seconds, not after 15 minutes.
@@ -458,6 +458,15 @@ sign_apk() {
   for f in "$OUT/$BASE.apk" "$OUT/$BASE.apk.sha256" "$OUT/$BASE.js.map" "$OUT/$BASE.build.txt"; do
     [ ! -e "$f" ] || die "$f already exists; move it away first (results are never overwritten)"
   done
+  # Each kind has its own folder (releases/<version>/, .../staging/, .../rehearsal/), so a staging or
+  # rehearsal APK never sits next to the production ones that get published.
+  case $BASE in
+    *-REHEARSAL) extra=$(find "$OUT" -maxdepth 1 -name '*.apk' ! -name '*-REHEARSAL.apk' -printf '%f ') ;;
+    *-staging) extra=$(find "$OUT" -maxdepth 1 -name '*.apk' ! -name '*-staging.apk' -printf '%f ') ;;
+    *) extra=$(find "$OUT" -maxdepth 1 \( -name '*-staging.apk' -o -name '*-REHEARSAL.apk' \) -printf '%f ') ;;
+  esac
+  [ -z "$extra" ] || die "$OUT holds APKs of another kind (${extra:0:120}): production, staging and rehearsal" \
+    "results each go to their own folder (releases/<version>/, .../staging/, .../rehearsal/; run-build.sh does this)"
   echo "commit $full_sha, $VARIANT app, $PROFILE profile, version $EXPECT_VERSION (versionCode $EXPECT_CODE)"
   rehearsal_banner
 

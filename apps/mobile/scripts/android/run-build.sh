@@ -17,7 +17,10 @@
 # standard input: never on a command line, never in a file, and never in Docker's container settings
 # (docker run -e stores the value there while the container exists).
 #
-# Results go to D:/smart-fleet/releases/<version>/ and are never overwritten.
+# Results (never overwritten), each kind in its own folder:
+#   production  D:/smart-fleet/releases/<version>/            the only APKs that are ever published
+#   staging     D:/smart-fleet/releases/<version>/staging/    the team's 2 test phones only
+#   rehearsal   D:/smart-fleet/releases/<version>/rehearsal/  never handed out
 #
 # Optional environment: SF_RELEASES_DIR (D:/smart-fleet/releases), SF_BUILD_WORK
 #   (D:/smart-fleet/build-work), SF_KEYS_DIR (D:/smart-fleet/keys), SF_REPO_DIR (the main clone,
@@ -79,7 +82,7 @@ esac
 if [ "$REHEARSAL" = 1 ]; then
   [ -n "$KEY_FILE" ] && [ -n "$ALIAS" ] && [ -n "$CERT" ] ||
     die "--rehearsal needs --key, --alias and --cert: a throwaway key (README.md, Rehearsal)"
-  OUT_DIR=$RELEASES/$VERSION
+  OUT_DIR=$RELEASES/$VERSION/rehearsal
 else
   [ -z "$KEY_FILE$ALIAS$CERT" ] || die "--key, --alias and --cert are for --rehearsal only: production and staging use their own keys"
   if [ "$PROFILE" = production ]; then
@@ -88,7 +91,9 @@ else
     KEY_FILE=$KEYS/smartfleet-staging.p12 ALIAS=smartfleet-staging CERT=$(pinned STAGING_CERT_SHA256)
   fi
   [ -n "$CERT" ] || die "can't read the pinned certificate SHA-256 from $HERE/build-apk.sh"
+  # Staging APKs never sit next to production ones, so they can't be published by mistake.
   OUT_DIR=$RELEASES/$VERSION
+  [ "$PROFILE" = production ] || OUT_DIR=$OUT_DIR/staging
 fi
 KEY_FILE=$(winpath "$KEY_FILE")
 [ -f "$KEY_FILE" ] || die "key file $KEY_FILE is missing"

@@ -28,7 +28,9 @@ committed code ──► step 1: build ──────► unsigned APK ──
 | Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet-staging`) | A separate key, so a staging APK can never install over a client's app. |
 | Key passwords | typed in at build time (`read -s` in `run-build.sh`) | Never written to a file, never on a command line, never in step 1. A password saved in a file belongs in the owner's password manager, never in `D:\smart-fleet\keys` or any folder mounted into the box. |
 | Google Maps key (shop app) | typed in at build time | Never written to a file. It ends up in the APK's manifest; Google restricts it to our package and SHA-1. |
-| Results | `D:\smart-fleet\releases\<version>\` | Plus an offline copy. Existing files are never overwritten. |
+| Production results | `D:\smart-fleet\releases\<version>\` | The only APKs that are ever published (see "Which file is published"). Plus an offline copy. Existing files are never overwritten. |
+| Staging results | `D:\smart-fleet\releases\<version>\staging\` | The team's 2 test phones only. Never published. |
+| Rehearsal results | `D:\smart-fleet\releases\<version>\rehearsal\` | Never handed out. Delete them after the rehearsal. |
 | Step 1's hand-off | `D:\smart-fleet\build-work\<name>\` | The unsigned APK, its source map and a short record. `run-build.sh` deletes it after step 2. An unsigned APK can't be installed. |
 | Caches | Docker volumes `sf-android-gradle` and `sf-android-npm` | Inside Docker's disk on D:. Safe to delete; the next build downloads again. Step 1 only. |
 
@@ -134,12 +136,21 @@ docker run --rm -i --network none --memory=2g -v D:/smart-fleet/build-work/<name
 
 - The main clone `D:/smart-fleet/Smart_Fleet` is mounted at `/repo`, not a worktree: a worktree's `.git` points to a Windows path the box can't follow. Commits made in any worktree are in the main clone too.
 - If anything stops, fix the cause and run `run-build.sh` again; it starts step 1 afresh. Nothing reaches the results folder unless every check passed.
+- For staging, step 2's results folder is `D:/smart-fleet/releases/<version>/staging`; for a rehearsal, `.../rehearsal` (see What comes out).
 
-**Staging APKs** (for the team's test phones): the same with `--profile staging`. `run-build.sh` then takes the staging key (`smartfleet-staging.p12`, alias `smartfleet-staging`), its pinned SHA-256 and `https://staging.smartfleetpk.com/api/v1`, and asks for the staging key's password. The files end in `-staging`. A staging build can't be signed with the release key, or the other way round.
+**Staging APKs** (for the team's test phones): the same with `--profile staging`. `run-build.sh` then takes the staging key (`smartfleet-staging.p12`, alias `smartfleet-staging`), its pinned SHA-256 and `https://staging.smartfleetpk.com/api/v1`, asks for the staging key's password, and puts the results in `D:\smart-fleet\releases\<version>\staging\`. The files end in `-staging`. A staging build can't be signed with the release key, or the other way round.
 
 ## What comes out
 
-In `D:\smart-fleet\releases\<version>\`, for example for the driver app:
+Each kind in its own folder, so a staging or rehearsal APK never sits next to the production ones. Step 2 also refuses a results folder that holds APKs of another kind.
+
+| Build | Folder | File names |
+|---|---|---|
+| production | `D:\smart-fleet\releases\<version>\` | `<variant>-<version>-<sha7>.*` |
+| staging | `D:\smart-fleet\releases\<version>\staging\` | `<variant>-<version>-<sha7>-staging.*` |
+| rehearsal | `D:\smart-fleet\releases\<version>\rehearsal\` | `<variant>-<version>-<sha7>[-staging]-REHEARSAL.*` |
+
+For example, the production driver app:
 
 | File | What |
 |---|---|
@@ -147,6 +158,17 @@ In `D:\smart-fleet\releases\<version>\`, for example for the driver app:
 | `driver-1.0.0-<sha7>.apk.sha256` | Its SHA-256, in `sha256sum` format; check it after every copy |
 | `driver-1.0.0-<sha7>.js.map` | The JS source map, to read crash stack traces later. Keep it; don't publish it. |
 | `driver-1.0.0-<sha7>.build.txt` | The record: commit, server, signer, maps, both steps (time, memory, the unsigned APK's sha256), versions, every check, permissions |
+
+### Which file is published
+
+The download page (`https://smartfleetpk.com/app/`) serves two fixed names. They come from the **production** folder only:
+
+| Served as | Is the file |
+|---|---|
+| `shop.apk` | `D:\smart-fleet\releases\<version>\distributor-<version>-<sha7>.apk` |
+| `driver.apk` | `D:\smart-fleet\releases\<version>\driver-<version>-<sha7>.apk` |
+
+Never a file ending in `-staging` or `-REHEARSAL`, and never anything from `staging\` or `rehearsal\`. A staging APK published as `shop.apk` would install on clients' phones and connect them to the staging server; getting them back means uninstalling again, because the production APK can't install over a different key. Before copying, its `.build.txt` must say `server: https://api.smartfleetpk.com/api/v1`, `rehearsal: no` and the release key; after every copy, check the `.sha256`.
 
 ## The checks (each one stops the build)
 
@@ -181,15 +203,15 @@ winpty docker run --rm -it --network none -v D:/smart-fleet/rehearsal-key:/k sf-
     -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Smart Fleet rehearsal"
 ```
 
-Then, with its SHA-256 (from `keytool -list -v`, as above) and a scratch results folder (not `releases`):
+Then, with its SHA-256 (from `keytool -list -v`, as above):
 
 ```bash
-SF_RELEASES_DIR=D:/smart-fleet/rehearsal-out apps/mobile/scripts/android/run-build.sh --rehearsal \
+apps/mobile/scripts/android/run-build.sh --rehearsal \
   --key D:/smart-fleet/rehearsal-key/throwaway.p12 --alias throwaway --cert <its SHA-256> \
   --profile production --variant distributor --sha $SHA --version $VERSION
 ```
 
-Delete the key and its APKs afterwards.
+The results go to `D:\smart-fleet\releases\<version>\rehearsal\`. Delete the key and that folder afterwards.
 
 ## Time, memory, disk
 
@@ -214,6 +236,7 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `... is not a git repository` | Mount the main clone at `/repo` (not a worktree). |
 | `commit ... is not in /repo` | Commit first; for a commit from another clone, `git fetch` it into the main clone. |
 | `already exists` | A result with that name is already there; move it away. Released files are never overwritten. |
+| `holds APKs of another kind` | The results folder of step 2 is the wrong one: production, staging and rehearsal each have their own (see What comes out). Use `run-build.sh`. |
 | `keytool can't open alias` | Wrong password, file or alias. |
 | `start it with docker run --network none` | The key check or step 2 was started with a network. Use `run-build.sh`. |
 | `step 1 runs code from npm packages ...` or `Step 1 must not see anything else` | A key file or password was handed to step 1. Use `run-build.sh`: step 1 gets neither. |
