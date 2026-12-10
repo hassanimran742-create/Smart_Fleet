@@ -33,7 +33,8 @@ set -x
 # --- Packages. Amazon Linux 2023 ships curl-minimal: installing "curl" would clash with it.
 # --releasever=latest: the newest Amazon Linux release, not only the one this image was made from.
 dnf upgrade -y --releasever=latest
-dnf install -y docker git jq tar gzip findutils util-linux awscli-2 amazon-cloudwatch-agent dnf-utils
+# openssl: offsite-dump.sh encrypts the weekly database copy, web-check.sh reads the certificates.
+dnf install -y docker git jq tar gzip findutils util-linux awscli-2 amazon-cloudwatch-agent dnf-utils openssl
 
 # --- Docker. Each long-running container sets its own log rotation (docker-compose.aws.yml).
 systemctl enable --now docker

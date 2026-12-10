@@ -1,0 +1,13 @@
+# Smart Fleet: runs sf-offsite-dump.service every Saturday at 18:30 UTC (23:30 PKT), after the working
+# day and before the night jobs (02:55-03:40 PKT) and the RDS windows (01:00-02:30 PKT).
+# Install: see offsite-dump.sh. Check: systemctl list-timers sf-offsite-dump.timer
+[Unit]
+Description=Weekly off-site copy of the live database, Saturdays 18:30 UTC
+
+[Timer]
+OnCalendar=Sat *-*-* 18:30:00 UTC
+# A run missed while the server was off happens at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

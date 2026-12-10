@@ -32,6 +32,7 @@ file is for and what to fill in.
 | `s3-app-prod-policy.json` | IAM user `smartfleet-s3-prod`, inline policy | The live API's files: put, get and delete under `uploads/` in the live bucket, and list the bucket (the API's boot-time bucket check, HeadBucket, needs it). Nothing else. |
 | `s3-app-staging-policy.json` | IAM user `smartfleet-s3-staging`, inline policy | The same, on the staging bucket. |
 | `server-role-policy.json` | Role `smartfleet-server-role`, inline policy | The API logs (the two log groups), and the pre-deploy RDS snapshot: create, tag and delete only on the database instance and on snapshots named `smartfleet-predeploy-*`; read the snapshot list (read-only) to wait for one and to find old ones. |
+| `server-offsite-dump-policy.json` | Role `smartfleet-server-role`, a second inline policy `smartfleet-offsite-dump` | `offsite-dump.sh`: add files under `backups/` in the ops bucket. Nothing else: no list, read or delete. |
 | `github-deploy-trust-policy.json` | Role `smartfleet-github-deploy`, trust policy | Who may use the role: only jobs of this repository in the GitHub environments `staging` and `production`, through GitHub's OIDC provider. |
 | `github-deploy-policy.json` | Role `smartfleet-github-deploy`, inline policy | Run Command with `AWS-RunShellScript` on this one server, and reading the result. |
 
@@ -51,7 +52,11 @@ Attach these AWS managed policies, then add `server-role-policy.json` as an inli
   `deploy.sh` (snapshots and log retention). All of them run on the server itself.
 - The containers can't use it: the server requires IMDSv2 with a hop limit of 1, so a request from a
   container never reaches the metadata service. The API reaches S3 with its own key pair instead.
-- No S3 permission: the office website is built on the server, not fetched from the ops bucket.
+- S3: only `s3:PutObject` under `backups/` in the ops bucket (`server-offsite-dump-policy.json`), for the weekly
+  encrypted database copy. The server can't list, read or delete what it wrote there, so a break-in on the server
+  can't destroy the copies (the bucket is versioned). The office website is built on the server, not fetched
+  from S3. An interrupted upload leaves parts the server can't abort (`s3:AbortMultipartUpload` isn't granted):
+  the bucket's lifecycle rule drops them after 7 days.
 - `rds:DescribeDBSnapshots` has `"Resource": "*"`. It is read-only, and `deploy.sh` calls it two ways: by
   snapshot name (the wait) and by database (the tidy-up). AWS doesn't document which ARN each form is
   checked against, so a narrower resource could stop a live deploy at the wait. Creating, tagging and

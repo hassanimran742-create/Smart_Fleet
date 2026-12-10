@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OffsiteDumpAddOnly",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::smartfleet-ops-<ACCOUNT_ID>-ap-southeast-1-an/backups/*"
+    }
+  ]
+}
