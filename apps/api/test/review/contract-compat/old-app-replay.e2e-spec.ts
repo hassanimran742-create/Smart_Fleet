@@ -211,7 +211,7 @@ describeDb('REVIEW contract-compat: the installed 0.1.0 apps replayed against th
     expect({ status: oldRefill.status, code: oldRefill.body.code, message: oldRefill.body.message }).toEqual({
       status: 426,
       code: 'APP_RESTART_TO_UPDATE',
-      message: 'Close the app and open it again to update.',
+      message: 'Delete this app and install the new one from smartfleetpk.com/app.',
     });
     expect(await db().fillingOrder.count()).toBe(0);
     // The same request once the phone runs the over-the-air JS; the old list below still reads it.

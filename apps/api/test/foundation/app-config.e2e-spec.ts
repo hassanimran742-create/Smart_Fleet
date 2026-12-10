@@ -124,9 +124,9 @@ describeDb('foundation: public app config and the update gate', () => {
     await asShop('0.2.0').expect(200);
     await asShop('0.10.0').expect(200);
     // Step 4: the installed 0.1.0 app sends no headers; its token's role decides, and no version is 0.1.0. Its
-    // screens show the answer's message, and a restart fetches the over-the-air update (review23 contract-compat-02).
+    // screens show the answer's message, which sends the user to the new APK (review23 contract-compat-02).
     const oldJs = await asShop().expect(426);
-    expect(oldJs.body).toMatchObject({ code: 'APP_RESTART_TO_UPDATE', message: 'Close the app and open it again to update.' });
+    expect(oldJs.body).toMatchObject({ code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install the new one from smartfleetpk.com/app.' });
     // Step 5: the driver minimum is still 0.0.0.
     await http()
       .get('/api/v1/trips/mine')

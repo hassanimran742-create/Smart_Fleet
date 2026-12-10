@@ -207,7 +207,7 @@ describe('REV23 contract-compat-02 a restart answer that reaches this JS opens i
     expect(errors.isUpdateRefusal({ code: 'SERVICE_UNAVAILABLE' })).toBe(false);
     expect(errors.errorAction('APP_RESTART_TO_UPDATE')).toBe('UPDATE_APP');
     expect(errors.errorAction('APP_UPDATE_REQUIRED')).toBe('UPDATE_APP');
-    const restart = errors.apiErrorFromHttp(426, { code: 'APP_RESTART_TO_UPDATE', message: 'Close the app and open it again to update.' });
+    const restart = errors.apiErrorFromHttp(426, { code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install the new one from smartfleetpk.com/app.' });
     expect(errors.isUpdateRefusal(restart)).toBe(true);
     // The client marks the app as needing an update on either code (RootNavigator then shows the gate).
     const client = fs.readFileSync(path.join(MOBILE_SRC, 'api', 'client.ts'), 'utf8');

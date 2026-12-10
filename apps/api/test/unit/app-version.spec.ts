@@ -74,7 +74,7 @@ describe('426 update gate (API_CONTRACT §6)', () => {
   });
 
   it('knows installed builds, which send no headers, by the signed-in role', async () => {
-    // The 0.1.0 JS has no update screen: it is told to restart, which fetches the over-the-air update.
+    // The 0.1.0 JS has no update screen: it is told to delete the app and install the new one.
     await expect(run(interceptor, httpContext({ headers: {}, user: { role: 'DRIVER' } }))).rejects.toMatchObject({
       code: 'APP_RESTART_TO_UPDATE',
     });
@@ -111,15 +111,15 @@ describe('REV23 contract-compat-02 the gate tells the 0.1.0 JS apart from the ov
     await expect(run(open, httpContext(otaJs))).resolves.toBe('handled');
   });
 
-  it('REV23 contract-compat-02 the 0.1.0 JS is told to restart, in words its screens show; later builds get their update gate', async () => {
+  it('REV23 contract-compat-02 the 0.1.0 JS is told to install the new app, in words its screens show; later builds get their update gate', async () => {
     expect(ERROR_HTTP.APP_RESTART_TO_UPDATE).toBe(426);
-    expect(ERROR_MESSAGE_EN.APP_RESTART_TO_UPDATE).toBe('Close the app and open it again to update.');
+    expect(ERROR_MESSAGE_EN.APP_RESTART_TO_UPDATE).toBe('Delete this app and install the new one from smartfleetpk.com/app.');
     const gate = new AppVersionInterceptor(new Reflector(), settingsWith({ driver: '9.0.0', distributor: '9.0.0' }), appSeen);
     const refusal = (await run(gate, httpContext(oldJs)).catch((e: unknown) => e)) as AppError;
     expect({ status: refusal.getStatus(), code: refusal.code, message: refusal.message }).toEqual({
       status: 426,
       code: 'APP_RESTART_TO_UPDATE',
-      message: 'Close the app and open it again to update.',
+      message: 'Delete this app and install the new one from smartfleetpk.com/app.',
     });
     await expect(run(gate, httpContext(otaJs))).rejects.toMatchObject({ code: 'APP_UPDATE_REQUIRED' });
     // Only a call with neither header is the 0.1.0 JS.

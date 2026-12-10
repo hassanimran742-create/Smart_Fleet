@@ -611,7 +611,7 @@ Expect:
 
 - Step 1: 200.
 - Step 3: 0.1.0 → 426 APP_UPDATE_REQUIRED "Please update the app to continue."; 0.2.0 → 200; 0.10.0 → 200 (compared as numbers, not as text).
-- Step 4: 426 APP_RESTART_TO_UPDATE "Close the app and open it again to update.": a call with no X-App-\* header is the installed 0.1.0 JS (its screens show the message, and a restart fetches the update), and a missing version counts as 0.1.0.
+- Step 4: 426 APP_RESTART_TO_UPDATE "Delete this app and install the new one from smartfleetpk.com/app.": a call with no X-App-\* header is the installed 0.1.0 JS (its screens show the message), and a missing version counts as 0.1.0.
 - Step 5: 200, because the driver minimum is still 0.0.0.
 - Step 6: 200 for both, so an old app can still read the gate and the support details.
 - Step 7: with minimum 0.1.0 → 200; with 0.1.1 → 426 APP_RESTART_TO_UPDATE for the header-less call, and 200 with X-App-Version 0.1.1.
@@ -1329,7 +1329,7 @@ Steps:
 Expect:
 
 - Step 1: X-App-Variant driver or distributor and X-App-Version 0.1.1 (apps/mobile/src/api/release.ts), never the APK's 0.1.0.
-- Step 2: the first two answer 426 (the header-less one APP_RESTART_TO_UPDATE "Close the app and open it again to update."); the client's call goes through.
+- Step 2: the first two answer 426 (the header-less one APP_RESTART_TO_UPDATE "Delete this app and install the new one from smartfleetpk.com/app."); the client's call goes through.
 - Step 3: RootNavigator and Help read the same APP_VERSION, so this minimum never shows "Update the app" to the new JS; a 426 APP_RESTART_TO_UPDATE that reaches it opens the update gate like APP_UPDATE_REQUIRED.
 
 Spec: API_CONTRACT §1.2, §6; UX_MOBILE §3.1, §3.6, §7.0 · Test file: `apps/api/test/unit/app-version.spec.ts, apps/api/test/unit/ui/mobile-rev23-app-version.spec.ts`
@@ -1372,7 +1372,7 @@ Steps:
 
 Expect:
 
-- Step 1: both 426 APP_RESTART_TO_UPDATE "Close the app and open it again to update."; the trip stays IN_PROGRESS.
+- Step 1: both 426 APP_RESTART_TO_UPDATE "Delete this app and install the new one from smartfleetpk.com/app."; the trip stays IN_PROGRESS.
 - Step 2: 426 APP_RESTART_TO_UPDATE and no refill is made.
 - Step 3: the finish answers 409 TRIP_VAN_NOT_EMPTY with leftoversAllowed true, then 200 with a reason (the cylinder stays on the van); the refill answers 201 AG-R001, and the 0.1.0 list still reads it.
 
@@ -5927,7 +5927,7 @@ Expect:
 
 Spec: API_CONTRACT Appendix A, §1.3, §2.1 (error repeats code), §6 (426 gate: a missing header counts as 0.1.0), §7.4, §7.6 · Test file: `apps/api/test/orders/orders.e2e-spec.ts`
 
-Note: Raising app.minVersion.distributor above 0.1.0 gives these requests 426 APP_RESTART_TO_UPDATE ("Close the app and open it again to update."); raise it only as API_CONTRACT §8.5 step 10 says, once every pilot phone shows the over-the-air release (0.1.1) on Help.
+Note: Raising app.minVersion.distributor above 0.1.0 gives these requests 426 APP_RESTART_TO_UPDATE ("Delete this app and install the new one from smartfleetpk.com/app."); raise it only as API_CONTRACT §8.5 step 10 says, once every pilot phone shows the over-the-air release (0.1.1) on Help.
 
 ### ORD-017 · Before Inc 1 goes live, no order is left open
 
@@ -7513,12 +7513,12 @@ Expect:
 
 - Step 1: each shop and driver whose phone was used since the deploy shows "App: up to date" (the minimum is still 0.0.0); one not used since shows "App: not opened yet" (grey).
 - Step 3: every phone still on the 0.1.0 JS now shows "App: needs update" (amber).
-- Step 4: before the restart the app says "Close the app and open it again to update."; after it, the shop's row reads "App: up to date", and the hover shows 0.1.1 and the time of the call.
+- Step 4: before the restart the app shows the APP_RESTART_TO_UPDATE answer; after it, the shop's row reads "App: up to date", and the hover shows 0.1.1 and the time of the call.
 - Step 5: every pilot row reads "App: up to date": the switch-over goes on (support.phone, confirmation, day-end). A row still amber or grey names the phone to restart; Help on it shows "App version 0.1.1 · update \<id>" once it has the update.
 
 Spec: API_CONTRACT §6 (when to raise the minimum), §8.5 step 10; UX_ADMIN §2.4, §2.11
 
-Note: Follow-up of the Inc 2/3 review fixes (CHANGELOG, "Inc 2/3 follow-ups, 2026-10-25"). It replaces opening Help on every phone. Its server part is automated (OFF-020); it waits for the pilot phones, like the rest of the over-the-air switch-over.
+Note: Follow-up of the Inc 2/3 review fixes (CHANGELOG, "Inc 2/3 follow-ups, 2026-10-25"). It replaces opening Help on every phone. Its server part is automated (OFF-020); it waits for the pilot phones, like the rest of the over-the-air switch-over. Over-the-air updates are off from the 1.0.0 APKs (that answer now reads "Delete this app and install the new one from smartfleetpk.com/app."), so this check is for the pilot's switch-over only.
 
 ### OFF-024 · Assign dialog: "loading here", "Add to Kashif's trip", the toast and "Same trip"
 

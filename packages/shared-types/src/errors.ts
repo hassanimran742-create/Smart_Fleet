@@ -25,8 +25,9 @@ const CATALOGUE = {
   FEATURE_DISABLED: [403, "This isn't available yet."],
   RATE_LIMITED: [429, 'Too many tries. Please wait {{minutes}} min and try again.'],
   APP_UPDATE_REQUIRED: [426, 'Please update the app to continue.'],
-  // The 0.1.0 JS (no X-App-* headers) gets its update over the air at the next start (API_CONTRACT §6).
-  APP_RESTART_TO_UPDATE: [426, 'Close the app and open it again to update.'],
+  // The old pilot apps (the 0.1.0 JS: no X-App-* headers, no update screen) show this text. Over-the-air
+  // updates are off, so the only way on is the new APK from the download page (API_CONTRACT §6).
+  APP_RESTART_TO_UPDATE: [426, 'Delete this app and install the new one from smartfleetpk.com/app.'],
   CONFLICT_STALE_STATE: [409, 'This changed while you were looking. Refresh and try again.'],
   CONFLICT_DUPLICATE: [409, 'This already exists.'],
   IDEMPOTENCY_CONFLICT: [409, 'This was already sent with different details. Start again.'],

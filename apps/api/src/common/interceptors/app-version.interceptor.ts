@@ -59,8 +59,9 @@ export function isOldAppCall(headers: Request['headers']): boolean {
 
 /**
  * The 426 for an app below the minimum. The 0.1.0 JS has no update screen, but its screens show the
- * answer's `message`, and closing and reopening it fetches the over-the-air update: so it is told
- * exactly that (APP_RESTART_TO_UPDATE). A later build gets APP_UPDATE_REQUIRED and shows its update gate.
+ * answer's `message`, so it is told to delete the app and install the new one from the download page
+ * (APP_RESTART_TO_UPDATE; over-the-air updates are off). A later build gets APP_UPDATE_REQUIRED and shows
+ * its update gate.
  */
 export function updateRefusal(oldApp: boolean, cause?: unknown): AppError {
   return new AppError(oldApp ? 'APP_RESTART_TO_UPDATE' : 'APP_UPDATE_REQUIRED', {}, cause === undefined ? undefined : { cause });
