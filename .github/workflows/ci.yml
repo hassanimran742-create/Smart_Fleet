@@ -16,6 +16,8 @@ jobs:
   api:
     name: API — typecheck, lint, test
     runs-on: ubuntu-latest
+    # The whole job takes about 25 minutes. This stops a stuck run long before GitHub's own 6-hour limit.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -84,11 +86,14 @@ jobs:
         run: npm test -- --passWithNoTests
       - name: DB tests (PostGIS and Redis services)
         working-directory: apps/api
-        run: npm run test:e2e -- --passWithNoTests
+        # --forceExit: the suites leave Redis and BullMQ connections open, so Jest never quits by itself.
+        # On 2026-10-26 every test had finished after 17 minutes, then the job hung until GitHub's 6-hour cut-off.
+        run: npm run test:e2e -- --passWithNoTests --forceExit
 
   admin-web:
     name: Admin web — typecheck + build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -104,6 +109,7 @@ jobs:
   mobile:
     name: Mobile — typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
