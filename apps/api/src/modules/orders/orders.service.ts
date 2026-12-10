@@ -94,8 +94,10 @@ const BARE_LIST_LIMIT = 100;
 const DISPATCH_ENQUEUE_TIMEOUT_MS = 1_500;
 /**
  * [launch C-S3] The oldest driver position a shop's tracking shows. The driver app sends one at most every
- * 15 s, once the phone has moved 25 m (useLiveLocation.ts), so a driver who waits in one place for
- * longer than this drops off the shop's map until he moves on.
+ * 15 s once the phone has moved 25 m (useLiveLocation.ts), and, while the app is on screen and connected,
+ * a fresh one whenever nothing went out for a minute, even when he stands still (locationHeartbeat.ts).
+ * So only a phone that stopped reporting (the app closed or in the background, no signal, location off)
+ * drops off the shop's map.
  */
 export const SHOP_POSITION_MAX_AGE_MINUTES = 3;
 

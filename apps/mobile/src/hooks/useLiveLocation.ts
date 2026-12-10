@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../api/appInfo';
 import { renewSession } from '../api/client';
 import { useAppStatusStore } from '../store/appStatus';
 import { useAuthStore } from '../store/auth';
+import { createLocationHeartbeat, HEARTBEAT_TICK_MS } from './locationHeartbeat';
 
 /** How often the phone sends its position while on duty (the server keeps one per 5 seconds). */
 export const LOCATION_INTERVAL_MS = 15_000;
@@ -114,6 +115,10 @@ function bearer(token: string | null): string | null {
  *   API client's single-flight refresh and the socket reconnects. A session that can't be renewed
  *   ends the sign-in, which stops this hook.
  * - Positions are sent as volatile messages, so a backlog never floods the server after a gap.
+ * - The watch reports only after the phone has moved 25 m, so a driver who stands still would send
+ *   nothing, and the shop's tracking hides a position older than 3 minutes. While the app is on screen
+ *   and connected, a heartbeat sends a fresh position whenever nothing went out for a minute
+ *   (locationHeartbeat.ts).
  *
  * Foreground only: the trip screens stay on top of Today while a trip runs, so sharing continues.
  */
@@ -136,6 +141,25 @@ export function useLiveLocation(enabled: boolean): void {
     let authFailures = 0;
     let handshakeToken: string | null = null;
     let lastRefusal: string | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+    const heartbeat = createLocationHeartbeat({
+      isForeground: () => AppState.currentState === 'active',
+      isConnected: () => socket?.connected === true,
+      currentPosition: async () => {
+        const position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+          // A fix the watch got in the last 15 s will do. Never the "turn on location" dialog from here.
+          timeInterval: LOCATION_INTERVAL_MS,
+          mayShowUserSettingsDialog: false,
+        });
+        return { lat: position.coords.latitude, lng: position.coords.longitude };
+      },
+      send: (position) => {
+        socket?.volatile.emit('location:update', position);
+      },
+      now: () => Date.now(),
+    });
 
     store.setState({
       active: true,
@@ -252,6 +276,7 @@ export function useLiveLocation(enabled: boolean): void {
               lat: position.coords.latitude,
               lng: position.coords.longitude,
             });
+            heartbeat.sent();
           },
         );
         if (stopped) {
@@ -260,6 +285,7 @@ export function useLiveLocation(enabled: boolean): void {
         }
         watcher = subscription;
         store.setState({ permission: 'granted' });
+        if (!heartbeatTimer) heartbeatTimer = setInterval(() => void heartbeat.tick(), HEARTBEAT_TICK_MS);
       } catch {
         // The phone's location is switched off (or the watch failed): Today's duty row says so.
         if (!stopped) store.setState({ permission: 'unavailable' });
@@ -304,6 +330,8 @@ export function useLiveLocation(enabled: boolean): void {
       unsubscribeNetwork();
       if (retryTimer) clearTimeout(retryTimer);
       clearHealthy();
+      heartbeat.stop();
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
       watcher?.remove();
       if (socket) {
         if (socket.connected) socket.emit('online:set', { isOnline: false });

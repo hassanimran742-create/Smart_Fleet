@@ -851,6 +851,7 @@ The driver spec's D1–D16, with the lead's DECIDED answers. Every scan is still
 - Drop `driverId` from the emits.
 - On `connect_error` with an expired session, refresh the token and reconnect.
 - Show "Location paused" after 30 seconds without getting through, only while "No connection" isn't showing.
+- [launch C-S3] The watch reports only after the phone has moved 25 m. While the app is on screen and connected, a heartbeat sends a fresh position whenever nothing went out for a minute (`hooks/locationHeartbeat.ts`), so a driver who stands still (unloading, waiting for the customer, a traffic jam) stays on the shop's map, which hides a position older than 3 minutes. In the background, with the screen off, no signal or location off, nothing is sent.
 
 **Type error:** the old `muted` error at FillingOrdersScreen.tsx:124 went with the screen.
 
