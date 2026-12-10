@@ -210,6 +210,7 @@ publish_apex() {
   local rel
   rm -rf "$work"
   mkdir -p "$work" "$dest/app" || return 1
+  link_apk_folder || true
   git -C "$REPO_DIR" archive "$FULL_SHA" infrastructure/aws/site | tar -x -C "$work" || return 1
   if [ ! -f "$work/infrastructure/aws/site/index.html" ] || [ ! -f "$work/infrastructure/aws/site/app/index.html" ]; then
     echo "==> [$ENV] warning: infrastructure/aws/site has no index.html or app/index.html; the public site is unchanged"
@@ -229,6 +230,24 @@ publish_apex() {
     echo "==> [$ENV] warning: $BASE/Caddyfile has no '$DOMAIN {' block: copy the repo's Caddyfile and match DOMAIN"
   fi
   echo "==> [$ENV] public site updated: https://$DOMAIN/ and https://$DOMAIN/app/ (the APKs in $dest/app/ are unchanged)"
+}
+
+# Caddy serves only $BASE/site/apex, so the APKs live in site/apex/app/. $BASE/site/app is a link to that
+# folder, so a step that names the older path (mkdir -p site/app, curl -o site/app/shop.apk) still puts the
+# file where Caddy serves it. An empty folder there is replaced by the link; one with files is left alone,
+# with a warning (bootstrap.sh makes the link on new servers).
+link_apk_folder() {
+  local old="$BASE/site/app"
+  [ -L "$old" ] && return 0
+  if [ -d "$old" ] && ! rmdir "$old" 2>/dev/null; then
+    echo "==> [$ENV] warning: $old has files Caddy never serves: move them to $BASE/site/apex/app/, then delete $old"
+    return 0
+  fi
+  if [ -e "$old" ]; then
+    echo "==> [$ENV] warning: $old is not a folder: delete it, the next live deploy links it to $BASE/site/apex/app/"
+    return 0
+  fi
+  ln -s apex/app "$old" && echo "==> [$ENV] $old now points to $BASE/site/apex/app/"
 }
 
 # Removes smartfleet-api images beyond the newest $KEEP_IMAGES. Never one a container uses or

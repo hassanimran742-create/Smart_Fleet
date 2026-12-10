@@ -62,7 +62,7 @@ The phones: the launch apps are new Android APKs, version 1.0.0, installed from 
 ### The public site and the APKs
 
 - The pages are in the repo, `infrastructure/aws/site/` (`index.html`, the company page; `app/index.html`, the download page). Every live deploy copies them into `/srv/smartfleet/site/apex/`; it never deletes a file there and never touches an `.apk`.
-- The APKs are never in the repo. They go in `/srv/smartfleet/site/apex/app/` as `shop.apk` and `driver.apk` (the names the page links to). With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager):
+- The APKs are never in the repo. They go in `/srv/smartfleet/site/apex/app/` as `shop.apk` and `driver.apk` (the names the page links to). `/srv/smartfleet/site/app` is a link to that folder (bootstrap.sh and every live deploy make it), so a step that names `site/app/` lands in the same place. With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager):
   ```bash
   cd /srv/smartfleet/site/apex/app
   curl -fsS -o shop.apk.new "<the presigned link>" && sha256sum shop.apk.new     # compare with the build's .sha256

@@ -76,6 +76,8 @@ sysctl --system >/dev/null
 
 # --- The Smart Fleet folders, and empty settings and env files (filled in by hand; see the README).
 mkdir -p "$BASE/src" "$BASE/site/admin" "$BASE/site/admin-staging" "$BASE/site/apex/app" "$BASE/backups" "$BASE/pilot" "$BASE/logs"
+# The APKs go in site/apex/app/ (Caddy serves site/apex); site/app is a link to it for steps that name it.
+[ -e "$BASE/site/app" ] || [ -L "$BASE/site/app" ] || ln -s apex/app "$BASE/site/app"
 for file in .env.prod .env.staging deploy.env; do
   [ -e "$BASE/$file" ] || install -m 0600 /dev/null "$BASE/$file"
 done

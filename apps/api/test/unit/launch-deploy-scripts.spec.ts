@@ -278,6 +278,49 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
   });
 });
 
+describe('launch C10 site/app is a link to the served APK folder site/apex/app', () => {
+  const deploy = read('infrastructure', 'aws', 'deploy.sh');
+
+  it('C10 publish_apex makes the link; bootstrap.sh makes it on a new server', () => {
+    expect(shellFunction(deploy, 'publish_apex')).toMatch(/mkdir -p "\$work" "\$dest\/app" \|\| return 1\n\s+link_apk_folder \|\| true\n/);
+    expect(read('infrastructure', 'aws', 'bootstrap.sh')).toMatch(
+      /^\[ -e "\$BASE\/site\/app" \] \|\| \[ -L "\$BASE\/site\/app" \] \|\| ln -s apex\/app "\$BASE\/site\/app"$/m,
+    );
+  });
+
+  withPosixBash('C10 no folder or an empty one becomes the link; files there or a link stay as they are', () => {
+    const fn = shellFunction(deploy, 'link_apk_folder');
+    const cases: Array<[string, (base: string) => void, 'link' | 'kept', string]> = [
+      ['nothing there', () => undefined, 'link', 'now points to'],
+      ['an empty folder (an older prep step made it)', (base) => fs.mkdirSync(`${base}/site/app`), 'link', 'now points to'],
+      ['a folder with an APK', (base) => {
+        fs.mkdirSync(`${base}/site/app`);
+        fs.writeFileSync(`${base}/site/app/shop.apk`, 'apk');
+      }, 'kept', 'has files Caddy never serves'],
+      ['a file', (base) => fs.writeFileSync(`${base}/site/app`, 'x'), 'kept', 'is not a folder'],
+      ['the link already', (base) => fs.symlinkSync('apex/app', `${base}/site/app`), 'link', ''],
+    ];
+    for (const [name, setup, outcome, said] of cases) {
+      const dir = scratch();
+      try {
+        fs.mkdirSync(`${dir}/site/apex/app`, { recursive: true });
+        setup(dir);
+        const result = bash(`${fn}\nlink_apk_folder`, { BASE: dir, ENV: 'prod' });
+        expect({ name, code: result.code, said: result.out.includes(said) }).toEqual({ name, code: 0, said: true });
+        const isLink = fs.lstatSync(`${dir}/site/app`).isSymbolicLink();
+        expect({ name, outcome: isLink ? 'link' : 'kept' }).toEqual({ name, outcome });
+        if (isLink) {
+          // A file written through the old path is in the folder Caddy serves.
+          fs.writeFileSync(`${dir}/site/app/driver.apk`, 'apk');
+          expect({ name, served: fs.existsSync(`${dir}/site/apex/app/driver.apk`) }).toEqual({ name, served: true });
+        }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe('launch C-S5 rollback.sh and the images log', () => {
   const SCRIPT = path.join(REPO, 'infrastructure', 'aws', 'rollback.sh').replace(/\\/g, '/');
   function server(opts: { preflightExit?: number; noSha?: boolean } = {}) {
