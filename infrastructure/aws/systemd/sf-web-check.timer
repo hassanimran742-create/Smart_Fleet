@@ -1,0 +1,13 @@
+# Smart Fleet: runs sf-web-check.service every hour at minute 5. The alarm sf-web-check reads one value
+# an hour (period 3600 s, missing data = breaching), so a stopped timer alarms too.
+# Install: see web-check.sh. Check: systemctl list-timers sf-web-check.timer
+[Unit]
+Description=Hourly Smart Fleet web check
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

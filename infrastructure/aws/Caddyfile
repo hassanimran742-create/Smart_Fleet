@@ -1,8 +1,8 @@
 {
 	# Let's Encrypt gets this mailbox when Caddy registers. It is ACME_EMAIL in /srv/smartfleet/deploy.env
 	# (the compose file passes that file to Caddy); use a mailbox someone reads. Let's Encrypt no longer
-	# sends certificate expiry emails (they ended on 4 June 2025), so an outside monitor watches the
-	# certificates instead (NEW_ACCOUNT_SETUP.md, Step 20).
+	# sends certificate expiry emails (they ended on 4 June 2025), so web-check.sh (sf-web-check.timer,
+	# hourly) checks each name's certificate here and alarms under 14 days left.
 	email {$ACME_EMAIL}
 }
 

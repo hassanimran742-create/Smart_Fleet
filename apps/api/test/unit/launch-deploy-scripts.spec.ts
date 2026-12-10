@@ -5,6 +5,9 @@
  * - C-S2: deploy.sh refuses a live deploy unless .env.prod has exactly one line APP_ENV=production.
  * - C-S4: offsite-dump.sh streams an encrypted pg_dump to the ops bucket, then its checksum.
  * - C-S5: rollback.sh puts one API back on an image still on the server; deploy.sh logs every switch.
+ * - C-S6: web-check.sh checks each public name's certificate and HTTPS answer and sends WebCheckOK. It runs
+ *   against a local `openssl s_server` with test certificates: on Linux and macOS only (Git for Windows' curl
+ *   uses Windows' own TLS, which won't accept a test CA without a revocation list).
  * Whole scripts run with stub `aws` and `docker` programs first on PATH, which record their arguments:
  * a test never reaches AWS or Docker (and even a real `aws` would find no credentials).
  */
@@ -27,6 +30,7 @@ function findBash(): string | null {
 }
 const BASH = findBash();
 const withBash = BASH ? it : it.skip;
+const withPosixBash = BASH && process.platform !== 'win32' ? it : it.skip;
 
 /** Runs a bash script; values reach it as environment variables, never pasted into the script. */
 function bash(script: string, env: Record<string, string> = {}): { code: number; out: string } {
@@ -324,5 +328,124 @@ describe('launch C-S5 rollback.sh and the images log', () => {
     expect(deploy).toMatch(
       /PREVIOUS_IMAGE=\$\(grep "\^\$IMAGE_VAR=" "\$IMAGES_FILE" \| cut -d= -f2 \|\| true\)\nset_image "\$IMAGE_VAR" "\$IMAGE"\necho "\$\(date -u \+%Y-%m-%dT%H:%M:%SZ\) \$ENV \$\{PREVIOUS_IMAGE:-none\} -> \$IMAGE" >> "\$IMAGES_LOG"\ndocker compose --env-file "\$IMAGES_FILE" -f "\$COMPOSE_FILE" up -d --no-deps --force-recreate "\$SERVICE"/,
     );
+  });
+});
+
+describe('launch C-S6 web-check.sh: certificates and HTTPS answers of the five public names', () => {
+  const SCRIPT = path.join(REPO, 'infrastructure', 'aws', 'web-check.sh').replace(/\\/g, '/');
+  const NAMES = ['api.smartfleetpk.com', 'staging.smartfleetpk.com', 'admin.smartfleetpk.com', 'admin-staging.smartfleetpk.com', 'smartfleetpk.com'];
+  const CHECKED = [
+    'api.smartfleetpk.com/api/v1/health',
+    'staging.smartfleetpk.com/api/v1/health',
+    'admin.smartfleetpk.com/',
+    'admin-staging.smartfleetpk.com/',
+    'smartfleetpk.com/app/',
+  ];
+
+  /** A test CA, a second CA nobody trusts, and certificates for the five names valid 30 and 10 days. */
+  function certificates(dir: string): void {
+    const san = `subjectAltName=${NAMES.map((name) => `DNS:${name}`).join(',')}\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nkeyUsage=digitalSignature,keyEncipherment\n`;
+    fs.writeFileSync(`${dir}/leaf.ext`, san);
+    const made = bashWithEnv(
+      [
+        'set -e',
+        'cd "$DIR"',
+        'for ca in ca other-ca; do',
+        '  openssl req -x509 -newkey rsa:2048 -nodes -keyout $ca.key -out $ca.pem -days 60 -subj "/CN=SF $ca" -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null',
+        'done',
+        'for days in 30 10; do',
+        '  openssl req -newkey rsa:2048 -nodes -keyout leaf$days.key -out leaf$days.csr -subj /CN=smartfleetpk.com 2>/dev/null',
+        '  openssl x509 -req -in leaf$days.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out leaf$days.pem -days $days -extfile leaf.ext 2>/dev/null',
+        'done',
+      ].join('\n'),
+      { ...(process.env as Record<string, string>), DIR: dir },
+    );
+    expect({ code: made.code, out: made.out }).toEqual({ code: 0, out: '' });
+  }
+
+  /** Serves one certificate on a free local port (openssl s_server -www answers 200 to any GET), runs the check. */
+  function check(dir: string, opts: { days?: 30 | 10; trust?: 'ca' | 'other-ca'; serve?: boolean }) {
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    fs.writeFileSync(`${dir}/base/deploy.env`, 'DOMAIN=smartfleetpk.com\nAWS_REGION=ap-southeast-1\n');
+    fs.rmSync(`${dir}/stub.log`, { force: true });
+    const env = stubbed(dir, { aws: 'aws-web-check.sh' }, {
+      SMARTFLEET_BASE: `${dir}/base`,
+      WEB_CHECK_PORT: String(port),
+      CURL_CA_BUNDLE: `${dir}/${opts.trust ?? 'ca'}.pem`,
+      DIR: dir,
+      LEAF: `leaf${opts.days ?? 30}`,
+      SERVE: opts.serve === false ? '' : 'yes',
+    });
+    const result = bashWithEnv(
+      [
+        'cd "$DIR"',
+        'if [ -n "$SERVE" ]; then',
+        '  openssl s_server -accept "127.0.0.1:$WEB_CHECK_PORT" -cert "$LEAF.pem" -key "$LEAF.key" -www -quiet >/dev/null 2>&1 &',
+        '  server=$!',
+        '  for _ in $(seq 1 50); do (exec 3<>"/dev/tcp/127.0.0.1/$WEB_CHECK_PORT") 2>/dev/null && break; sleep 0.1; done',
+        'fi',
+        `bash "${SCRIPT}"`,
+        'code=$?',
+        'if [ -n "$SERVE" ]; then kill "$server"; fi',
+        'exit $code',
+      ].join('\n'),
+      env,
+    );
+    const lines = result.stdout.split('\n').filter(Boolean);
+    return { code: result.code, lines, out: result.out, calls: stubCalls(dir) };
+  }
+
+  const metric = (value: 0 | 1) =>
+    `aws cloudwatch put-metric-data --region ap-southeast-1 --namespace Smartfleet/Web --metric-name WebCheckOK --value ${value} --unit Count`;
+
+  withPosixBash('C-S6 every name with a certificate of 14+ days and an HTTPS 200: WebCheckOK 1', () => {
+    const dir = scratch();
+    fs.mkdirSync(`${dir}/base`);
+    try {
+      certificates(dir);
+      const run = check(dir, {});
+      expect({ code: run.code, out: run.out }).toEqual({ code: 0, out: expect.stringContaining('WebCheckOK=1 (0 failed)') });
+      for (const name of NAMES) expect(run.lines).toContainEqual(expect.stringMatching(new RegExp(`^ok   ${name.replace(/\./g, '\\.')}: certificate has (29|30) days left`)));
+      for (const url of CHECKED) expect(run.lines).toContain(`ok   ${url}: HTTP 200`);
+      expect(run.calls).toEqual([metric(1)]);
+
+      // A certificate with 10 days left: every name fails its certificate check, and the value is 0.
+      const expiring = check(dir, { days: 10 });
+      expect(expiring.code).toBe(1);
+      expect(expiring.lines.filter((line) => /^FAIL .*: certificate has (9|10) days left .*fewer than 14/.test(line))).toHaveLength(5);
+      expect(expiring.calls).toEqual([metric(0)]);
+
+      // A certificate curl doesn't trust: the HTTP checks fail (curl checks the chain), the value is 0.
+      const untrusted = check(dir, { trust: 'other-ca' });
+      expect(untrusted.code).toBe(1);
+      for (const url of CHECKED) expect(untrusted.lines).toContain(`FAIL ${url}: HTTP 000 (000: no answer or a certificate curl doesn't trust)`);
+      expect(untrusted.calls).toEqual([metric(0)]);
+
+      // Caddy not answering at all: no certificate, no answer, 0.
+      const down = check(dir, { serve: false });
+      expect(down.code).toBe(1);
+      expect(down.lines.filter((line) => line.includes(': no certificate (TLS handshake on 127.0.0.1:'))).toHaveLength(5);
+      expect(down.calls).toEqual([metric(0)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('C-S6 the five names and paths, the 14 days, the hourly timer and the metric the alarm reads', () => {
+    const script = read('infrastructure', 'aws', 'web-check.sh');
+    expect(script).toContain('api.$DOMAIN /api/v1/health\nstaging.$DOMAIN /api/v1/health\nadmin.$DOMAIN /\nadmin-staging.$DOMAIN /\n$DOMAIN /app/\n');
+    expect(script).toMatch(/^MIN_DAYS=14$/m);
+    expect(script).toMatch(/openssl s_client -connect "127\.0\.0\.1:\$PORT" -servername "\$host"/);
+    expect(script).toMatch(/^PORT="\$\{WEB_CHECK_PORT:-443\}"$/m);
+    expect(script).toMatch(/^NAMESPACE=Smartfleet\/Web$/m);
+    expect(script).toMatch(/^METRIC=WebCheckOK$/m);
+    // curl checks the chain: never -k or --insecure.
+    expect(script).not.toMatch(/curl[^\n]*(\s-k\b|--insecure)/);
+    const service = read('infrastructure', 'aws', 'systemd', 'sf-web-check.service');
+    const timer = read('infrastructure', 'aws', 'systemd', 'sf-web-check.timer');
+    expect(service).toMatch(/^ExecStart=\/usr\/local\/sbin\/sf-web-check$/m);
+    expect(service).toMatch(/^Type=oneshot$/m);
+    expect(timer).toMatch(/^OnCalendar=\*-\*-\* \*:05:00$/m);
+    expect(timer).toMatch(/^WantedBy=timers\.target$/m);
   });
 });

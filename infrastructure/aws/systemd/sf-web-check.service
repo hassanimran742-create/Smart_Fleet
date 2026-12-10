@@ -1,0 +1,12 @@
+# Smart Fleet: the web check (web-check.sh): the certificates and HTTPS answers of the five public names,
+# sent to CloudWatch as Smartfleet/Web WebCheckOK. Started by sf-web-check.timer, or by hand:
+# systemctl start sf-web-check.service. Its output: journalctl -u sf-web-check
+[Unit]
+Description=Smart Fleet web check (certificates and HTTPS answers of the public names)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sf-web-check
+TimeoutStartSec=10min
