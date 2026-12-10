@@ -99,3 +99,34 @@ describe('Phone apps: a production or staging config that cannot work is refused
     expect(() => loadConfig({ EXPO_PUBLIC_ENV: 'development', EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:3000/api/v1' })).not.toThrow();
   });
 });
+
+describe('Phone apps: Android production settings', () => {
+  it.each(['distributor', 'driver'])('the %s APK: no Android backup, and no microphone permission', (variant) => {
+    const config = loadConfig({ APP_VARIANT: variant });
+    expect(config.android?.allowBackup).toBe(false);
+    // expo-camera's own manifest asks for RECORD_AUDIO; the QR scanner never records sound.
+    expect(config.android?.blockedPermissions).toEqual(['android.permission.RECORD_AUDIO']);
+    expect(config.plugins).toContainEqual(['expo-camera', { recordAudioAndroid: false }]);
+    expect(config.android?.permissions).not.toContain('RECORD_AUDIO');
+  });
+
+  it.each(['distributor', 'driver'])('the %s APK installs on Android 8.0 (API 26) and newer', async (variant) => {
+    const config = loadConfig({ APP_VARIANT: variant });
+    // `mods` is set by config plugins (expo/config-plugins), outside ExpoConfig's own type.
+    type GradleMod = (props: unknown) => Promise<{ modResults: unknown[] }>;
+    const mod = (config as { mods?: { android?: { gradleProperties?: GradleMod } } }).mods?.android?.gradleProperties;
+    if (!mod) throw new Error('app.config.ts sets no gradle.properties');
+    // As prebuild runs it: on the template's gradle.properties (a stale value is replaced, not doubled).
+    const result = await mod({
+      modRequest: { platform: 'android', modName: 'gradleProperties', projectRoot: '.', platformProjectRoot: 'android', introspect: true },
+      modResults: [
+        { type: 'property', key: 'hermesEnabled', value: 'true' },
+        { type: 'property', key: 'android.minSdkVersion', value: '23' },
+      ],
+    });
+    expect(result.modResults).toEqual([
+      { type: 'property', key: 'hermesEnabled', value: 'true' },
+      { type: 'property', key: 'android.minSdkVersion', value: '26' },
+    ]);
+  });
+});

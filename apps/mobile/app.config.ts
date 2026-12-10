@@ -1,4 +1,5 @@
 import { ExpoConfig } from '@expo/config-types';
+import { withGradleProperties, type ConfigPlugin } from 'expo/config-plugins';
 
 const variant = (process.env.APP_VARIANT ?? 'distributor') as 'distributor' | 'driver';
 const googleMapsKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim() ?? '';
@@ -83,6 +84,11 @@ const config: ExpoConfig = {
       'ACCESS_FINE_LOCATION',
       ...(isDriver ? ['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE'] : []),
     ],
+    // The QR scanner never records sound, but expo-camera's own manifest asks for the microphone.
+    blockedPermissions: ['android.permission.RECORD_AUDIO'],
+    // No Android backup of the app's data: the saved sign-in (SecureStore) can't be read after a restore
+    // to another phone anyway, and nothing else on the phone is worth restoring. Expo's default is true.
+    allowBackup: false,
     // Google Maps SDK for Android — needed for the distributor app's location
     // picker (AddClient, PlaceOrder, TrackOrder). Maps SDK display is free of
     // charge; key is restricted to package + SHA-1 at the Google Cloud Console.
@@ -100,7 +106,7 @@ const config: ExpoConfig = {
     variant,
   },
   plugins: [
-    'expo-camera',
+    ['expo-camera', { recordAudioAndroid: false }],
     'expo-location',
     'expo-notifications',
     'expo-updates',
@@ -126,4 +132,20 @@ function withAndroidVersionCode(expo: ExpoConfig): ExpoConfig {
   return { ...expo, android: { ...expo.android, versionCode: androidVersionCode(expo.version ?? '') } };
 }
 
-export default withAndroidVersionCode(config);
+/**
+ * The oldest Android the APKs install on: 26, Android 8.0 (Expo's default is 23). Below 7.1.1 a phone
+ * doesn't trust our server's Let's Encrypt certificate, and below 7.0 it loses Google Play services, so
+ * the app would open and then fail on every call. Refusing the install says so at once, and "Android 8
+ * or newer" is easy to tell shops and drivers. If a real client has a 7.1 phone, 25 works too.
+ */
+const ANDROID_MIN_SDK = 26;
+
+/** Sets `android.minSdkVersion` in gradle.properties, which the prebuild template's build.gradle reads. */
+const withAndroidMinSdk: ConfigPlugin<number> = (expo, minSdk) =>
+  withGradleProperties(expo, (mod) => {
+    mod.modResults = mod.modResults.filter((item) => !(item.type === 'property' && item.key === 'android.minSdkVersion'));
+    mod.modResults.push({ type: 'property', key: 'android.minSdkVersion', value: String(minSdk) });
+    return mod;
+  });
+
+export default withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK);
