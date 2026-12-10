@@ -10,6 +10,12 @@ refuseImpossibleReleaseConfig();
  * Stops a production or staging config that can't work, before prebuild, Gradle or an export uses it:
  * otherwise a missing variable quietly builds the shop app, or an app that talks to
  * http://localhost:3000. Development and CI set no EXPO_PUBLIC_ENV and are not checked.
+ *
+ * A native build reads this file twice: `expo prebuild` writes the manifest (package, Maps key), then
+ * Gradle's createExpoConfig task (expo-constants) runs it again and packs that result into the APK as
+ * assets/app.config, which is where the app reads `extra` (apiBaseUrl, variant, mapsEnabled) at run
+ * time. So the APK build script must give both steps the same environment, including EXPO_PUBLIC_ENV:
+ * a Gradle step without it is not checked here and packs the development defaults.
  */
 function refuseImpossibleReleaseConfig(): void {
   const env = process.env.EXPO_PUBLIC_ENV;
@@ -115,7 +121,8 @@ const config: ExpoConfig = {
     variant,
     // True only when this build writes a Maps key into the shop app's manifest (SF_NO_MAP=1 builds
     // without the map on purpose). src/components/AppMap.tsx shows the real map only then: the native
-    // MapView crashes the app without a key.
+    // MapView crashes the app without a key. The manifest comes from prebuild and this flag from the
+    // Gradle run (see refuseImpossibleReleaseConfig), so both need the same key and SF_NO_MAP.
     mapsEnabled: !isDriver && googleMapsKey !== '' && process.env.SF_NO_MAP !== '1',
   },
   plugins: [
