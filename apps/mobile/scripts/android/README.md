@@ -1,0 +1,161 @@
+# Android build box: signed APKs for the shop and driver apps
+
+Builds the two phone apps (shop = `distributor`, `driver`) as signed release APKs, on this PC, inside Docker. **Android only.**
+
+```
+committed code ──► Docker build box ──► <variant>-<version>-<sha7>.apk + .sha256 + .js.map + .build.txt
+   (/repo, read-only)     (this folder)        signed with OUR key (/keys, read-only), checked, copied to /out
+```
+
+- No Expo, Google or Apple account is used. The box downloads only public packages: Debian, Google's Android SDK repository, npm and Maven.
+- It builds a **commit**, never the files on disk. Commit first; the box exports that commit into a clean folder.
+- Over-the-air updates are off (owner decision D1 = no). Every app change is a new APK.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `Dockerfile` | The build box: Node 20, JDK 17, Android platform 34, build-tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1, the Expo SDK 51 prebuild template 51.0.56. Every download is pinned by version and checksum. |
+| `build-apk.sh` | One APK per run: export the commit, `npm ci`, the env from `eas.json`, `expo prebuild`, sign, `gradlew assembleRelease`, check, copy out. `build-apk.sh --help` lists its options. |
+| `signing.gradle` | Signs the release with our key. The build stops if the key or its password is missing, so nothing is ever signed with the public debug key. |
+
+## Where things live
+
+| What | Where | Rule |
+|---|---|---|
+| Production key | `D:\smart-fleet\keys\smartfleet-release.p12` (alias `smartfleet`) | **Never in the repo: the repo is public.** Never on C: (Storage Sense deletes old files there). The owner keeps the master copy and 2 offline backups. Lose it and every phone must uninstall and reinstall. |
+| Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet-staging`) | A separate key, so a staging APK can never install over a client's app. |
+| Key passwords | typed in at build time (`read -s`) | Never written to a file, never on the command line. |
+| Google Maps key (shop app) | typed in at build time | Never written to a file. |
+| Results | `D:\smart-fleet\releases\<version>\` | Plus an offline copy. Existing files are never overwritten. |
+| Caches | Docker volumes `sf-android-gradle` and `sf-android-npm` | Inside Docker's disk on D:. Safe to delete; the next build downloads again. |
+
+The `.p12` extension matters: the repo's `.gitignore` ignores `*.p12` and `*.jks`.
+
+### Environment variables
+
+| Name | Needed | Meaning |
+|---|---|---|
+| `SF_KEYSTORE_FILE` | yes | The PKCS12 key file **inside the box**, e.g. `/keys/smartfleet-release.p12` |
+| `SF_KEYSTORE_PASSWORD` | yes | Its password (typed in) |
+| `SF_KEY_ALIAS` | yes | The key's alias, e.g. `smartfleet` |
+| `SF_KEY_PASSWORD` | no | PKCS12 uses the store password for the key, so it defaults to `SF_KEYSTORE_PASSWORD` |
+| `GOOGLE_MAPS_ANDROID_API_KEY` | shop app | Empty = the shop app is built **without a map**: the script sets `SF_NO_MAP=1`, prints a loud warning, and Add customer, New address and order tracking show the no-map card. Ignored for the driver app. |
+| `SF_GRADLE_XMX`, `SF_GRADLE_WORKERS` | no | Gradle memory (default `3g`) and parallel workers (default `2`) |
+
+The script sets the rest itself: `APP_VARIANT`, `EXPO_PUBLIC_API_BASE_URL` and `EXPO_PUBLIC_ENV` from the `eas.json` profile `<variant>-<profile>`, plus `SF_NATIVE_BUILD=1`, `EXPO_OFFLINE=1` and `EXPO_NO_TELEMETRY=1`.
+
+## Once: build the box and make the keys
+
+Use Git Bash. `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/keys`, `/out` and the like.
+
+```bash
+export MSYS_NO_PATHCONV=1
+cd /d/smart-fleet/Smart_Fleet
+docker build -t sf-android-builder:sdk51 apps/mobile/scripts/android
+```
+
+Make the production key (keytool asks for the password twice; nothing is shown):
+
+```bash
+mkdir -p /d/smart-fleet/keys
+winpty docker run --rm -it -v D:/smart-fleet/keys:/keys sf-android-builder:sdk51 \
+  keytool -genkeypair -v -storetype PKCS12 -keystore /keys/smartfleet-release.p12 \
+    -alias smartfleet -keyalg RSA -keysize 4096 -validity 10000 \
+    -dname "CN=<company name>, O=<company name>, C=PK"
+```
+
+For the staging key, use `/keys/smartfleet-staging.p12` and `-alias smartfleet-staging`.
+
+Note each key's fingerprints (they are public and may be written down anywhere):
+
+```bash
+winpty docker run --rm -it -v D:/smart-fleet/keys:/keys:ro sf-android-builder:sdk51 \
+  keytool -list -v -storetype PKCS12 -keystore /keys/smartfleet-release.p12 -alias smartfleet
+```
+
+- **SHA-256** goes to `--expect-cert-sha256` on every build, and later to Google's developer registration.
+- **SHA-1** goes into the Google Maps key restriction (package `com.smartfleet.distributor` + SHA-1).
+
+Rebuild the box after editing anything in this folder (only the last layer changes, a few seconds).
+
+## Each release: two production APKs
+
+```bash
+export MSYS_NO_PATHCONV=1
+cd /d/smart-fleet/Smart_Fleet
+SHA=$(git rev-parse HEAD)            # the commit to build; check `git status` is clean and pushed
+VERSION=1.0.0                        # must equal `version` in apps/mobile/app.config.ts
+PROD_CERT=<SHA-256 of smartfleet-release.p12>
+mkdir -p /d/smart-fleet/releases/$VERSION
+
+read -rsp 'Release key password: ' SF_KEYSTORE_PASSWORD; echo; export SF_KEYSTORE_PASSWORD
+read -rsp 'Google Maps key (Enter = no map): ' GOOGLE_MAPS_ANDROID_API_KEY; echo; export GOOGLE_MAPS_ANDROID_API_KEY
+
+for VARIANT in distributor driver; do
+  docker run --rm --memory=6g --memory-swap=8g \
+    -v D:/smart-fleet/Smart_Fleet:/repo:ro \
+    -v D:/smart-fleet/keys:/keys:ro \
+    -v D:/smart-fleet/releases/$VERSION:/out \
+    -v sf-android-gradle:/root/.gradle -v sf-android-npm:/root/.npm \
+    -e SF_KEYSTORE_FILE=/keys/smartfleet-release.p12 -e SF_KEY_ALIAS=smartfleet \
+    -e SF_KEYSTORE_PASSWORD -e GOOGLE_MAPS_ANDROID_API_KEY \
+    sf-android-builder:sdk51 build-apk.sh --variant $VARIANT --profile production --sha $SHA \
+      --expect-version $VERSION --expect-api-url https://api.smartfleetpk.com/api/v1 \
+      --expect-cert-sha256 $PROD_CERT || break
+done
+
+unset SF_KEYSTORE_PASSWORD GOOGLE_MAPS_ANDROID_API_KEY
+```
+
+- `-e NAME` without `=value` hands the box the value from this shell, so the password is never on the command line or in a file.
+- Mount the **main clone** `D:/smart-fleet/Smart_Fleet` at `/repo`, not a worktree. A worktree's `.git` points to a Windows path the box can't follow. Commits made in any worktree are in the main clone too.
+- Build the two apps one after the other, never at the same time (memory).
+
+**Staging APKs** (for the team's test phones): the same, with `--profile staging`, `--expect-api-url https://staging.smartfleetpk.com/api/v1`, `SF_KEYSTORE_FILE=/keys/smartfleet-staging.p12`, `SF_KEY_ALIAS=smartfleet-staging`, the staging key's SHA-256 and its password. The files end in `-staging`.
+
+## What comes out
+
+In `/out` (`D:\smart-fleet\releases\<version>\`), for example for the driver app:
+
+| File | What |
+|---|---|
+| `driver-1.0.0-<sha7>.apk` | The signed APK (armeabi-v7a + arm64-v8a, so cheap 32-bit phones and new phones alike) |
+| `driver-1.0.0-<sha7>.apk.sha256` | Its SHA-256, in `sha256sum` format; check it after every copy |
+| `driver-1.0.0-<sha7>.js.map` | The JS source map, to read crash stack traces later. Keep it; don't publish it. |
+| `driver-1.0.0-<sha7>.build.txt` | The record: commit, server, signer, maps, versions, every check, permissions |
+
+## The checks (each one stops the build)
+
+Before building:
+- the key in `SF_KEYSTORE_FILE` has the certificate given in `--expect-cert-sha256`;
+- the commit exists; `eas.json`'s profile sets the right `APP_VARIANT` and `EXPO_PUBLIC_ENV`, and an `https://` server address equal to `--expect-api-url` (a production build refuses a `staging` address, and the other way round);
+- the commit's app config has the expected version, package, variant and server address.
+
+On the APK:
+- `apksigner verify --print-certs`: exactly one signer, with the expected SHA-256;
+- `aapt2 dump badging`: package `com.smartfleet.<variant>`, versionCode = major×10000 + minor×100 + patch (1.0.0 → 10000), versionName, minSdk 26, targetSdk 34, native code `arm64-v8a` and `armeabi-v7a`;
+- manifest: over-the-air updates off; no `u.expo.dev` and no old Expo project id; the Maps key there only when one was given;
+- the embedded app config (`assets/app.config`, which the app reads at run time): the server address, variant and version; no `localhost`, `127.0.0.1`, `10.0.2.2` or `u.expo.dev`; for the shop app, `extra.mapsEnabled` true with a key and false without;
+- the JS bundle is Hermes bytecode, and its source map exists.
+
+### Rehearsal
+
+`--rehearsal` builds a commit that is not ready for release, to prove the box works: every check runs and is reported, but a failed check doesn't stop the build, and the files end in `-REHEARSAL`. **Never hand out a `-REHEARSAL` APK.**
+
+## Time, memory, disk
+
+- Measured on this PC: see the first build in the release notes. A full build exports the commit, runs `npm ci` and builds the native code from scratch every time (no stale build files).
+- Memory: the Docker VM has about 8 GB. The box runs with `--memory=6g`, one Gradle JVM (`-Xmx3g`), no parallel projects and Kotlin inside Gradle. Exit code 137 means it ran out of memory: stop other containers, or retry with `-e SF_GRADLE_WORKERS=1` or `-e SF_GRADLE_XMX=2560m`.
+- Disk (inside Docker's disk on D:): the image is about 6 GB; the Gradle and npm caches grow to a few GB.
+
+## When something fails
+
+| Message | Fix |
+|---|---|
+| `... is not a git repository` | Mount the main clone at `/repo` (not a worktree). |
+| `commit ... is not in /repo` | Commit first; for a commit from another clone, `git fetch` it into the main clone. |
+| `already exists` | A result with that name is already there; move it away. Released files are never overwritten. |
+| `keytool can't open alias` | Wrong password, file or alias. |
+| `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`). |
+| `NO GOOGLE MAPS KEY` banner | Not an error: the shop app is built without a map. Rebuild with the key to get the map. |

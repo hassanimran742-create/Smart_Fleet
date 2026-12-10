@@ -69,3 +69,6 @@ pilot-labels-*.csv
 pilot/*.json
 !pilot/test.json
 !pilot/rehearsal.json
+
+# Android build box (apps/mobile/scripts/android): APKs go to D:\smart-fleet\releases, never into the repo
+*.apk

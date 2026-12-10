@@ -1,0 +1,52 @@
+// Smart Fleet release signing (apps/mobile/scripts/android/signing.gradle).
+//
+// build-apk.sh appends `apply from: "/opt/sf/signing.gradle"` to android/app/build.gradle after
+// `expo prebuild`, so this runs after the template's android { } block and replaces its
+// "sign the release with the public debug key" line.
+//
+// Everything comes from environment variables; nothing is written to a file:
+//   SF_KEYSTORE_FILE      path of the PKCS12 keystore (.p12) inside the build box, e.g. /keys/smartfleet-release.p12
+//   SF_KEYSTORE_PASSWORD  its password
+//   SF_KEY_ALIAS          the key's alias in it
+//   SF_KEY_PASSWORD       optional; PKCS12 uses the store password for the key, so it defaults to that
+// Any of the first three missing stops the build: a release must never be signed with the debug key.
+
+def sfEnv = { String name ->
+    def value = System.getenv(name)
+    return (value == null || value.trim().isEmpty()) ? null : value
+}
+
+def sfStoreFile = sfEnv('SF_KEYSTORE_FILE')
+def sfStorePassword = sfEnv('SF_KEYSTORE_PASSWORD')
+def sfAlias = sfEnv('SF_KEY_ALIAS')
+def sfKeyPassword = sfEnv('SF_KEY_PASSWORD') ?: sfStorePassword
+
+if (sfStoreFile == null) {
+    throw new GradleException('SF_KEYSTORE_FILE is not set: refusing to sign a release with the debug key')
+}
+if (sfStorePassword == null) {
+    throw new GradleException('SF_KEYSTORE_PASSWORD is not set: refusing to sign a release with the debug key')
+}
+if (sfAlias == null) {
+    throw new GradleException('SF_KEY_ALIAS is not set: refusing to sign a release with the debug key')
+}
+if (!new File(sfStoreFile).isFile()) {
+    throw new GradleException("SF_KEYSTORE_FILE does not point to a file: ${sfStoreFile}")
+}
+
+android {
+    signingConfigs {
+        sfRelease {
+            storeFile new File(sfStoreFile)
+            storeType 'pkcs12'
+            storePassword sfStorePassword
+            keyAlias sfAlias
+            keyPassword sfKeyPassword
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.sfRelease
+        }
+    }
+}
