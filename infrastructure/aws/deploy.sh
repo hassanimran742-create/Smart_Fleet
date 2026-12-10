@@ -122,6 +122,27 @@ if ! grep -qxF "$SITE_HOST {" "$BASE/Caddyfile" 2>/dev/null; then
   echo "==> [$ENV] warning: $BASE/Caddyfile has no '$SITE_HOST {' block: copy the repo's Caddyfile and match DOMAIN"
 fi
 
+# Live must say it is live: APP_ENV names the deployment for the production-only boot guards, GET
+# /app/config and Sentry, and the boot guards accept any known name. So the live env file has exactly
+# one APP_ENV line, and it is exactly APP_ENV=production: no quotes, spaces, carriage return (a file
+# saved on Windows) or second line. Checked before anything is built or changed.
+live_app_env_ok() {
+  local line found=0
+  [ -r "$1" ] || return 1
+  # bash's read keeps a carriage return, which grep and $(…) may drop on some systems.
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?APP_ENV[[:space:]]*= ]]; then
+      [ "$line" = "APP_ENV=production" ] || return 1
+      found=$((found + 1))
+    fi
+  done < "$1"
+  [ "$found" -eq 1 ]
+}
+if [ "$ENV" = prod ] && ! live_app_env_ok "$ENV_FILE"; then
+  echo "==> [$ENV] REFUSED: $ENV_FILE must have exactly one APP_ENV line, and it must be APP_ENV=production"
+  exit 1
+fi
+
 # Records the image a service runs: replaces its line in $IMAGES_FILE.
 set_image() {
   touch "$IMAGES_FILE"

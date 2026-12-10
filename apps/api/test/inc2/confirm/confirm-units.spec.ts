@@ -190,6 +190,7 @@ describe('CNF-030 The API refuses to start with an unsafe link secret, link URL 
     REDIS_URL: 'redis://x',
     BULLMQ_PREFIX: 'sf-staging',
     S3_BUCKET: 'bucket',
+    S3_REGION: 'ap-southeast-1',
     S3_ACCESS_KEY: 'key',
     S3_SECRET_KEY: 'secret',
     CORS_ORIGINS: 'https://admin.smartfleetpk.com',

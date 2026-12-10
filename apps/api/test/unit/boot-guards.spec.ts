@@ -10,6 +10,7 @@ const GOOD_PRODUCTION = {
   REDIS_URL: 'rediss://default:secret@redis.internal:6379',
   BULLMQ_PREFIX: 'sf-production',
   S3_BUCKET: 'smart-fleet-prod',
+  S3_REGION: 'ap-southeast-1',
   S3_ACCESS_KEY: 'AKIAEXAMPLE',
   S3_SECRET_KEY: 'example-secret',
   CORS_ORIGINS: 'https://office.smartfleet.pk',
@@ -133,6 +134,20 @@ describe('boot guards (API_CONTRACT §3.7)', () => {
       'S3_SECRET_KEY is not set or is the MinIO default',
     ]);
     expect(checkBootEnvironment({ ...GOOD_PRODUCTION, REDIS_URL: undefined, REDIS_HOST: 'redis' })).toEqual([]);
+  });
+
+  it('launch C-S2 need the storage region (or an endpoint): without both the S3 client would use us-east-1', () => {
+    const noRegion = { ...GOOD_PRODUCTION, S3_REGION: undefined, S3_ENDPOINT: undefined };
+    expect(checkBootEnvironment(noRegion)).toEqual(['S3_REGION or S3_ENDPOINT must be set']);
+    expect(checkBootEnvironment({ ...noRegion, S3_REGION: '  ' })).toEqual(['S3_REGION or S3_ENDPOINT must be set']);
+    expect(checkBootEnvironment({ ...noRegion, NODE_ENV: 'staging', APP_ENV: 'staging', BULLMQ_PREFIX: 'sf-staging' })).toEqual([
+      'S3_REGION or S3_ENDPOINT must be set',
+    ]);
+    // AWS names the region; storage outside AWS (MinIO, R2) names its endpoint.
+    expect(checkBootEnvironment({ ...noRegion, S3_REGION: 'ap-southeast-1' })).toEqual([]);
+    expect(checkBootEnvironment({ ...noRegion, S3_ENDPOINT: 'https://example.r2.cloudflarestorage.com' })).toEqual([]);
+    // Development and test still boot without either (local MinIO).
+    expect(checkBootEnvironment({ NODE_ENV: 'development' })).toEqual([]);
   });
 
   it('refuse test switches in production only', () => {

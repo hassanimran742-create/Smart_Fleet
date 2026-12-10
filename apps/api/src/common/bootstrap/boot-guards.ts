@@ -77,6 +77,9 @@ function checkRequired(env: Env, name: string, problems: string[]): void {
   if (!isSet(env.S3_BUCKET)) problems.push('S3_BUCKET is not set');
   if (!isSet(env.S3_ACCESS_KEY) || env.S3_ACCESS_KEY === 'minio') problems.push('S3_ACCESS_KEY is not set or is the MinIO default');
   if (!isSet(env.S3_SECRET_KEY) || env.S3_SECRET_KEY === 'minio123') problems.push('S3_SECRET_KEY is not set or is the MinIO default');
+  // Without either, the S3 client falls back to us-east-1 (files.service.ts), and every upload to a
+  // bucket in another region fails at run time instead of at boot.
+  if (!isSet(env.S3_REGION) && !isSet(env.S3_ENDPOINT)) problems.push('S3_REGION or S3_ENDPOINT must be set');
 
   const origins = (env.CORS_ORIGINS ?? '')
     .split(',')

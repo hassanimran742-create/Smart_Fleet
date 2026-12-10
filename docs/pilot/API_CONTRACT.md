@@ -621,6 +621,7 @@ These apply when `NODE_ENV` is `production` or `staging`:
   - `REDIS_URL` or `REDIS_HOST`;
   - `BULLMQ_PREFIX`, which must contain the deployment's name (`APP_ENV` when set, else `NODE_ENV`) or its alias (`production`/`prod`, `staging`/`stage`/`stg`, `training`/`train`, `development`/`dev`, `test`), for example `sf-prod` and `sf-staging`. Every Redis key the API writes starts with it (BullMQ queues and the §3.6 counters);
   - `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY`, not the minio defaults (files.service.ts:31-34);
+  - [launch] `S3_REGION` or `S3_ENDPOINT` (`S3_REGION or S3_ENDPOINT must be set`): without either, the S3 client falls back to us-east-1 and every upload to a bucket elsewhere fails at run time;
   - `CORS_ORIGINS`: a comma-separated list of website origins, each a scheme and host with an optional port (`https://admin.smartfleetpk.com`; a trailing slash is ignored), never `*`, a path or a bare host;
   - `ENCRYPTION_KEY` and `BLIND_INDEX_KEY`, each 64 hex characters (CNIC encryption and its blind index);
   - from Inc 2: `PUBLIC_LINK_BASE_URL` (https) and `CONFIRM_LINK_SECRET` (at least 32 characters), each refused with one line naming it (`… is not set`, `… must be an https URL`, `… must be at least 32 characters`); and `MESSAGING_PROVIDER`, when set, must name a known provider (`mock` in the pilot, or [b1208] `http`; else `MESSAGING_PROVIDER must be one of mock, http`);
