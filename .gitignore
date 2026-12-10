@@ -17,6 +17,10 @@ build/
 .env.local
 .env.*.local
 !.env.example
+# The AWS server's env files and the deploy settings (their *.example templates stay tracked)
+.env.prod
+.env.staging
+deploy.env
 
 # Logs
 logs/
@@ -44,13 +48,24 @@ web-build/
 
 # Native
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key
 *.mobileprovision
+keys/
+credentials.json
+google-services.json
+# expo prebuild output (the APK build box generates it; app.config.ts is the source)
+apps/mobile/android/
+apps/mobile/ios/
 
 # Local infra data
 infrastructure/data/
 
 # Pilot setup: the labels file the setup CLI writes into the current directory (API_CONTRACT §10.3)
 pilot-labels-*.csv
+# Real client data files for the setup CLI never go in this public repo; only the two test files do
+pilot/*.json
+!pilot/test.json
+!pilot/rehearsal.json
