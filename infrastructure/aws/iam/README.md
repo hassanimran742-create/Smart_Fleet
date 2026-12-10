@@ -32,7 +32,7 @@ file is for and what to fill in.
 | `s3-app-prod-policy.json` | IAM user `smartfleet-s3-prod`, inline policy | The live API's files: put, get and delete under `uploads/` in the live bucket, and list the bucket (the API's boot-time bucket check, HeadBucket, needs it). Nothing else. |
 | `s3-app-staging-policy.json` | IAM user `smartfleet-s3-staging`, inline policy | The same, on the staging bucket. |
 | `server-role-policy.json` | Role `smartfleet-server-role`, inline policy | The API logs (the two log groups), and the pre-deploy RDS snapshot: create, tag and delete only on the database instance and on snapshots named `smartfleet-predeploy-*`; read the snapshot list (read-only) to wait for one and to find old ones. |
-| `server-offsite-dump-policy.json` | Role `smartfleet-server-role`, a second inline policy `smartfleet-offsite-dump` | `offsite-dump.sh`: add files under `backups/` in the ops bucket. Nothing else: no list, read or delete. |
+| `server-offsite-dump-policy.json` | Role `smartfleet-server-role`, a second inline policy `smartfleet-offsite-dump` | `offsite-dump.sh`: add files under `backups/` in the ops bucket. Nothing else: no list, read or delete. (It reads the backup passphrase through AmazonSSMManagedInstanceCore, below.) |
 | `github-deploy-trust-policy.json` | Role `smartfleet-github-deploy`, trust policy | Who may use the role: only jobs of this repository in the GitHub environments `staging` and `production`, through GitHub's OIDC provider. |
 | `github-deploy-policy.json` | Role `smartfleet-github-deploy`, inline policy | Run Command with `AWS-RunShellScript` on this one server, and reading the result. |
 
@@ -43,9 +43,20 @@ Attach these AWS managed policies, then add `server-role-policy.json` as an inli
 
 | Managed policy | ARN | Why |
 |---|---|---|
-| AmazonSSMManagedInstanceCore | `arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore` | Session Manager (the browser shell) and Run Command (the GitHub deploys) |
+| AmazonSSMManagedInstanceCore | `arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore` | Session Manager (the browser shell) and Run Command (the GitHub deploys). It also lets the server read **every** Parameter Store parameter (below) |
 | CloudWatchAgentServerPolicy | `arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy` | The CloudWatch agent: memory, swap and disk metrics, and the setup and deploy logs (`/smartfleet/system`) |
 
+- AmazonSSMManagedInstanceCore grants `ssm:GetParameter` and `ssm:GetParameters` on every parameter
+  (`"Resource": "*"`), so root on the server, or anything else that can use the role, can read every
+  `/smartfleet/*` parameter: the backup passphrase (`/smartfleet/backup/PASSPHRASE`), the database master
+  password (`/smartfleet/db/MASTER_PASSWORD`) and any environment secret kept there. For the off-site dump
+  this means: the passphrase keeps the copies outside the server (the ops bucket, the lead's `D:` copy and
+  the owner's USB stick) unreadable to anyone without it, and the server can't change the `D:` and USB
+  copies (their integrity). It does **not** keep them secret from someone who breaks into the server: they
+  can read the passphrase, and old copies can't be given a new one. A later option, neither set up nor
+  tested: envelope encryption, where each dump is encrypted with a fresh random key and only that key,
+  encrypted with a public RSA key, is stored next to it; the private key stays offline in the vault, and
+  `/smartfleet/backup/PASSPHRASE` is removed from Parameter Store.
 - The managed CloudWatch agent policy already lets the server write to any log group. The inline `ApiLogs`
   statement names the two API log groups anyway, so the API logs keep working if that policy is removed.
 - Who uses the role: Docker's `awslogs` driver (the API logs), the CloudWatch agent, the SSM agent and

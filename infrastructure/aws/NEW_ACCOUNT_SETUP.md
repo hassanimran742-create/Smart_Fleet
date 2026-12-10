@@ -669,6 +669,22 @@ Before the switch:
 2. **Route 53 → Hosted zones → Create hosted zone** → **Domain name** `<domain>` → **Public hosted zone** →
    **Create**. Note the four name servers of its `NS` record (`ns-….awsdns-….com`, `.net`, `.org`, `.co.uk`).
    Never delete this zone while GoDaddy points at it.
+
+   **2b. Copy what GoDaddy serves today, then settle mail, before item 3.** From the moment GoDaddy points at
+   Route 53, only this zone answers for the domain: a record that isn't in it is gone (mail stops; a site
+   verification fails).
+   - In GoDaddy's DNS page for the domain, list every record: export the zone file if the page offers it,
+     else a screenshot of the whole list.
+   - Recreate in this zone every record that isn't one of the five web names: `MX`, `TXT` (SPF `v=spf1 …`,
+     DMARC on `_dmarc`, site verifications), DKIM and other `CNAME`s, `SRV`. Leave out GoDaddy's own `NS` and
+     `SOA`, and the bare domain, `api`, `staging`, `admin` and `admin-staging`: they get the Elastic IP in
+     item 7. A `www` or any other web name that points somewhere today: ask the owner whether it is still
+     used before leaving it out (GoDaddy's parking page isn't).
+   - In the same change, item 8's mail records (a provider's set, or the no-mail set). Then mail keeps
+     working through the switch, and the domain is never without SPF and DMARC while shops and drivers are
+     being told to install apps from it.
+   - Check before item 3: `nslookup -type=MX <domain> <one of the four Route 53 name servers>` (and `-type=TXT`)
+     gives the same answers as GoDaddy's list, plus item 8's.
 3. The owner, in GoDaddy: the domain → **DNS** → **Nameservers** → **Change** → **I'll use my own
    nameservers** → the four names → **Save**.
 4. Check: `nslookup -type=NS <domain> a.gtld-servers.net` shows the four new names within about an hour (the
@@ -682,16 +698,17 @@ Then, as soon as the Elastic IP exists (Step 14):
 7. In the hosted zone, **Create record**, five **A** records pointing at the Elastic IP, TTL 300: `api`,
    `staging`, `admin`, `admin-staging`, and the bare domain (leave **Record name** empty), which serves the
    public site and the Android download page.
-8. Email. The company page gives `hello@<domain>` as its only contact, and an AWS Activate application points
-   at that page, so the address must receive mail **before the page is shown to anyone**. One of:
+8. Email (put in with item 2b, before the name servers change). The company page gives `hello@<domain>` as
+   its only contact, the download page's privacy notice names it too, and an AWS Activate application points
+   at the company page, so the address must receive mail **before the page is shown to anyone**. One of:
    - **A mail provider for `hello@`** (the owner chooses it; forwarding to a mailbox the owner reads is
      enough). Publish only that provider's records: its `MX`, its SPF `TXT` and its DKIM records, and `TXT`
      on `_dmarc` `"v=DMARC1; p=none"` until its DKIM passes, then `p=quarantine`. Check: a mail from an
      outside mailbox to `hello@<domain>` arrives.
    - **No mail at all.** Tell other servers to refuse mail that claims to come from the domain: `MX` `0 .`,
      `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Mail to `hello@` then bounces at
-     once, so first change the contact in `infrastructure/aws/site/index.html` to one the owner reads, and
-     deploy live.
+     once, so first change the contact in `infrastructure/aws/site/index.html` and `site/app/index.html` to
+     one the owner reads, and deploy live.
    Never both: a null `MX` (`0 .`) next to a provider's `MX` breaks the provider's mail.
 9. Check each name from two public resolvers, for example `nslookup api.<domain> 1.1.1.1` and
    `nslookup api.<domain> 8.8.8.8`. All five must return the Elastic IP before Caddy starts.

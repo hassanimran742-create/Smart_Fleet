@@ -57,18 +57,35 @@ The phones: the launch apps are new Android APKs, version 1.0.0, installed from 
    Keep `MESSAGING_PROVIDER=mock` (the drivers share the customer's link by WhatsApp) until the owner picks an SMS company. Skip step 10: an empty database has no seeded logins.
 9. **Later deploys:** from the lead's PC through Run Command (`ssm-run.sh <sha> "bash infrastructure/aws/deploy.sh staging '<sha>'"`, then `prod`), after CI is green on that exact commit; or from GitHub once it is set up (`NEW_ACCOUNT_SETUP.md`, Step 22b, and `infrastructure/aws/README.md`, "Deploying"). Staging first, always. A deploy that builds an image runs outside 09:00-21:00 Pakistan time once real clients use the system (the build shares the 2 GB server with live).
 10. **The server's own checks:** install the hourly web check and the weekly off-site dump (`infrastructure/aws/README.md`, "Web check" and "Off-site dump"), and add the `sf-web-check` alarm (`NEW_ACCOUNT_SETUP.md`, Step 20).
-11. **Do the restore drill** below before real orders start, including the off-site dump and a rollback rehearsal on staging (`rollback.sh staging <previous image>`).
+11. **Do the restore drill** below before real orders start, including the off-site dump and a rollback rehearsal on staging (`rollback.sh staging <previous image>`). An API image built from a commit before `e611385` can't run on this server: it has no Prisma engine for arm64 with OpenSSL 3, so the API never starts and the rollback waits out its health check with the API down. Never roll back to one (drill step 7).
 
 ### The public site and the APKs
 
 - The pages are in the repo, `infrastructure/aws/site/` (`index.html`, the company page; `app/index.html`, the download page). Every live deploy copies them into `/srv/smartfleet/site/apex/`; it never deletes a file there and never touches an `.apk`.
-- The APKs are never in the repo. They go in `/srv/smartfleet/site/apex/app/` as `shop.apk` and `driver.apk` (the names the page links to). `/srv/smartfleet/site/app` is a link to that folder (bootstrap.sh and every live deploy make it), so a step that names `site/app/` lands in the same place. With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager):
+- **Change the pages only in the repo**, then deploy live (`deploy.sh prod <sha> site` is enough). Never edit the served copy on the server: the next live deploy writes the repo's version over it. The same for the APKs: the served `shop.apk` and `driver.apk` change only through the steps below.
+- The APKs are never in the repo. They go in `/srv/smartfleet/site/apex/app/` as `shop.apk` and `driver.apk` (the names the page links to). `/srv/smartfleet/site/app` is a link to that folder (bootstrap.sh and every live deploy make it), so a step that names `site/app/` lands in the same place.
+- **Which build is which file.** The build box (`apps/mobile/scripts/android/build-apk.sh`) names its files `<variant>-<version>-<sha7>.apk`, each with its `.apk.sha256`:
+
+  | Served as | The build's file |
+  |---|---|
+  | `shop.apk` | `distributor-<version>-<sha7>.apk` |
+  | `driver.apk` | `driver-<version>-<sha7>.apk` |
+
+  Never a file whose name ends in `-staging.apk` or `-REHEARSAL.apk`. A staging APK talks to the staging server and is signed with the staging key, a rehearsal APK with a throwaway key, under the same package names: a phone that installed either can't take the live APK over it ("App not installed"), so putting it right means deleting the app on each of those phones.
+- With no SSH, move each one through the ops bucket: on the lead's PC, upload it to `s3://<ops bucket>/app/` and make a short-lived download link (`aws s3 presign … --expires-in 900`); on the server (Run Command or Session Manager), download it next to the served file as `<name>.apk.new`, check it, and only then put it in place:
   ```bash
+  set -e
   cd /srv/smartfleet/site/apex/app
-  curl -fsS -o shop.apk.new "<the presigned link>" && sha256sum shop.apk.new     # compare with the build's .sha256
-  mv -f shop.apk.new shop.apk                                                     # in one step: never half a file
+  curl -fsS -o shop.apk.new "<the presigned link>"
+  # 1. The bytes the build made: the 64 hex digits from distributor-<version>-<sha7>.apk.sha256.
+  echo "<sha256 from the build's .sha256>  shop.apk.new" | sha256sum -c -
+  # 2. The app inside: the live server and the shop app (python3 comes with Amazon Linux 2023).
+  python3 -c 'import json,sys,zipfile;e=json.loads(zipfile.ZipFile(sys.argv[1]).read("assets/app.config"))["extra"];sys.exit(0 if e["apiBaseUrl"]=="https://api.smartfleetpk.com/api/v1" and e["variant"]==sys.argv[2] else 1)' shop.apk.new distributor
+  echo "shop.apk.new: the live shop app"
+  # 3. In one step: a phone never gets half a file.
+  mv -f shop.apk.new shop.apk
   ```
-  The same for `driver.apk`. Then delete the S3 copies and their versions. The page and the APKs are served `no-cache`, so phones never get an old copy.
+  `set -e` stops at the first failed check, before the `mv`: the served `shop.apk` is untouched. Then `rm -f shop.apk.new` and find out why (usually the wrong file was uploaded). The same for `driver.apk`, with `driver-<version>-<sha7>.apk.sha256` and `driver.apk.new driver`. Then delete the S3 copies and their versions. The page and the APKs are served `no-cache`, so phones never get an old copy.
 - Update the version on `app/index.html` (in the repo) with each new APK, and deploy live.
 - The ops bucket's `app/` holds the APKs only for those minutes: the server role can't read it, which is why the link is presigned.
 
@@ -106,6 +123,7 @@ A backup counts only once a restore has worked. This costs about $0.03-0.05 (1-2
 5. **Files:** in the live bucket (versioning is on), upload a test file to `restore-drill/`, delete it, turn on **Show versions**, and delete its **delete marker**: the file is back. Then delete the test file and its versions.
 6. **The off-site dump:** run it once (`systemctl start sf-offsite-dump.service`; `journalctl -u sf-offsite-dump` ends with `done: … (sha256 …)`). On the lead's PC, download the newest `backups/smartfleet_prod-<time>.dump.enc` and its `.sha256` from the ops bucket to `D:\smart-fleet\backups\`, then follow the restore steps at the top of `infrastructure/aws/offsite-dump.sh`: check the `.sha256`, decrypt with the passphrase from the vault, restore into a scratch **PostGIS** container (`postgis/postgis:16-3.4`, or the PostGIS version RDS runs), run step 2's counts against it, then delete the container and the plain dump.
 7. **A rollback, on staging** (for a release without a migration): deploy a newer commit to staging, then `bash /srv/smartfleet/src/infrastructure/aws/rollback.sh staging <the previous image from /srv/smartfleet/images.log>`. It ends with `rolled back: healthy at commit <sha>`. Note how long it took.
+   - Only to an image built from `e611385` or later. An older one has no Prisma engine for this arm64 server (OpenSSL 3): it passes rollback.sh's checks, then the API never starts, and staging stays down until the health wait ends (about 150 s). The failed first staging deploy left one such image, `smartfleet-api:9b3059f`, and images.log names it as staging's previous image after the next deploy. Once staging runs `e611385` or later, remove it: `docker image ls smartfleet-api` shows the tag, then `docker image rm smartfleet-api:9b3059f` (rollback.sh then refuses it: not on this server). Rehearse only after a second good build exists.
 8. Write down the date and the times in the team's notes.
 
 ---

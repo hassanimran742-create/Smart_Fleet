@@ -315,7 +315,8 @@ from Parameter Store (`/smartfleet/backup/PASSPHRASE`) and streams it to
 its `.sha256` is incomplete. Nothing unencrypted touches the disk. The server role may only write under
 `backups/` (`iam/server-offsite-dump-policy.json`): it can't list, read or delete what is there, but it could
 overwrite a dump, and the bucket keeps the old version only 30 days. So the copies a break-in on the server
-can't reach are the lead's weekly download and the USB stick (`iam/README.md`). Install it once:
+can't reach or change are the lead's weekly download and the USB stick; it can still read the passphrase that
+decrypts them, like every `/smartfleet/*` parameter (`iam/README.md`). Install it once:
 
 ```bash
 dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
