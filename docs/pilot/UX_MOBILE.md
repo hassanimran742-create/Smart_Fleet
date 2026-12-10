@@ -645,7 +645,8 @@ Active orders
   - Footer "Next": it checks the three fields and shows each error under its field.
   - `CLIENT_PHONE_EXISTS` (from the save) comes back here with "{{name}} already has this number." and a secondary "Use {{name}}".
 - **Step 2 of 2, "Delivery location"**
-  - Search (`leadingIcon="search"`, placeholder "Search area or street"); results show as rows under it.
+  - Search (`leadingIcon="search"`, placeholder "Search area or street"); results show as rows under it. It searches only on a tap of "Search" (inside the box, from 3 letters) or the keyboard's search key, never while typing, and at most once a second (OSM Nominatim's usage policy; `shared/places.ts`). New text clears the last results.
+  - [launch] An APK built without the Google Maps key shows a card in place of the map ("No map in this app", `components/AppMap.tsx`): the pin comes from the search or "Use my location", and the order's tracking card is hidden.
   - The 240 dp map opens on the shop's store; a tap drops the pin, which can be dragged. A secondary "Use my location" (`navigate`) sits over its bottom-end corner and asks for permission on that tap only.
   - **One line under the map**, refreshed by `GET /pricing/quote?lat&lng` (400 ms debounce):
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, type MapPressEvent, type MarkerDragStartEndEvent } from '../../../components/AppMap';
+import MapView, { MAPS_ENABLED, Marker, type MapPressEvent, type MarkerDragStartEndEvent } from '../../../components/AppMap';
 import * as Location from 'expo-location';
 import { Button, colors, Field, Icon, layout, radius, sizes, space, Text } from '../../../ui';
 import { CostLine, roundPin, type CostPanelState, type Pin } from './CostPanel';
@@ -10,7 +10,6 @@ import { PLACE_SEARCH_MIN_LENGTH, searchPlaces, type PlaceResult } from './place
 /** Where the map opens when the shop's store isn't known yet: central Lahore. */
 const FALLBACK_CENTER: Pin = { lat: 31.5204, lng: 74.3587 };
 const MAP_HEIGHT = 240;
-const SEARCH_DEBOUNCE_MS = 500;
 const LOCATION_TIMEOUT_MS = 15_000;
 /** How far the map zooms in on a pin. */
 const PIN_DELTA = 0.005;
@@ -31,6 +30,9 @@ export interface LocationPickerProps {
  * map with "Use my location" over its bottom-end corner (the location permission is asked on that
  * tap only), a pin to drop and drag, and one line under the map with the result. Typed fields (House
  * and street) sit on the form, not here.
+ *
+ * The place search runs only when the user taps Search (or the keyboard's search key), never while
+ * typing: the OSM Nominatim policy forbids searching as you type (places.ts).
  */
 export function LocationPicker({ pin, onPinChange, center, costState }: LocationPickerProps) {
   const { t } = useTranslation();
@@ -38,6 +40,8 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [searchState, setSearchState] = useState<'idle' | 'searching' | 'done' | 'failed'>('idle');
+  /** Counts searches, so only the newest answer is shown, and none after the text changed or the screen closed. */
+  const searchSeq = useRef(0);
   const [locate, setLocate] = useState<LocateState>('idle');
   const start = pin ?? center ?? FALLBACK_CENTER;
   const [initialRegion] = useState(() => ({
@@ -64,34 +68,42 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
     if (hasPin) setLocate((current) => (current === 'denied' || current === 'failed' ? 'idle' : current));
   }, [hasPin, pin?.lat, pin?.lng]);
 
-  // Debounced place search; only the newest answer is shown.
-  useEffect(() => {
+  useEffect(
+    () => () => {
+      searchSeq.current += 1;
+    },
+    [],
+  );
+
+  const canSearch = query.trim().length >= PLACE_SEARCH_MIN_LENGTH;
+
+  // Searches on a tap only (never while typing); one at a time, and searchPlaces keeps them a second apart.
+  const runSearch = () => {
     const text = query.trim();
-    if (text.length < PLACE_SEARCH_MIN_LENGTH) {
-      setResults([]);
-      setSearchState('idle');
-      return;
-    }
-    let current = true;
+    if (text.length < PLACE_SEARCH_MIN_LENGTH || searchState === 'searching') return;
+    const seq = ++searchSeq.current;
     setSearchState('searching');
-    const timer = setTimeout(() => {
-      searchPlaces(text)
-        .then((found) => {
-          if (!current) return;
-          setResults(found);
-          setSearchState('done');
-        })
-        .catch(() => {
-          if (!current) return;
-          setResults([]);
-          setSearchState('failed');
-        });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [query]);
+    searchPlaces(text)
+      .then((found) => {
+        if (seq !== searchSeq.current) return;
+        setResults(found);
+        setSearchState('done');
+      })
+      .catch(() => {
+        if (seq !== searchSeq.current) return;
+        setResults([]);
+        setSearchState('failed');
+      });
+  };
+
+  // New text makes the last answer stale: it goes, and a search still running is not shown.
+  const changeQuery = (text: string) => {
+    setQuery(text);
+    if (searchState === 'idle') return;
+    searchSeq.current += 1;
+    setResults([]);
+    setSearchState('idle');
+  };
 
   const moveTo = (next: Pin) => {
     const rounded = roundPin(next);
@@ -103,6 +115,7 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
   };
 
   const pickPlace = (place: PlaceResult) => {
+    searchSeq.current += 1;
     setQuery('');
     setResults([]);
     setSearchState('idle');
@@ -136,7 +149,7 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
     locate === 'denied'
       ? t('customers.location.locationDenied')
       : locate === 'failed'
-        ? t('customers.location.locationFailed')
+        ? t(MAPS_ENABLED ? 'customers.location.locationFailed' : 'customers.location.locationFailedNoMap')
         : null;
 
   return (
@@ -144,16 +157,20 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
       <Field
         leadingIcon="search"
         value={query}
-        onChangeText={setQuery}
+        onChangeText={changeQuery}
         placeholder={t('customers.location.searchPlaceholder')}
         autoCapitalize="words"
         returnKeyType="search"
+        onSubmitEditing={runSearch}
+        rightAction={canSearch ? { label: t('customers.location.searchAction'), onPress: runSearch } : undefined}
         helper={searchState === 'searching' ? t('customers.location.searching') : undefined}
       />
       {searchState === 'done' && results.length === 0 ? (
-        <Text tone="secondary">{t('customers.location.noResults')}</Text>
+        <Text tone="secondary">{t(MAPS_ENABLED ? 'customers.location.noResults' : 'customers.location.noResultsNoMap')}</Text>
       ) : null}
-      {searchState === 'failed' ? <Text tone="danger">{t('customers.location.searchFailed')}</Text> : null}
+      {searchState === 'failed' ? (
+        <Text tone="danger">{t(MAPS_ENABLED ? 'customers.location.searchFailed' : 'customers.location.searchFailedNoMap')}</Text>
+      ) : null}
       {results.length > 0 ? (
         <View style={styles.results}>
           {results.map((place, index) => (

@@ -196,3 +196,52 @@ describe('Phone apps: "Get new version" opens the download page for this app', (
     expect(screen).toMatch(/Linking\.openURL\(appDownloadUrl\(updateUrl\)\)/);
   });
 });
+
+describe('Phone apps: place search only on a tap, at most once a second (OSM Nominatim policy)', () => {
+  const SHOP_SHARED = path.join(MOBILE_SRC, 'screens', 'distributor', 'shared');
+  const realFetch = global.fetch;
+
+  afterEach(() => {
+    jest.useRealTimers();
+    global.fetch = realFetch;
+  });
+
+  it("searchPlaces keeps this phone's searches at least a second apart, however fast they come", async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    const started: number[] = [];
+    const fetchMock = jest.fn(async () => {
+      started.push(Date.now());
+      return { ok: true, json: async () => [{ place_id: 7, display_name: 'Model Town, Lahore', lat: '31.48', lon: '74.32' }] } as unknown as Response;
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    let places: typeof import('../../../../mobile/src/screens/distributor/shared/places') | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      places = require(path.join(SHOP_SHARED, 'places.ts'));
+    });
+    if (!places) throw new Error('places.ts did not load');
+    expect(places.PLACE_SEARCH_MIN_INTERVAL_MS).toBe(1000);
+    const searches = [places.searchPlaces('Model Town'), places.searchPlaces('Gulberg'), places.searchPlaces('DHA Phase 5')];
+    await jest.advanceTimersByTimeAsync(5_000);
+    const answers = await Promise.all(searches);
+    expect(started).toEqual([1_000_000, 1_001_000, 1_002_000]);
+    expect(answers[0]).toEqual([{ key: '7', name: 'Model Town, Lahore', lat: 31.48, lng: 74.32 }]);
+    // Under 3 letters nothing is sent.
+    expect(await places.searchPlaces('ab')).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('the picker searches only on Search or the keyboard search key, never while typing', () => {
+    const picker = fs.readFileSync(path.join(SHOP_SHARED, 'LocationPicker.tsx'), 'utf8');
+    expect(picker).toMatch(/onChangeText=\{changeQuery\}/);
+    expect(picker).toMatch(/onSubmitEditing=\{runSearch\}/);
+    expect(picker).toMatch(/rightAction=\{canSearch \? \{ label: t\('customers\.location\.searchAction'\), onPress: runSearch \} : undefined\}/);
+    // One call site, inside runSearch; typing only clears the last answer.
+    expect(picker.match(/searchPlaces\(/g)).toHaveLength(1);
+    expect(/const runSearch = \(\) => \{[\s\S]*?searchPlaces\(text\)/.test(picker)).toBe(true);
+    const changeQuery = /const changeQuery = [\s\S]*?\n  \};/.exec(picker)?.[0] ?? '';
+    expect(changeQuery).toMatch(/setQuery\(text\)/);
+    expect(changeQuery).not.toMatch(/searchPlaces|runSearch|setTimeout/);
+    expect(picker).not.toMatch(/DEBOUNCE|setTimeout\(\s*\(\)\s*=>\s*\{\s*searchPlaces/);
+  });
+});

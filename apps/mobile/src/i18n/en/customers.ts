@@ -89,9 +89,15 @@ export const customers = {
   /** The delivery spot: search, "Use my location", the map pin, and House and street. */
   location: {
     searchPlaceholder: 'Search area or street',
+    /** The button inside the search box: the search runs only on this tap (OSM's rule). */
+    searchAction: 'Search',
     searching: 'Searching…',
     noResults: 'No places found. Tap the map instead.',
     searchFailed: "Search isn't working. Tap the map instead.",
+    /** The same three lines in an app built without the map (components/AppMap.tsx). */
+    noResultsNoMap: 'No places found. Try other words, or tap “Use my location” at the spot.',
+    searchFailedNoMap: "Search isn't working. Tap “Use my location” at the spot.",
+    locationFailedNoMap: "Couldn't find you. Try again, or search.",
     useMyLocation: 'Use my location',
     locating: 'Finding your location…',
     locationDenied: 'Allow location in phone settings, or search.',
