@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Linking, StyleSheet, View } from 'react-native';
+import { appDownloadUrl } from '../../api/appInfo';
 import { useAppConfig, useOfficeContact } from '../../hooks/useAppConfig';
 import { Button, Icon, Screen, Text, colors, space } from '../../ui';
 
@@ -9,8 +10,9 @@ const FULL_SCREEN = ['top', 'left', 'right', 'bottom'] as const;
  * The update gate (UX_MOBILE §3.6 gate 1; shop spec §C, driver spec D3): shown on
  * `APP_UPDATE_REQUIRED` or when `appConfig.minVersion` is above this build. "Update the app" and one
  * line. The footer's main button is "Get new version" when the office has set `links.updateUrl`, with
- * "Call office" above it; with no link, "Call office" is the main button. The office number also
- * comes from the copy kept on the phone, so it shows without signal.
+ * "Call office" above it; with no link, "Call office" is the main button. The link names this app
+ * (`?app=shop` or `?app=driver`), so the download page can show its button first. The office number
+ * also comes from the copy kept on the phone, so it shows without signal.
  */
 export function UpdateRequiredScreen() {
   const { t } = useTranslation();
@@ -33,7 +35,7 @@ export function UpdateRequiredScreen() {
         {updateUrl ? (
           <Button
             label={t('common.update.download')}
-            onPress={() => void Linking.openURL(updateUrl).catch(() => undefined)}
+            onPress={() => void Linking.openURL(appDownloadUrl(updateUrl)).catch(() => undefined)}
             icon="download"
             size="lg"
           />

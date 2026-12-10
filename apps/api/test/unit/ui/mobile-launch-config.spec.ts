@@ -7,6 +7,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ExpoConfig } from '@expo/config-types';
 
+// The phone's appInfo.ts with its native modules stubbed: the driver build.
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '1.0.0', extra: { variant: 'driver' } } } }));
+jest.mock('expo-updates', () => ({ updateId: null, isEnabled: false }));
+
 const MOBILE = path.resolve(__dirname, '..', '..', '..', '..', 'mobile');
 const MOBILE_SRC = path.join(MOBILE, 'src');
 const CONFIG_FILE = path.join(MOBILE, 'app.config.ts');
@@ -175,5 +179,20 @@ describe('Phone apps: the shop app without a Maps key shows a card, never the cr
     expect(fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'distributor', 'OrderDetailScreen.tsx'), 'utf8')).toMatch(
       /order\.stage === 'ON_THE_WAY' && MAPS_ENABLED \? <TrackingCard/,
     );
+  });
+});
+
+describe('Phone apps: "Get new version" opens the download page for this app', () => {
+  it('adds app=shop or app=driver to the office link, and the update screen opens that', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { appDownloadUrl } = require(path.join(MOBILE_SRC, 'api', 'appInfo.ts')) as typeof import('../../../../mobile/src/api/appInfo');
+    expect(appDownloadUrl('https://smartfleetpk.com/app/', 'distributor')).toBe('https://smartfleetpk.com/app/?app=shop');
+    expect(appDownloadUrl('https://smartfleetpk.com/app/', 'driver')).toBe('https://smartfleetpk.com/app/?app=driver');
+    // This build's own variant by default (the driver build here).
+    expect(appDownloadUrl('https://smartfleetpk.com/app/')).toBe('https://smartfleetpk.com/app/?app=driver');
+    expect(appDownloadUrl('https://example.test/app/?lang=ur', 'driver')).toBe('https://example.test/app/?lang=ur&app=driver');
+    expect(appDownloadUrl('https://example.test/app/#install', 'distributor')).toBe('https://example.test/app/?app=shop#install');
+    const screen = fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'auth', 'UpdateRequiredScreen.tsx'), 'utf8');
+    expect(screen).toMatch(/Linking\.openURL\(appDownloadUrl\(updateUrl\)\)/);
   });
 });

@@ -501,7 +501,7 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the shop spec, with the lead's DECIDED a
   | `auth.wrongApp.officeAccount` | Office accounts use the Smart Fleet website. |
   | `auth.wrongApp.otherAccount` | This account can't use this app. Call the office. |
 
-- **UpdateRequired:** the download badge, the title and one line. With `links.updateUrl` set, the primary "Get new version" with the secondary "Call office" above it; with no link, "Call office" is the only button, as primary.
+- **UpdateRequired:** the download badge, the title and one line. With `links.updateUrl` set, the primary "Get new version" with the secondary "Call office" above it; with no link, "Call office" is the only button, as primary. "Get new version" opens the link with `?app=shop` or `?app=driver` added, so the one download page can show this app first.
 
   | Key | Text |
   |---|---|

@@ -27,6 +27,19 @@ export const APP_VERSION: string = laterVersion(JS_RELEASE_VERSION, NATIVE_VERSI
 export const API_BASE_URL: string =
   (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ?? 'http://localhost:3000/api/v1';
 
+/**
+ * The download page for this app: `links.updateUrl` (one page for both apps) with `app=shop` or
+ * `app=driver`, so the page can show this app's button first. Plain text work: React Native's URL has no
+ * searchParams.
+ */
+export function appDownloadUrl(updateUrl: string, variant: MobileVariant = APP_VARIANT): string {
+  const app = variant === 'driver' ? 'driver' : 'shop';
+  const hashAt = updateUrl.indexOf('#');
+  const address = hashAt < 0 ? updateUrl : updateUrl.slice(0, hashAt);
+  const hash = hashAt < 0 ? '' : updateUrl.slice(hashAt);
+  return `${address}${address.includes('?') ? '&' : '?'}app=${app}${hash}`;
+}
+
 /** The over-the-air update running now, for the Help screen; null in development builds. */
 export function currentUpdateId(): string | null {
   return Updates.updateId ?? null;
