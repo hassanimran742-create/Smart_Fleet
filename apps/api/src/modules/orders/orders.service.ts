@@ -92,6 +92,12 @@ const LEGACY_ALL_LIMIT = 200;
 const BARE_LIST_LIMIT = 100;
 /** How long `POST /orders` waits for the auto-dispatch enqueue before answering without it. */
 const DISPATCH_ENQUEUE_TIMEOUT_MS = 1_500;
+/**
+ * [launch C-S3] The oldest driver position a shop's tracking shows. The driver app sends one at most every
+ * 15 s, once the phone has moved 25 m (useLiveLocation.ts), so a driver who waits in one place for
+ * longer than this drops off the shop's map until he moves on.
+ */
+export const SHOP_POSITION_MAX_AGE_MINUTES = 3;
 
 interface PreparedOrder {
   distributor: { id: string; code: string | null; homeStoreId: string };
@@ -246,6 +252,10 @@ export class OrdersService {
    * rule, §1.6): once it is delivered, cancelled or failed, or before it leaves, `driverLocation` is null,
    * so a finished order never shows where its driver is now (he may be at another distributor's
    * customer). The office sees every driver anyway (`GET /drivers`).
+   * [launch C-S3] The distributor also gets only a fresh position, reported in the last
+   * {@link SHOP_POSITION_MAX_AGE_MINUTES} minutes: when the driver's phone stops reporting (no signal,
+   * the app closed), an old dot would show him where he no longer is, so the card hides instead. The
+   * office still gets the last known position (`GET /drivers` gives its time).
    */
   async tracking(caller: PolicyCaller, id: string): Promise<OrderTracking> {
     const order = await this.prisma.order.findUnique({
@@ -278,9 +288,14 @@ export class OrdersService {
       OPEN_TRIP.includes(order.trip.status);
     let driverLocation: { lat: number; lng: number } | null = null;
     if (order.trip?.driverId && (office || onTheWay)) {
+      // current_location_updated_at is written with the database's now() (drivers.service.ts), so the
+      // age is measured on one clock.
+      const freshOnly = office
+        ? Prisma.empty
+        : Prisma.sql`AND current_location_updated_at > now() - make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES}::int)`;
       const rows = await this.prisma.$queryRaw<Array<{ lat: number; lng: number }>>`
         SELECT ST_Y(current_location) AS lat, ST_X(current_location) AS lng
-        FROM drivers WHERE id = ${order.trip.driverId}::uuid AND current_location IS NOT NULL`;
+        FROM drivers WHERE id = ${order.trip.driverId}::uuid AND current_location IS NOT NULL ${freshOnly}`;
       if (rows[0]) driverLocation = { lat: rows[0].lat, lng: rows[0].lng };
     }
     const destination = await this.pinOf(this.prisma, id);

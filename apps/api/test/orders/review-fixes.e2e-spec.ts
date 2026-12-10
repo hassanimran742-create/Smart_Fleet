@@ -6,6 +6,7 @@
  * - money-data-04: the price lookup's one statement returns the price exactly as stored.
  * - money-data-06: load scans queued on the store's inventory lot each take one off it.
  * - security-01: GET /orders/:id/tracking gives the shop the driver's position only while on the way.
+ * - launch C-S3: ... and only when it was reported in the last 3 minutes (the office sees the last one).
  * - security-03: a DISTRIBUTOR or DRIVER caller without its profile id is refused (403) at every
  *   scoped site, before anything is read, instead of reading every tenant through an `undefined` filter.
  * - robustness-ops-08: POST /orders answers although the auto-dispatch enqueue never settles.
@@ -221,6 +222,39 @@ describeDb('orders: review fixes', () => {
     const secondStore = (await f.stops(second.tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
     await f.as(std.DR2).patch(`/trips/stops/${secondStore.id}/depart`).expect(200);
     expect((await trackingOf(moved.id)).driverLocation).toEqual({ lat: 31.541, lng: 74.241 });
+  });
+
+  it('launch C-S3 the shop sees only a position reported in the last 3 minutes; the office still sees the last one', async () => {
+    const { std } = f;
+    const x1 = await f.x1();
+    const { tripId } = await f.assign(x1.id, std.DR1);
+    await reportPosition(std.DR1, { lat: 31.521, lng: 74.221 });
+    await loadX1(std.DR1, tripId, ['AG-C0001', 'AG-C0002', 'AG-C0031']);
+    const store = (await f.stops(tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
+    await f.as(std.DR1).patch(`/trips/stops/${store.id}/depart`).expect(200);
+    const here = { lat: 31.521, lng: 74.221 };
+    /** The driver's last report, made `seconds` ago (the column the server writes with now()). */
+    const reportedAgo = (seconds: number) =>
+      f.db.$executeRaw`UPDATE drivers SET current_location_updated_at = now() - make_interval(secs => ${seconds}::int) WHERE id = ${std.DR1.id}::uuid`;
+
+    // On the way and fresh: both see the driver.
+    expect((await trackingOf(x1.id)).driverLocation).toEqual(here);
+    // 2 min 50 s old: still shown to the shop.
+    await reportedAgo(170);
+    expect((await trackingOf(x1.id)).driverLocation).toEqual(here);
+    // 3 min 10 s old: the shop's card hides (null, the same shape); the office keeps the last position.
+    await reportedAgo(190);
+    const stale = await trackingOf(x1.id);
+    expect(Object.keys(stale).sort()).toEqual(['deliveryFeePaisa', 'destination', 'driver', 'driverLocation', 'orderId', 'paymentStatus', 'status', 'tripId']);
+    expect({ driverLocation: stale.driverLocation, driver: stale.driver?.id, tripId: stale.tripId }).toEqual({ driverLocation: null, driver: std.DR1.id, tripId });
+    expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual(here);
+    // A row with no report time (from before the column was written) is never fresh for the shop.
+    await f.db.$executeRaw`UPDATE drivers SET current_location_updated_at = NULL WHERE id = ${std.DR1.id}::uuid`;
+    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
+    expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual(here);
+    // The next report shows him to the shop again.
+    await reportPosition(std.DR1, { lat: 31.522, lng: 74.222 });
+    expect((await trackingOf(x1.id)).driverLocation).toEqual({ lat: 31.522, lng: 74.222 });
   });
 
   // ---------- security-03 ----------
