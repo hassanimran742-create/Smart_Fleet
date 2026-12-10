@@ -41,9 +41,12 @@ const DA_PHONE = '0321 1234567';
 const SAFETY = "Smell gas? Turn off the cylinder valve, open doors and windows, don't touch switches or flames, and call 1122.";
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-/** The gas safety note is the last block before the footer line (or before the end, on pages with no footer). */
+/**
+ * The gas safety note is the last block before the footer: the "Sent by" line (on pages that know the shop) and
+ * [launch C-S7] the privacy line, with the office phone when support.phone is set.
+ */
 function expectSafetyLast(html: string): void {
-  expect(html).toMatch(/<p class="safe" role="note">[^<]+<\/p>(<p class="f">Sent by Smart Fleet for [^<]+\.<\/p>)?<\/main><\/body><\/html>$/);
+  expect(html).toMatch(/<p class="safe" role="note">[^<]+<\/p>(<p class="f">Sent by Smart Fleet for [^<]+\.<\/p>)?<p class="f">Smart Fleet uses your name, [^<]+(<a href="tel:\+?\d+" class="nw">[^<]+<\/a>)?<\/p><\/main><\/body><\/html>$/);
   expect(textOf(html)).toContain(SAFETY);
 }
 
@@ -464,6 +467,10 @@ describeDb('the confirmation page /c/:token', () => {
       expect(text).toContain('Open the full link in your newest message.');
       expect(text).toContain('Call Smart Fleet support · 0333 1234567');
       expect(body).toContain('href="tel:+923331234567"');
+      // [launch C-S7] The privacy line names the office phone from support.phone.
+      expect(text).toContain(
+        'Smart Fleet uses your name, phone number and address only to deliver your gas and keep a record of the delivery. Questions? Smart Fleet office: 0333 1234567',
+      );
       for (const leak of [token, t0, never, 'Ahmed Gas', 'AG-0001', '<script', 'stack', '{"']) expect(body).not.toContain(leak);
       expectSafetyLast(body);
     }
@@ -492,6 +499,9 @@ describeDb('the confirmation page /c/:token', () => {
     expect(text).toContain('Open the full link in your newest message.');
     expect(text).not.toContain('Call Smart Fleet support');
     expect(bare.text).not.toContain('tel:');
+    // [launch C-S7] The privacy sentence stays; only the phone is left out.
+    expect(text).toContain('Smart Fleet uses your name, phone number and address only to deliver your gas and keep a record of the delivery.');
+    expect(text).not.toContain('Smart Fleet office');
     expect(text).not.toMatch(/\{|\}/);
   });
 

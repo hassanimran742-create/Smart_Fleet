@@ -154,6 +154,8 @@ export class PublicPageService {
     await this.limits.checkIp(req.method.toUpperCase(), context);
     await this.limits.checkMisses(context);
     context.supportPhone = await this.settings.get('support.phone');
+    // [launch C-S7] Every page's privacy line names the office phone too.
+    context.frame.supportPhone = context.supportPhone;
     return context;
   }
 

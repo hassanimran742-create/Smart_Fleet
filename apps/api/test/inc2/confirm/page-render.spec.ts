@@ -2,7 +2,8 @@
  * The customer page's templates (CUSTOMER_PAGE §6, §13; UX spec customer-and-inc23.md §1): every state's
  * HTML against its approved snapshot (`__snapshots__/page-render.spec.ts.snap`), and the rules every page
  * keeps: no script, no outside URL, the token only in links and forms, every value escaped, one h1,
- * `lang`/`dir`, the gas safety note last before the footer, the test strip off production only.
+ * `lang`/`dir`, the gas safety note last before the footer, the test strip off production only, and
+ * [launch C-S7] the privacy line last, with the office phone when `support.phone` is set.
  */
 import { formatPkDateTime } from '@smartfleet/shared-utils';
 import {
@@ -17,7 +18,7 @@ import {
   renderTooMany,
   type PageLink,
 } from '../../../src/modules/confirmation/page/pages';
-import type { PageFrame } from '../../../src/modules/confirmation/page/templates';
+import { privacyNote, type PageFrame } from '../../../src/modules/confirmation/page/templates';
 
 const TOKEN = '3h7k9m2q4r6t8v0w1x5y7z9a2b';
 const DELIVERED_AT = new Date('2026-10-22T11:12:00.000Z');
@@ -112,7 +113,7 @@ describe('CNF-009 Page HTML is right for every state, with no script', () => {
     for (const [name, html] of Object.entries(pages)) {
       expect({ name, head: html.startsWith('<!doctype html><html lang="en" dir="ltr">') }).toEqual({ name, head: true });
       expect({ name, h1: (html.match(/<h1[\s>]/g) ?? []).length }).toEqual({ name, h1: 1 });
-      expect({ name, safetyLast: /<p class="safe" role="note">[^<]+<\/p>(<p class="f">Sent by Smart Fleet for [^<]+\.<\/p>)?<\/main><\/body><\/html>$/.test(html) }).toEqual({
+      expect({ name, safetyLast: /<p class="safe" role="note">[^<]+<\/p>(<p class="f">Sent by Smart Fleet for [^<]+\.<\/p>)?<p class="f">Smart Fleet uses your name, [^<]+(<a href="tel:\+?\d+" class="nw">[^<]+<\/a>)?<\/p><\/main><\/body><\/html>$/.test(html) }).toEqual({
         name,
         safetyLast: true,
       });
@@ -130,6 +131,24 @@ describe('CNF-009 Page HTML is right for every state, with no script', () => {
     expect(main).toContain('Answer by Sun 25 Oct, 4:12 pm.');
     expect(main).toContain('Call Ahmed Gas · 0321 1234567');
     expect(main).toContain('Sent by Smart Fleet for Ahmed Gas.');
+  });
+
+  it('launch C-S7 every page ends with the privacy line; the office phone from support.phone is a tap-to-call link', () => {
+    const sentence = 'Smart Fleet uses your name, phone number and address only to deliver your gas and keep a record of the delivery.';
+    for (const [name, html] of Object.entries(pages)) {
+      expect({ name, last: text(html).endsWith(sentence) }).toEqual({ name, last: true });
+    }
+    const office: PageFrame = { environment: 'production', supportPhone: '+923001234567' };
+    expect(privacyNote(office)).toBe(`<p class="f">${sentence} Questions? Smart Fleet office: <a href="tel:+923001234567" class="nw">0300 1234567</a></p>`);
+    const main = renderMain(link(), TOKEN, office);
+    expect(text(main).endsWith(`${sentence} Questions? Smart Fleet office: 0300 1234567`)).toBe(true);
+    expect(renderNotFound('+923331234567', office)).toContain('<a href="tel:+923001234567" class="nw">0300 1234567</a></p></main></body></html>');
+    // No office phone set (or not known yet): the sentence alone.
+    for (const frame of [{ environment: 'production' } as PageFrame, { environment: 'production', supportPhone: null } as PageFrame, { environment: 'production', supportPhone: '  ' } as PageFrame]) {
+      expect(privacyNote(frame)).toBe(`<p class="f">${sentence}</p>`);
+    }
+    // A value is escaped like every other.
+    expect(privacyNote({ environment: 'production', supportPhone: '+92 <b>' })).not.toContain('<b>');
   });
 
   it('CNF-009 the thank-you lines', () => {

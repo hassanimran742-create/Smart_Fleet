@@ -32,6 +32,8 @@ export function escapeHtml(value: unknown): string {
 export interface PageFrame {
   /** APP_ENV: anything but `production` shows the test strip. */
   environment: AppEnvironment;
+  /** [launch C-S7] The office phone (`support.phone`) for the privacy line; left out while unknown or unset. */
+  supportPhone?: string | null;
 }
 
 export interface LayoutInput {
@@ -47,7 +49,7 @@ export interface LayoutInput {
 /**
  * The page frame: the head (no robots, no referrer, the link preview, the `data:,` favicon and the
  * literal CSS), the test strip on test servers, the body, then always the gas safety note as the last
- * block before the footer line.
+ * block before the footer: the "Sent by" line (when the shop is known) and the privacy line.
  */
 export function layout(input: LayoutInput): string {
   const og = input.og
@@ -64,6 +66,7 @@ export function layout(input: LayoutInput): string {
     input.body +
     safetyNote() +
     (input.footerShop ? `<p class="f">${escapeHtml(t('footer', { shop: input.footerShop }))}</p>` : '') +
+    privacyNote(input.frame) +
     '</main></body></html>'
   );
 }
@@ -71,6 +74,19 @@ export function layout(input: LayoutInput): string {
 /** The yellow strip on any APP_ENV other than production. */
 export function testBanner(frame: PageFrame): string {
   return frame.environment === 'production' ? '' : `<p class="strip">${escapeHtml(t('testStrip'))}</p>`;
+}
+
+/**
+ * [launch C-S7] The privacy line, last on every page: one sentence, then the office phone from
+ * `support.phone` as a tap-to-call link (local style, never split across lines) when it is set.
+ */
+export function privacyNote(frame: PageFrame): string {
+  const href = telHref(frame.supportPhone);
+  const call =
+    href && frame.supportPhone
+      ? ` ${escapeHtml(t('privacyCall'))} <a href="${escapeHtml(href)}" class="nw">${escapeHtml(phoneDisplay(frame.supportPhone))}</a>`
+      : '';
+  return `<p class="f">${escapeHtml(t('privacy'))}${call}</p>`;
 }
 
 /** The gas safety note: never cut, on every page. */

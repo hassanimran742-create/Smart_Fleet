@@ -9,6 +9,9 @@ export const CONFIRM_PAGE_EN = {
   testStrip: 'Test only · not a real delivery',
   safety: "Smell gas? Turn off the cylinder valve, open doors and windows, don't touch switches or flames, and call 1122.",
   footer: 'Sent by Smart Fleet for {shop}.',
+  // [launch C-S7] The privacy line, last on every page, and the office phone (`support.phone`) when set.
+  privacy: 'Smart Fleet uses your name, phone number and address only to deliver your gas and keep a record of the delivery.',
+  privacyCall: 'Questions? Smart Fleet office:',
   // Main page (200)
   title: 'Confirm your delivery · {shop}',
   ogTitle: 'Confirm your delivery from {shop}',

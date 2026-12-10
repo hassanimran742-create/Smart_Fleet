@@ -526,6 +526,7 @@ Error codes are in API_CONTRACT §2.3, under "Customer confirmation and cases".
 ## 12. Security and privacy
 - **The token** has 130 bits and is derived with a server secret. Only its hash is stored. It is redacted in Caddy, the global filter, Sentry, the mock provider and the message log. [b1208] The same holds for every recipient's two tokens; their hashes are also stripped from every response (`smsTokenHash`, `shareTokenHash`).
 - **The page** shows no customer name, address, price or cylinder numbers, labels or serials. Link previews show only the title and description.
+- [launch C-S7] **The privacy line:** every page ends with one sentence, "Smart Fleet uses your name, phone number and address only to deliver your gas and keep a record of the delivery.", then "Questions? Smart Fleet office:" and the office phone (`support.phone`) as a tap-to-call link when it is set. It comes after the gas safety note and the "Sent by" line (templates.ts `privacyNote`). The wording is a plain notice, not legal advice: the owner approves it.
 - **Forms** are same-origin POSTs with no cookies. The CSP sets `form-action 'self'` and `frame-ancestors 'none'`.
 - **Abuse is low value**, because an answer moves no money: at worst it opens or closes a case.
   - [b1208] The driver sends the link at the door (capped at `confirmation.driverSendLimit`, and only while his trip is open); the office resends; the shop never sends. Every send is logged with who sent it and to whom.
