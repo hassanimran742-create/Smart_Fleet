@@ -25,7 +25,8 @@
 #
 # sign = step 2: docker run --network none. The box holds only step 1's hand-off folder at /in
 #   (read-only), the ONE key file at /keys/<name>.p12 (read-only) and /out; it stops if it has a
-#   network or any other mount. No npm package code runs here; only Google's tools touch the key:
+#   network or any other mount, or if /in holds anything but step 1's three plain files (no links).
+#   No npm package code runs here; only Google's tools touch the key:
 #  1. keytool opens the key with the password, and its certificate is the expected one;
 #  2. zipalign -p 4 (uncompressed .so files on 4 KiB pages, as AGP does), then apksigner sign;
 #     the password is dropped right after;
@@ -444,6 +445,11 @@ sign_apk() {
   key_box
 
   in_apk=$IN/$BASE.unsigned.apk in_map=$IN/$BASE.js.map in_rec=$IN/$BASE.step1.txt
+  [ -d "$IN" ] || die "$IN is missing: mount step 1's hand-off folder there (read-only)"
+  # Plain files only. Step 1 ran npm code with the network on and wrote this folder: a link left in it
+  # (say <name>.js.map -> /keys/<key>.p12) would be followed here and copy the key to /out.
+  extra=$(find "$IN" -mindepth 1 -maxdepth 1 ! -type f -printf '%f ')
+  [ -z "$extra" ] || die "$IN may hold only plain files from step 1, not links or folders: ${extra:0:120}"
   [ -f "$in_apk" ] && [ -f "$in_rec" ] ||
     die "$IN has no $BASE.unsigned.apk and $BASE.step1.txt: run step 1 (build) first, with the same arguments"
   extra=$(find "$IN" -mindepth 1 -maxdepth 1 ! -name "$BASE.unsigned.apk" ! -name "$BASE.js.map" ! -name "$BASE.step1.txt" -printf '%f ')

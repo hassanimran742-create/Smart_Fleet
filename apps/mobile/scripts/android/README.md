@@ -180,7 +180,7 @@ Before building (the key check, then step 1):
 - the commit exists; `eas.json`'s profile sets the right `APP_VARIANT` and `EXPO_PUBLIC_ENV`, and an `https://` server address equal to `--expect-api-url` (a production build refuses a `staging` address, and the other way round);
 - the commit's app config has the expected version, package, variant and server address.
 
-Step 2, before signing: the APK from step 1 carries no signature (so never the debug key), and it is the APK step 1 recorded (same sha256). Then `zipalign -p 4` (every stored entry on a 4-byte boundary, the uncompressed native `.so` files on 4 KiB pages, as Android needs for minSdk 26) and `apksigner sign` (v2 and v3 signatures; minSdk 26 needs no v1).
+Step 2, before signing: the hand-off holds only step 1's three files, as plain files (a link there, say a `.js.map` pointing at `/keys/...`, would copy the key into the results); the APK from step 1 carries no signature (so never the debug key), and it is the APK step 1 recorded (same sha256). Then `zipalign -p 4` (every stored entry on a 4-byte boundary, the uncompressed native `.so` files on 4 KiB pages, as Android needs for minSdk 26) and `apksigner sign` (v2 and v3 signatures; minSdk 26 needs no v1).
 
 On the signed APK:
 - `apksigner verify --print-certs`: exactly one signer, with the expected SHA-256;
@@ -243,6 +243,7 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `The signing step must not see anything else` | Step 2 may see only `/in`, `/out` and the one key file. |
 | `must be mounted as one file` or `holds more than the key` | The keys folder was mounted. Mount only the one key file (see the release command). |
 | `already signed` or `is not the APK step 1 made` | The hand-off folder changed between the steps. Run `run-build.sh` again. |
+| `may hold only plain files from step 1` | Step 1 left a link or a folder in the hand-off. Never expected from our build: treat the commit's packages as suspect, look at the link before deleting it, and tell the lead. |
 | `a build box is already running` | Another build is running; build one app at a time (memory). |
 | `--profile ... is signed with the ... key` | Wrong key for the profile: production needs `smartfleet-release.p12`, staging `smartfleet-staging.p12`. |
 | `--rehearsal refuses the release and staging keys` | Make a throwaway key for the rehearsal (see Rehearsal). |
