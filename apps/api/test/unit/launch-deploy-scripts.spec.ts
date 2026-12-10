@@ -4,6 +4,7 @@
  * and macOS the system bash, on a Windows PC Git for Windows' bash; skipped when neither is there.
  * - C-S2: deploy.sh refuses a live deploy unless .env.prod has exactly one line APP_ENV=production.
  * - C-S4: offsite-dump.sh streams an encrypted pg_dump to the ops bucket, then its checksum.
+ * - C-S5: rollback.sh puts one API back on an image still on the server; deploy.sh logs every switch.
  * Whole scripts run with stub `aws` and `docker` programs first on PATH, which record their arguments:
  * a test never reaches AWS or Docker (and even a real `aws` would find no credentials).
  */
@@ -41,11 +42,15 @@ function bashWithEnv(script: string, env: Record<string, string>): { code: numbe
 
 /**
  * Stub programs in `<dir>/bin`, first on PATH, and an environment in which even a real AWS CLI would have
- * no credentials. Each stub is a bash script; it can read STUB_LOG and STUB_OUT.
+ * no credentials. `stubs` maps a program to its stand-in in test/unit/launch-stubs (bash scripts that log
+ * each call to $STUB_LOG and may write to $STUB_OUT).
  */
 function stubbed(dir: string, stubs: Record<string, string>, extra: Record<string, string> = {}): Record<string, string> {
   fs.mkdirSync(`${dir}/bin`, { recursive: true });
-  for (const [name, body] of Object.entries(stubs)) fs.writeFileSync(`${dir}/bin/${name}`, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  for (const [name, file] of Object.entries(stubs)) {
+    const body = fs.readFileSync(path.join(__dirname, 'launch-stubs', file), 'utf8').replace(/\r\n/g, '\n');
+    fs.writeFileSync(`${dir}/bin/${name}`, body, { mode: 0o755 });
+  }
   const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !key.startsWith('AWS_')) env[key] = value;
@@ -141,17 +146,6 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
   const SCRIPT = path.join(REPO, 'infrastructure', 'aws', 'offsite-dump.sh').replace(/\\/g, '/');
   const PASSPHRASE = 'f'.repeat(16) + '0123456789abcdef'.repeat(3);
   const BUCKET = 'smartfleet-ops-123456789012-ap-southeast-1-an';
-  const AWS_STUB = [
-    'echo "aws $*" >> "$STUB_LOG"',
-    'case "$1 $2" in',
-    '  "ssm get-parameter") printf \'%s\\n\' "$STUB_PASSPHRASE" ;;',
-    '  "s3 cp") cat > "$STUB_OUT/${4##*/}" ;;',
-    '  *) exit 9 ;;',
-    'esac',
-  ].join('\n');
-  // pg_dump's stand-in: records the address it got (from its environment), writes some bytes.
-  const DOCKER_STUB = ['echo "docker $*" >> "$STUB_LOG"', 'printf \'%s\' "$PGDUMP_URL" > "$STUB_OUT/pgdump-url"', "printf 'PGDMP fake custom-format dump'", 'exit "${STUB_DOCKER_EXIT:-0}"'].join('\n');
-
   /** A server folder with deploy.env and .env.prod, and the stubs. */
   function server(opts: { deployEnv?: string; envProd?: string; passphrase?: string; dockerExit?: number } = {}) {
     const dir = scratch();
@@ -161,7 +155,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       `${dir}/base/.env.prod`,
       opts.envProd ?? 'NODE_ENV=production\nAPP_ENV=production\nDATABASE_URL=postgresql://smartfleet_admin:dbsecret123@db.example.internal:5432/smartfleet_prod?schema=public&sslmode=require\n',
     );
-    const env = stubbed(dir, { aws: AWS_STUB, docker: DOCKER_STUB }, {
+    const env = stubbed(dir, { aws: 'aws-offsite-dump.sh', docker: 'docker-offsite-dump.sh' }, {
       SMARTFLEET_BASE: `${dir}/base`,
       STUB_PASSPHRASE: opts.passphrase ?? PASSPHRASE,
       STUB_DOCKER_EXIT: String(opts.dockerExit ?? 0),
@@ -249,5 +243,86 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       { Sid: 'OffsiteDumpAddOnly', Effect: 'Allow', Action: 's3:PutObject', Resource: 'arn:aws:s3:::smartfleet-ops-<ACCOUNT_ID>-ap-southeast-1-an/backups/*' },
     ]);
     expect(read('infrastructure', 'aws', 'deploy.env.example')).toMatch(/^OPS_BUCKET=smartfleet-ops-REPLACE_ACCOUNT_ID-ap-southeast-1-an$/m);
+  });
+});
+
+describe('launch C-S5 rollback.sh and the images log', () => {
+  const SCRIPT = path.join(REPO, 'infrastructure', 'aws', 'rollback.sh').replace(/\\/g, '/');
+  function server(opts: { preflightExit?: number; noSha?: boolean } = {}) {
+    const dir = scratch();
+    fs.mkdirSync(`${dir}/base`);
+    fs.writeFileSync(`${dir}/base/deploy.env`, 'DOMAIN=smartfleetpk.com\nAWS_REGION=ap-southeast-1\n');
+    fs.writeFileSync(`${dir}/base/.env.prod`, 'APP_ENV=production\n');
+    fs.writeFileSync(`${dir}/base/.env.staging`, 'APP_ENV=staging\n');
+    fs.writeFileSync(`${dir}/base/images.env`, 'IMAGE_PROD=smartfleet-api:2222222\nIMAGE_STAGING=smartfleet-api:3333333\n');
+    fs.writeFileSync(`${dir}/base/images.log`, '2026-12-10T19:00:00Z prod smartfleet-api:1111111 -> smartfleet-api:2222222\n');
+    fs.writeFileSync(`${dir}/images`, 'smartfleet-api:1111111\nsmartfleet-api:2222222\nsmartfleet-api:3333333\n');
+    const env = stubbed(dir, { docker: 'docker-rollback.sh' }, {
+      SMARTFLEET_BASE: `${dir}/base`,
+      // Run Command's ssm-run.sh holds the deploy lock; flock isn't on every PC.
+      SMARTFLEET_DEPLOY_LOCK: 'held',
+      STUB_IMAGES: `${dir}/images`,
+      STUB_PREFLIGHT_EXIT: String(opts.preflightExit ?? 0),
+      ...(opts.noSha ? { STUB_NO_SHA: '1' } : {}),
+    });
+    return {
+      dir,
+      run: (...args: string[]) => bashWithEnv(`bash "${SCRIPT}" ${args.map((arg) => `'${arg}'`).join(' ')}`, env),
+      file: (name: string) => fs.readFileSync(`${dir}/base/${name}`, 'utf8'),
+    };
+  }
+
+  withBash('C-S5 switches only that API to the image, logs the switch and waits for health to report its commit', () => {
+    for (const asked of ['smartfleet-api:1111111', '1111111']) {
+      const s = server();
+      try {
+        const result = s.run('prod', asked);
+        expect({ asked, code: result.code }).toEqual({ asked, code: 0 });
+        expect(result.out).toContain(`rolled back: healthy at commit 1111111${'0'.repeat(33)} (smartfleet-api:1111111)`);
+        expect(s.file('images.env').split('\n').filter(Boolean).sort()).toEqual(['IMAGE_PROD=smartfleet-api:1111111', 'IMAGE_STAGING=smartfleet-api:3333333']);
+        expect(s.file('images.log').split('\n').filter(Boolean)[1]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ prod smartfleet-api:2222222 -> smartfleet-api:1111111 rollback$/);
+        const calls = stubCalls(s.dir);
+        // The boot guards of that image checked the live env file before the switch; only api-prod was recreated.
+        const preflight = calls.findIndex((call) => call.includes('--env-file') && call.includes('boot-preflight.js'));
+        const recreate = calls.findIndex((call) => call.includes('up -d --no-deps --force-recreate'));
+        expect(calls[preflight]).toMatch(/docker run --rm --env-file .*\/base\/\.env\.prod -e NODE_ENV=production smartfleet-api:1111111 node dist\/common\/bootstrap\/boot-preflight\.js$/);
+        expect(calls[recreate]).toMatch(/ up -d --no-deps --force-recreate api-prod$/);
+        expect(preflight).toBeLessThan(recreate);
+        expect(calls.filter((call) => call.includes('--force-recreate'))).toHaveLength(1);
+      } finally {
+        fs.rmSync(s.dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  withBash('C-S5 refuses, changing nothing, an image not on the server, one without its commit, a failing env check or bad arguments', () => {
+    const cases: Array<[string, string[], Parameters<typeof server>[0], number, string]> = [
+      ['not on the server', ['prod', 'smartfleet-api:4444444'], {}, 1, 'is not on this server'],
+      ['no commit in it', ['prod', '1111111'], { noSha: true }, 1, 'has no commit in it'],
+      ['the env file fails its boot guards', ['prod', '1111111'], { preflightExit: 1 }, 1, 'checking'],
+      ['another image name', ['prod', 'postgres:16-alpine'], {}, 2, 'usage'],
+      ['no image', ['prod'], {}, 2, 'usage'],
+      ['an unknown environment', ['live', '1111111'], {}, 2, 'usage'],
+    ];
+    for (const [name, args, opts, code, says] of cases) {
+      const s = server(opts);
+      try {
+        const result = s.run(...args);
+        expect({ name, code: result.code, says: result.out.includes(says) }).toEqual({ name, code, says: true });
+        expect({ name, images: s.file('images.env') }).toEqual({ name, images: 'IMAGE_PROD=smartfleet-api:2222222\nIMAGE_STAGING=smartfleet-api:3333333\n' });
+        expect({ name, log: s.file('images.log').split('\n').filter(Boolean).length }).toEqual({ name, log: 1 });
+        expect({ name, recreated: stubCalls(s.dir).some((call) => call.includes('--force-recreate')) }).toEqual({ name, recreated: false });
+      } finally {
+        fs.rmSync(s.dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('C-S5 deploy.sh logs "<time> <env> <previous> -> <new>" as it switches the image, before it recreates the API', () => {
+    const deploy = read('infrastructure', 'aws', 'deploy.sh');
+    expect(deploy).toMatch(/^IMAGES_LOG=\$BASE\/images\.log$/m);
+    expect(deploy).toMatch(
+      /PREVIOUS_IMAGE=\$\(grep "\^\$IMAGE_VAR=" "\$IMAGES_FILE" \| cut -d= -f2 \|\| true\)\nset_image "\$IMAGE_VAR" "\$IMAGE"\necho "\$\(date -u \+%Y-%m-%dT%H:%M:%SZ\) \$ENV \$\{PREVIOUS_IMAGE:-none\} -> \$IMAGE" >> "\$IMAGES_LOG"\ndocker compose --env-file "\$IMAGES_FILE" -f "\$COMPOSE_FILE" up -d --no-deps --force-recreate "\$SERVICE"/,
+    );
   });
 });

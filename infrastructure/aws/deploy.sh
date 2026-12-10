@@ -14,8 +14,9 @@
 #   bash /srv/smartfleet/src/infrastructure/aws/deploy.sh staging <sha>
 #
 # Deploying an earlier SHA again is a code rollback: its image is reused when it is still on the
-# server. A rollback past a migration needs the pre-deploy snapshot restored as well
-# (docs/pilot/DATA_MODEL.md §2.6).
+# server. Quicker, for a release without a migration: rollback.sh <env> <image> switches the API back
+# to the image it ran before, which /srv/smartfleet/images.log records for every deploy. A rollback
+# past a migration needs the pre-deploy snapshot restored as well (docs/pilot/DATA_MODEL.md §2.6).
 #
 # The API, in this order, so that a bad release stops before it changes anything:
 #   1. build (or reuse) smartfleet-api:<sha>, with the commit baked in (GET /api/v1/health version);
@@ -54,6 +55,8 @@ COMPOSE_FILE=$BASE/docker-compose.aws.yml
 # The image each service runs (IMAGE_PROD=…, IMAGE_STAGING=…). Written only by this script; every
 # compose command reads it with --env-file, so a restart never picks another build.
 IMAGES_FILE=$BASE/images.env
+# One line per switch, "<UTC time> <env> <previous image> -> <new image>": the target of rollback.sh.
+IMAGES_LOG=$BASE/images.log
 # Server settings (DOMAIN, ACME_EMAIL, AWS_REGION, RDS_INSTANCE_ID). `sudo bash` drops the caller's env.
 DEPLOY_CONF=$BASE/deploy.env
 LOCK_FILE=$BASE/deploy.lock
@@ -365,6 +368,7 @@ docker run --rm --network smartfleet --env-file "$ENV_FILE" "$IMAGE" sh prisma/s
 echo "==> [$ENV] restarting $SERVICE on $IMAGE"
 PREVIOUS_IMAGE=$(grep "^$IMAGE_VAR=" "$IMAGES_FILE" | cut -d= -f2 || true)
 set_image "$IMAGE_VAR" "$IMAGE"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $ENV ${PREVIOUS_IMAGE:-none} -> $IMAGE" >> "$IMAGES_LOG"
 docker compose --env-file "$IMAGES_FILE" -f "$COMPOSE_FILE" up -d --no-deps --force-recreate "$SERVICE"
 RUNNING=$(docker inspect --format '{{.Config.Image}}' "$CONTAINER")
 if [ "$RUNNING" != "$IMAGE" ]; then
