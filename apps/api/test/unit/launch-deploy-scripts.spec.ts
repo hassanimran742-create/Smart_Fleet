@@ -186,12 +186,18 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
         'postgresql://smartfleet_admin:dbsecret123@db.example.internal:5432/smartfleet_prod?sslmode=require',
       );
       const calls = stubCalls(s.dir);
-      expect(calls).toEqual([
+      expect(calls[0]).toBe(
         'aws ssm get-parameter --region ap-southeast-1 --name /smartfleet/backup/PASSPHRASE --with-decryption --query Parameter.Value --output text',
-        'docker run --rm -e PGDUMP_URL postgres:16-alpine sh -c exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"',
-        `aws s3 cp - s3://${BUCKET}/backups/${name} --region ap-southeast-1 --only-show-errors`,
-        `aws s3 cp - s3://${BUCKET}/backups/${name}.sha256 --region ap-southeast-1 --only-show-errors`,
-      ]);
+      );
+      // pg_dump and the upload are two ends of one pipeline: they start together, so either logs first.
+      expect(calls.slice(1, 3).sort()).toEqual(
+        [
+          'docker run --rm -e PGDUMP_URL postgres:16-alpine sh -c exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"',
+          `aws s3 cp - s3://${BUCKET}/backups/${name} --region ap-southeast-1 --only-show-errors`,
+        ].sort(),
+      );
+      // The checksum goes last, after the pipeline succeeded.
+      expect(calls.slice(3)).toEqual([`aws s3 cp - s3://${BUCKET}/backups/${name}.sha256 --region ap-southeast-1 --only-show-errors`]);
       // Neither secret is ever an argument or in the output.
       for (const secret of [PASSPHRASE, 'dbsecret123']) {
         expect({ secret, inCalls: calls.join('\n').includes(secret), inOutput: result.out.includes(secret) }).toEqual({ secret, inCalls: false, inOutput: false });
