@@ -293,6 +293,7 @@ chain. It sends `Smartfleet/Web WebCheckOK` = 1 (all passed) or 0, with the serv
 Caddy has its certificates:
 
 ```bash
+dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
 install -m 0755 /srv/smartfleet/src/infrastructure/aws/web-check.sh /usr/local/sbin/sf-web-check
 install -m 0644 /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.service \
   /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.timer /etc/systemd/system/
@@ -311,10 +312,13 @@ Every other copy of the data (RDS backups, snapshots) is in this one AWS account
 18:30 UTC (23:30 in Pakistan) `offsite-dump.sh` dumps `smartfleet_prod`, encrypts it with the backup passphrase
 from Parameter Store (`/smartfleet/backup/PASSPHRASE`) and streams it to
 `s3://<ops bucket>/backups/smartfleet_prod-<UTC time>.dump.enc`, then puts a `.sha256` next to it. A dump without
-its `.sha256` is incomplete. Nothing unencrypted touches the disk. The server role may only add files under
-`backups/` (`iam/server-offsite-dump-policy.json`): it can't list, read or delete them. Install it once:
+its `.sha256` is incomplete. Nothing unencrypted touches the disk. The server role may only write under
+`backups/` (`iam/server-offsite-dump-policy.json`): it can't list, read or delete what is there, but it could
+overwrite a dump, and the bucket keeps the old version only 30 days. So the copies a break-in on the server
+can't reach are the lead's weekly download and the USB stick (`iam/README.md`). Install it once:
 
 ```bash
+dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
 install -m 0755 /srv/smartfleet/src/infrastructure/aws/offsite-dump.sh /usr/local/sbin/sf-offsite-dump
 install -m 0644 /srv/smartfleet/src/infrastructure/aws/systemd/sf-offsite-dump.service \
   /srv/smartfleet/src/infrastructure/aws/systemd/sf-offsite-dump.timer /etc/systemd/system/
@@ -400,7 +404,8 @@ cylinders with their stamps (or none): stock by count makes old labels and needs
   GitHub uses Run Command.
 - The APIs and Redis listen only on the internal Docker network `smartfleet`.
 - The server role covers Session Manager, the CloudWatch agent, the API logs, the pre-deploy RDS
-  snapshots, the web check's metric, and adding (only) the off-site dumps under `backups/` in the ops bucket.
+  snapshots, the web check's metric, and writing (only) the off-site dumps under `backups/` in the ops bucket
+  (no list, read or delete; an overwritten dump is kept 30 days, see `iam/README.md`).
   The containers can't use it: the server requires IMDSv2 with a hop limit of 1.
 - Each API reaches S3 with its own key pair, limited to `uploads/` in its own bucket.
 - The GitHub deploy role trusts only this repository's `staging` and `production` environments, and may

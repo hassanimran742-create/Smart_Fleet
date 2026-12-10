@@ -53,9 +53,12 @@ Attach these AWS managed policies, then add `server-role-policy.json` as an inli
 - The containers can't use it: the server requires IMDSv2 with a hop limit of 1, so a request from a
   container never reaches the metadata service. The API reaches S3 with its own key pair instead.
 - S3: only `s3:PutObject` under `backups/` in the ops bucket (`server-offsite-dump-policy.json`), for the weekly
-  encrypted database copy. The server can't list, read or delete what it wrote there, so a break-in on the server
-  can't destroy the copies (the bucket is versioned). The office website is built on the server, not fetched
-  from S3. An interrupted upload leaves parts the server can't abort (`s3:AbortMultipartUpload` isn't granted):
+  encrypted database copy. The server can't list, read or delete what it wrote there. It **can** overwrite a
+  dump under the same name (the names are in its journal): the bucket then keeps the old version, but only for
+  30 days (its lifecycle rule). So a break-in on the server could spoil the copies in the bucket; the copies it
+  can't reach are the lead's weekly download to `D:` and the owner's USB stick. Blocking overwrites (S3 Object
+  Lock on the ops bucket, or a bucket policy that allows only conditional writes) is possible later; it is
+  neither set up nor tested. The office website is built on the server, not fetched from S3. An interrupted upload leaves parts the server can't abort (`s3:AbortMultipartUpload` isn't granted):
   the bucket's lifecycle rule drops them after 7 days.
 - `rds:DescribeDBSnapshots` has `"Resource": "*"`. It is read-only, and `deploy.sh` calls it two ways: by
   snapshot name (the wait) and by database (the tidy-up). AWS doesn't document which ARN each form is

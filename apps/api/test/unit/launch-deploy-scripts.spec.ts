@@ -259,7 +259,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
     }
   });
 
-  it('C-S4 the timer runs the installed script every Saturday at 18:30 UTC; the role may only add files under backups/', () => {
+  it('C-S4 the timer runs the installed script every Saturday at 18:30 UTC; the role may only write under backups/', () => {
     const service = read('infrastructure', 'aws', 'systemd', 'sf-offsite-dump.service');
     const timer = read('infrastructure', 'aws', 'systemd', 'sf-offsite-dump.timer');
     expect(service).toMatch(/^Type=oneshot$/m);

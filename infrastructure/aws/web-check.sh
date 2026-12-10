@@ -16,6 +16,7 @@
 # Its log: journalctl -u sf-web-check. By hand: systemctl start sf-web-check.service
 #
 # Install (as root on the server; the units are in systemd/ next to this script):
+#   dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
 #   install -m 0755 /srv/smartfleet/src/infrastructure/aws/web-check.sh /usr/local/sbin/sf-web-check
 #   install -m 0644 /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.service \
 #     /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.timer /etc/systemd/system/

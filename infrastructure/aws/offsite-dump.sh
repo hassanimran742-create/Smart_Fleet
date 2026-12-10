@@ -13,12 +13,15 @@
 #      Step 8), worked out with aws sts get-caller-identity; OPS_BUCKET in deploy.env overrides it;
 #   4. only when every step succeeded, puts <that name>.sha256 next to it. A dump without its .sha256
 #      is incomplete: never restore from it.
-# Nothing unencrypted is written to disk. The server role may only add files under backups/ in the ops
-# bucket (iam/server-offsite-dump-policy.json): it can't list, read or delete them. The bucket keeps
-# overwritten and deleted versions 30 days and drops unfinished uploads after 7 (its lifecycle rule).
+# Nothing unencrypted is written to disk. The server role may only write under backups/ in the ops
+# bucket (iam/server-offsite-dump-policy.json): it can't list, read or delete what is there, but it could
+# overwrite a dump of the same name. The bucket keeps overwritten versions 30 days only and drops
+# unfinished uploads after 7 (its lifecycle rule), so the lead's weekly download is the copy a break-in on
+# the server can't reach (iam/README.md).
 # The log is in the journal: journalctl -u sf-offsite-dump
 #
 # Install (as root on the server; the units are in systemd/ next to this script):
+#   dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
 #   install -m 0755 /srv/smartfleet/src/infrastructure/aws/offsite-dump.sh /usr/local/sbin/sf-offsite-dump
 #   install -m 0644 /srv/smartfleet/src/infrastructure/aws/systemd/sf-offsite-dump.service \
 #     /srv/smartfleet/src/infrastructure/aws/systemd/sf-offsite-dump.timer /etc/systemd/system/

@@ -272,7 +272,7 @@ https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-new-instanc
 |---|---|---|---|
 | `smartfleet-files-prod` | live photos and day-end sheets | **Enable** | yes |
 | `smartfleet-files-staging` | test files | **Disable** | no |
-| `smartfleet-ops` | `backups/`: the weekly encrypted database copy (`offsite-dump.sh`; the server may only add files there). `app/` and `pilot/`: APKs and setup files on their way to the server, for minutes, through short-lived links (no SSH) | **Enable** | yes |
+| `smartfleet-ops` | `backups/`: the weekly encrypted database copy (`offsite-dump.sh`; the server may only write there, not list, read or delete). `app/` and `pilot/`: APKs and setup files on their way to the server, for minutes, through short-lived links (no SSH) | **Enable** | yes |
 
 For each bucket:
 1. Bucket namespace: choose the **account regional namespace**. The console adds
@@ -356,8 +356,9 @@ https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html
    bucket, for the weekly encrypted database copy (`offsite-dump.sh`). Check with the IAM policy simulator:
    `s3:PutObject` on `<ops bucket>/backups/x` is allowed, on `<ops bucket>/other/x` it is denied.
 
-The role can't touch the app's file buckets, and can only add files under `backups/` in the ops bucket: it
-can't list, read or delete them. Containers can't borrow it (Step 13).
+The role can't touch the app's file buckets, and can only write under `backups/` in the ops bucket: it can't
+list, read or delete what is there, but it could overwrite a dump (the bucket keeps the old version 30 days;
+`iam/README.md`). Containers can't borrow it (Step 13).
 
 Docs: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html
 
