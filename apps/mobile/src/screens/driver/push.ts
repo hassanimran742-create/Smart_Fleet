@@ -42,7 +42,8 @@ async function registerPushToken(): Promise<void> {
     await api.post('/push-tokens', { token, platform: Platform.OS });
     registeredToken = token;
   } catch {
-    // No push on this phone yet (the 0.1.0 APK has no FCM setup) or no signal: Today still polls.
+    // No push on this phone yet (the APK has no FCM setup and no Expo project id, so getting a token
+    // throws) or no signal: Today still polls.
   }
 }
 

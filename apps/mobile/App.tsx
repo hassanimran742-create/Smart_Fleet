@@ -39,6 +39,8 @@ const UPDATE_CHECK_TIMEOUT_MS = 3000;
  *
  * Cap the wait at 3 seconds: if Expo's CDN is slow or unreachable we fall back to the cached bundle
  * instead of leaving the user staring at a spinner.
+ *
+ * Today's builds have updates off (app.config.ts `updates.enabled: false`), so this returns at once.
  */
 async function maybeApplyUpdate(): Promise<void> {
   if (__DEV__) return; // dev builds don't use EAS Update
