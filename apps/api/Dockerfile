@@ -9,6 +9,8 @@ RUN npm install
 
 FROM node:20-alpine AS build
 WORKDIR /workspace
+# prisma generate looks for OpenSSL to pick the "native" engine; without it Prisma guesses 1.1.x.
+RUN apk add --no-cache openssl
 # tsc and nest build need more than V8's default heap on a 2 GB server; Node's docs suggest 1536 MB
 # there. This stage only: the running API gets its heap from docker-compose.aws.yml (NODE_OPTIONS).
 ENV NODE_OPTIONS=--max-old-space-size=1536
