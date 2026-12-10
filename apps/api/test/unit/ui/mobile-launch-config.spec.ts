@@ -264,3 +264,24 @@ describe('Phone apps: the office can switch the place search off without an app 
     );
   });
 });
+
+describe('Phone apps: each app has its own launcher icon', () => {
+  /** Width and height from a PNG's IHDR chunk. */
+  const pngSize = (file: string) => {
+    const bytes = fs.readFileSync(path.join(MOBILE, file));
+    expect(bytes.subarray(1, 4).toString('ascii')).toBe('PNG');
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  };
+
+  it.each([
+    ['distributor', 'shop', '#0F6CF0'],
+    ['driver', 'driver', '#12805A'],
+  ])('the %s app: its icon and adaptive icon, 1024 px PNGs', (variant, app, colour) => {
+    const config = loadConfig({ APP_VARIANT: variant });
+    expect(config.icon).toBe(`./assets/icon-${app}.png`);
+    expect(config.android?.adaptiveIcon).toEqual({ foregroundImage: `./assets/adaptive-icon-${app}.png`, backgroundColor: colour });
+    for (const file of [config.icon, config.android?.adaptiveIcon?.foregroundImage]) {
+      expect(pngSize(String(file))).toEqual({ width: 1024, height: 1024 });
+    }
+  });
+});

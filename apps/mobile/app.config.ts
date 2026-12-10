@@ -52,7 +52,10 @@ const config: ExpoConfig = {
   // updates are off. runtimeVersion stays (it follows `version`).
   runtimeVersion: { policy: 'appVersion' },
   updates: { enabled: false },
-  // icon omitted until real assets ship; Expo falls back to a default icon.
+  // Each app has its own launcher icon, so a phone with both shows them apart: a gas cylinder on blue
+  // (shop), a delivery truck on green (driver). Stand-ins drawn by scripts/make-icons.mjs until the owner
+  // gives real artwork (keep the file names and 1024 px size).
+  icon: isDriver ? './assets/icon-driver.png' : './assets/icon-shop.png',
   // A splash backgroundColor is required so the Android prebuild generates the
   // splashscreen_background color resource (without it, AAPT resource linking
   // fails: "resource color/splashscreen_background not found").
@@ -79,6 +82,11 @@ const config: ExpoConfig = {
   },
   android: {
     package: isDriver ? 'com.smartfleet.driver' : 'com.smartfleet.distributor',
+    // Android 8+ launchers draw the white shape on this colour, in the phone's own icon shape.
+    adaptiveIcon: {
+      foregroundImage: isDriver ? './assets/adaptive-icon-driver.png' : './assets/adaptive-icon-shop.png',
+      backgroundColor: isDriver ? '#12805A' : '#0F6CF0',
+    },
     permissions: [
       'CAMERA',
       'ACCESS_COARSE_LOCATION',
