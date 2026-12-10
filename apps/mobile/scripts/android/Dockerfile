@@ -1,5 +1,6 @@
 # Smart Fleet Android build box: one pinned toolchain for Expo SDK 51 / React Native 0.74.5.
-# Android only. Build it once (see README.md in this folder); build-apk.sh then makes signed APKs.
+# Android only. Build it once (see README.md in this folder); build-apk.sh then makes signed APKs in
+# two separate runs of this image: build (network on, no key) and sign (--network none, the one key).
 #
 # Pins (from node_modules/react-native/gradle/libs.versions.toml and the Expo SDK 51 template):
 #   Node 20 (base image by digest), JDK 17, Android platform 34, build-tools 34.0.0,
@@ -55,9 +56,12 @@ RUN mkdir -p /opt/sf/templates \
       "https://registry.npmjs.org/expo-template-bare-minimum/-/expo-template-bare-minimum-${EXPO_TEMPLATE_VERSION}.tgz" \
  && echo "${EXPO_TEMPLATE_SHA256}  $SF_EXPO_TEMPLATE" | sha256sum -c -
 
-# Last, so that editing the scripts rebuilds only this small layer.
-COPY build-apk.sh signing.gradle /opt/sf/
-RUN chmod 0755 /opt/sf/build-apk.sh && bash -n /opt/sf/build-apk.sh
+# Last, so that editing the script rebuilds only this small layer. Step 2 (sign) needs only
+# keytool (JDK) and zipalign, apksigner and aapt2 (build-tools 34.0.0). run-build.sh runs on the PC,
+# not in the box.
+COPY build-apk.sh /opt/sf/
+RUN chmod 0755 /opt/sf/build-apk.sh && bash -n /opt/sf/build-apk.sh \
+ && for tool in keytool zipalign apksigner aapt2 unzip; do command -v "$tool" > /dev/null || exit 1; done
 
 LABEL org.opencontainers.image.title="sf-android-builder" \
       org.opencontainers.image.description="Smart Fleet Android APK build box (Expo SDK 51, RN 0.74.5)"
