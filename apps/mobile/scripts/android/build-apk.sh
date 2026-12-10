@@ -7,7 +7,8 @@
 #                --expect-cert-sha256 <64 hex> [--rehearsal]
 #
 # Steps (any failure stops the build):
-#  1. check the inputs, and that the keystore holds the certificate given in --expect-cert-sha256;
+#  1. check the inputs: a production build is signed with the release key and a staging build
+#     with the staging key (both SHA-256s are pinned below), and the keystore holds that certificate;
 #  2. export exactly that COMMIT from the git repo mounted read-only at /repo into a clean folder,
 #     so nothing uncommitted can get into an APK;
 #  3. npm ci --ignore-scripts (the phone app needs no install scripts);
@@ -23,7 +24,7 @@
 #
 # --rehearsal: for proving the box on a commit that is not ready for release. Every check still
 #   runs and is reported, but a failed check does not stop the build; the files end in -REHEARSAL.
-#   Never hand out a -REHEARSAL APK.
+#   It takes a throwaway key only (never the release or staging key). Never hand out a -REHEARSAL APK.
 #
 # Environment (secrets come in as environment variables only, never in a file):
 #   SF_KEYSTORE_FILE, SF_KEYSTORE_PASSWORD, SF_KEY_ALIAS   required (signing.gradle); PKCS12 keystore
@@ -48,6 +49,11 @@ readonly GRADLE_DIST_SHA256='f8b4f4772d302c8ff580bc40d0f56e715de69b163546944f787
 readonly FORBIDDEN_IN_CONFIG=(u.expo.dev b4275b13-a37f-41e5-8d97-fbac62d1c25e 0edc05a5-2034-4838-a24a-62194d799503)
 # A server address that only works on the developer's PC.
 readonly FORBIDDEN_HOSTS=(localhost 127.0.0.1 10.0.2.2)
+# The certificate SHA-256 of our two keys (D:\smart-fleet\keys, made 2026-12-10). A certificate
+# fingerprint is public: every APK shows it. Each profile is signed with its own key, so a staging
+# APK can never install over a client's app. A new key means new values here and a rebuilt box.
+readonly RELEASE_CERT_SHA256=3E3F15A31A3ECAC41CD63DD1F5788A1C275C10D654244DE70F08E2F62CFDF340 # smartfleet-release.p12
+readonly STAGING_CERT_SHA256=5B82F1275979933AAD8D6999D883D8DF2F08E8A7DF1B4D680DBCACCDF37D4BA8 # smartfleet-staging.p12
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=${SF_REPO:-/repo}
@@ -109,6 +115,20 @@ fi
 EXPECT_CERT=$(printf '%s' "$EXPECT_CERT" | tr -d ': ' | tr 'a-f' 'A-F')
 [[ $EXPECT_CERT =~ ^[0-9A-F]{64}$ ]] ||
   die "--expect-cert-sha256 must be the SHA-256 of the signing certificate (64 hex digits, colons allowed)"
+if [ "$REHEARSAL" = 1 ]; then
+  # A rehearsal APK must never install over a real app: a throwaway key only.
+  [ "$EXPECT_CERT" != "$RELEASE_CERT_SHA256" ] && [ "$EXPECT_CERT" != "$STAGING_CERT_SHA256" ] ||
+    die "--rehearsal refuses the release and staging keys: sign a rehearsal with a throwaway key (README.md)"
+  KEY_NAME='a throwaway key (rehearsal)'
+elif [ "$PROFILE" = production ]; then
+  [ "$EXPECT_CERT" = "$RELEASE_CERT_SHA256" ] ||
+    die "--profile production is signed with the release key (smartfleet-release.p12, SHA-256 $RELEASE_CERT_SHA256), not $EXPECT_CERT"
+  KEY_NAME='the release key (smartfleet-release.p12)'
+else
+  [ "$EXPECT_CERT" = "$STAGING_CERT_SHA256" ] ||
+    die "--profile staging is signed with the staging key (smartfleet-staging.p12, SHA-256 $STAGING_CERT_SHA256), not $EXPECT_CERT"
+  KEY_NAME='the staging key (smartfleet-staging.p12)'
+fi
 [ -n "$TEMPLATE" ] && [ -f "$TEMPLATE" ] || die "SF_EXPO_TEMPLATE ($TEMPLATE) is missing: run this inside the build box image"
 [ -f "$SIGNING_GRADLE" ] || die "signing.gradle is missing next to this script"
 
@@ -409,7 +429,7 @@ APK_BYTES=$(stat -c %s "$OUT/$BASE.apk")
   echo "app:           $VARIANT, eas.json profile $VARIANT-$PROFILE"
   echo "version:       $EXPECT_VERSION (versionCode $EXPECT_CODE)"
   echo "server:        $EXPECT_API_URL"
-  echo "signer SHA256: $EXPECT_CERT"
+  echo "signer SHA256: $EXPECT_CERT, $KEY_NAME"
   echo "maps:          $MAPS"
   echo "rehearsal:     $([ "$REHEARSAL" = 1 ] && echo 'YES: not for release' || echo no)"
   echo "built (UTC):   $(date -u +%Y-%m-%dT%H:%M:%SZ), $SECONDS s"

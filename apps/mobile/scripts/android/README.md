@@ -32,6 +32,13 @@ committed code ──► Docker build box ──► <variant>-<version>-<sha7>.a
 
 The `.p12` extension matters: the repo's `.gitignore` ignores `*.p12` and `*.jks`.
 
+The keys' certificate fingerprints are public (every APK shows them). `build-apk.sh` pins the SHA-256s: a production build must be signed with the release key, a staging build with the staging key, and a rehearsal with neither.
+
+| Key | SHA-256 (pinned in `build-apk.sh`) | SHA-1 (for the Google Maps key restriction) |
+|---|---|---|
+| release | `3E:3F:15:A3:1A:3E:CA:C4:1C:D6:3D:D1:F5:78:8A:1C:27:5C:10:D6:54:24:4D:E7:0F:08:E2:F6:2C:FD:F3:40` | `7F:32:68:91:6D:AC:77:94:62:5E:40:78:D9:BB:2F:4A:F6:46:80:08` |
+| staging | `5B:82:F1:27:59:79:93:3A:AD:8D:69:99:D8:83:D8:DF:2F:08:E8:A7:DF:1B:4D:68:0D:BC:AC:CD:F3:7D:4B:A8` | `C9:22:A0:10:68:82:A5:75:3E:DA:C8:F4:66:96:A4:FF:CB:CD:6F:37` |
+
 **The box sees one key file, never the keys folder.** Code from npm packages runs during the build (Gradle plugins, Metro, babel), so it must not see the other key or any password file. Mount the file itself (`-v D:/smart-fleet/keys/smartfleet-release.p12:/keys/smartfleet-release.p12:ro`). The build stops if anything else is next to the key.
 
 ### Environment variables
@@ -48,6 +55,8 @@ The `.p12` extension matters: the repo's `.gitignore` ignores `*.p12` and `*.jks
 The script sets the rest itself: `APP_VARIANT`, `EXPO_PUBLIC_API_BASE_URL` and `EXPO_PUBLIC_ENV` from the `eas.json` profile `<variant>-<profile>`, plus `SF_NATIVE_BUILD=1`, `EXPO_OFFLINE=1` and `EXPO_NO_TELEMETRY=1`.
 
 ## Once: build the box and make the keys
+
+The two keys were made on 2026-12-10 (fingerprints above). The key commands below are for the record: a new key means putting its SHA-256 into `RELEASE_CERT_SHA256` or `STAGING_CERT_SHA256` in `build-apk.sh`, and rebuilding the box. Never replace the release key once an APK signed with it has been handed out.
 
 Use Git Bash. `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/keys`, `/out` and the like.
 
@@ -88,7 +97,7 @@ export MSYS_NO_PATHCONV=1
 cd /d/smart-fleet/Smart_Fleet
 SHA=$(git rev-parse HEAD)            # the commit to build; check `git status` is clean and pushed
 VERSION=1.0.0                        # must equal `version` in apps/mobile/app.config.ts
-PROD_CERT=<SHA-256 of smartfleet-release.p12>
+PROD_CERT=3E3F15A31A3ECAC41CD63DD1F5788A1C275C10D654244DE70F08E2F62CFDF340   # the release key
 mkdir -p /d/smart-fleet/releases/$VERSION
 
 read -rsp 'Release key password: ' SF_KEYSTORE_PASSWORD; echo; export SF_KEYSTORE_PASSWORD
@@ -114,7 +123,7 @@ unset SF_KEYSTORE_PASSWORD GOOGLE_MAPS_ANDROID_API_KEY
 - Mount the **main clone** `D:/smart-fleet/Smart_Fleet` at `/repo`, not a worktree. A worktree's `.git` points to a Windows path the box can't follow. Commits made in any worktree are in the main clone too.
 - Build the two apps one after the other, never at the same time (memory).
 
-**Staging APKs** (for the team's test phones): the same, with `--profile staging`, `--expect-api-url https://staging.smartfleetpk.com/api/v1`, the staging key file mounted instead (`-v D:/smart-fleet/keys/smartfleet-staging.p12:/keys/smartfleet-staging.p12:ro`), `SF_KEYSTORE_FILE=/keys/smartfleet-staging.p12`, `SF_KEY_ALIAS=smartfleet-staging`, the staging key's SHA-256 and its password. The files end in `-staging`.
+**Staging APKs** (for the team's test phones): the same, with `--profile staging`, `--expect-api-url https://staging.smartfleetpk.com/api/v1`, the staging key file mounted instead (`-v D:/smart-fleet/keys/smartfleet-staging.p12:/keys/smartfleet-staging.p12:ro`), `SF_KEYSTORE_FILE=/keys/smartfleet-staging.p12`, `SF_KEY_ALIAS=smartfleet-staging`, `--expect-cert-sha256` with the staging key's SHA-256, and its password. The files end in `-staging`. A staging build signed with the release key (or the other way round) stops at once.
 
 ## What comes out
 
@@ -131,6 +140,7 @@ In `/out` (`D:\smart-fleet\releases\<version>\`), for example for the driver app
 
 Before building:
 - nothing but the key file is next to it in the box (one key file mounted, not the keys folder);
+- the key matches the profile: production = the release key, staging = the staging key (SHA-256s pinned in `build-apk.sh`); a rehearsal refuses both;
 - the key in `SF_KEYSTORE_FILE` has the certificate given in `--expect-cert-sha256`;
 - the commit exists; `eas.json`'s profile sets the right `APP_VARIANT` and `EXPO_PUBLIC_ENV`, and an `https://` server address equal to `--expect-api-url` (a production build refuses a `staging` address, and the other way round);
 - the commit's app config has the expected version, package, variant and server address.
@@ -145,6 +155,17 @@ On the APK:
 ### Rehearsal
 
 `--rehearsal` builds a commit that is not ready for release, to prove the box works: every check runs and is reported, but a failed check doesn't stop the build, and the files end in `-REHEARSAL`. **Never hand out a `-REHEARSAL` APK.**
+
+A rehearsal takes a **throwaway key** only, never the release or staging key, so its APK can't install over a real app:
+
+```bash
+mkdir -p /d/smart-fleet/rehearsal-key
+winpty docker run --rm -it -v D:/smart-fleet/rehearsal-key:/k sf-android-builder:sdk51 \
+  keytool -genkeypair -storetype PKCS12 -keystore /k/throwaway.p12 -alias throwaway \
+    -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Smart Fleet rehearsal"
+```
+
+Then run the build as above with `-v D:/smart-fleet/rehearsal-key/throwaway.p12:/keys/throwaway.p12:ro`, `SF_KEYSTORE_FILE=/keys/throwaway.p12`, `SF_KEY_ALIAS=throwaway`, its SHA-256, `--rehearsal`, and a scratch folder at `/out` (not `releases`). Delete the key and its APKs afterwards.
 
 ## Time, memory, disk
 
@@ -170,5 +191,7 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `already exists` | A result with that name is already there; move it away. Released files are never overwritten. |
 | `keytool can't open alias` | Wrong password, file or alias. |
 | `holds more than the key` | The keys folder was mounted. Mount only the one key file (see the release command). |
+| `--profile ... is signed with the ... key` | Wrong key for the profile: production needs `smartfleet-release.p12`, staging `smartfleet-staging.p12`. |
+| `--rehearsal refuses the release and staging keys` | Make a throwaway key for the rehearsal (see Rehearsal). |
 | `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`). |
 | `NO GOOGLE MAPS KEY` banner | Not an error: the shop app is built without a map. Rebuild with the key to get the map. |
