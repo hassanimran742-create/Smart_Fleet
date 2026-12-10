@@ -365,16 +365,18 @@ Steps:
 2. Send the same request again with the header Authorization: Bearer garbage.
 3. Compare the body with the registry defaults in API_CONTRACT §6.
 4. As SA1, switch cylinders.shopRegistration.enabled off (with a reason); GET /api/v1/app/config; switch it on again and GET it.
+5. Do the same with places.search.enabled.
 
 Expect:
 
 - Both requests return 200 with a PublicAppConfig body and an X-Request-Id header. The bad token is ignored on this public route.
-- features: autoAssign false, transfers false, fuelRefills false, accessories false, support false, clientApp false, refills true, scanFlow true, confirmations false, dayEnd true, typedCylinderNumber true, languageSwitch false. scanFlow and typedCylinderNumber are true from Inc 2 and dayEnd from Inc 3; an Inc 1 build gives all three false.
+- features: autoAssign false, transfers false, fuelRefills false, accessories false, support false, clientApp false, refills true, scanFlow true, confirmations false, dayEnd true, typedCylinderNumber true, languageSwitch false, partialDelivery true, addCylinders true, placeSearch true. scanFlow and typedCylinderNumber are true from Inc 2 and dayEnd from Inc 3; an Inc 1 build gives all three false.
 - minVersion is { driver: "0.0.0", distributor: "0.0.0" }; orders is { maxCylindersPerOrder: 30, deliveryStartedAt: "FIRST_LOAD_SCAN" }; refill.maxCylinders is 30; day is { timezone: "Asia/Karachi", cutoffLocalTime: "03:00" }.
 - Money is sent as digit strings: topup.minPaisa "50000", topup.maxPaisa "5000000", topup.quickAmountsPaisa ["200000", "500000", "1000000"], wallet.lowBalancePaisa "100000". wallet.capPaisa is null. topup.checkingHours is { from: "09:00", to: "21:00" }.
 - support is { phone: null, whatsApp: null, hours: "9am–9pm" }; environment is "test"; training is false; links.updateUrl is null.
 - The body holds no non-public setting: no lockedRoles, otpLogin, onAmountMismatch, maxPendingPerDistributor, secondApproval, refill deliveryCost or deliveryStrategy, and no company account title or IBAN.
 - Step 4: features.addCylinders is false while the switch is off and true again after; features.partialDelivery stays true.
+- Step 5: features.placeSearch is false while the switch is off (the shop app hides its place search) and true again after.
 
 Spec: ADR-03; ADR-04; ADR-12; ADR-21; API_CONTRACT §1.1, §1.2, §5.2, §6, §7.1; API_CONTRACT §11.2, §11.8 · Test file: `apps/api/test/foundation/app-config.e2e-spec.ts`
 

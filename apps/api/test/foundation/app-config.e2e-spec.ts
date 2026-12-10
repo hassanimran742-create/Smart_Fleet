@@ -61,6 +61,8 @@ describeDb('foundation: public app config and the update gate', () => {
         // (`cylinders.shopRegistration.enabled`, on by default).
         partialDelivery: true,
         addCylinders: true,
+        // Launch: the shop app's place search (`places.search.enabled`, on by default).
+        placeSearch: true,
       });
       expect(body.minVersion).toEqual({ driver: '0.0.0', distributor: '0.0.0' });
       expect(body.orders).toEqual({ maxCylindersPerOrder: 30, deliveryStartedAt: 'FIRST_LOAD_SCAN' });
@@ -108,6 +110,24 @@ describeDb('foundation: public app config and the update gate', () => {
     }
     const on = await http().get('/api/v1/app/config').expect(200);
     expect(on.body.features.addCylinders).toBe(true);
+  });
+
+  it('FND-001 launch: features.placeSearch follows places.search.enabled, so search goes without an app update', async () => {
+    const set = (value: boolean) =>
+      http()
+        .patch('/api/v1/settings/places.search.enabled')
+        .set(authHeader(std.SA1.actor))
+        .send({ value, reason: 'OpenStreetMap asked us to stop' })
+        .expect(200);
+    try {
+      await set(false);
+      const off = await http().get('/api/v1/app/config').expect(200);
+      expect(off.body.features.placeSearch).toBe(false);
+    } finally {
+      await set(true);
+    }
+    const on = await http().get('/api/v1/app/config').expect(200);
+    expect(on.body.features.placeSearch).toBe(true);
   });
 
   it('FND-010 the app-version gate answers 426 below the minimum and compares versions as numbers', async () => {

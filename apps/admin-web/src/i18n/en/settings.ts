@@ -79,6 +79,8 @@ export const settings = {
     dayEnd: { enabled: 'Day-end sheet' },
     /** b1208 (cylinders §8.4). */
     cylinders: { shopRegistration: { enabled: 'Shops add cylinders' } },
+    /** Launch: the shop app's OpenStreetMap search. */
+    places: { search: { enabled: 'Shop app place search' } },
   },
 
   /** The line under a row, only where the label isn't enough (W38). */
@@ -119,6 +121,7 @@ export const settings = {
     day: { cutoffLocalTime: 'Change only when no day-end is waiting.' },
     /** b1208 (cylinders §8.4). */
     cylinders: { shopRegistration: { enabled: 'Shops add new cylinders by scanning in the app.' } },
+    places: { search: { enabled: 'Uses OpenStreetMap. Switch off only if they ask us to.' } },
     support: {
       phone: 'The apps call this for “Call office”. Empty hides it.',
       whatsApp: 'The apps open this in WhatsApp.',

@@ -98,6 +98,11 @@ export const customers = {
     noResultsNoMap: 'No places found. Try other words, or tap “Use my location” at the spot.',
     searchFailedNoMap: "Search isn't working. Tap “Use my location” at the spot.",
     locationFailedNoMap: "Couldn't find you. Try again, or search.",
+    /** With the place search switched off by the office (`features.placeSearch`), with and without the map. */
+    locationDeniedNoSearch: 'Allow location in phone settings, or tap the map.',
+    locationDeniedNoSearchNoMap: 'Allow location in phone settings.',
+    locationFailedNoSearch: "Couldn't find you. Try again, or tap the map.",
+    locationFailedNoSearchNoMap: "Couldn't find you. Try again.",
     useMyLocation: 'Use my location',
     locating: 'Finding your location…',
     locationDenied: 'Allow location in phone settings, or search.',
@@ -135,6 +140,8 @@ export const customers = {
   map: {
     unavailable: 'No map in this app',
     unavailableBody: 'Search for the place above, or tap “Use my location” at the spot.',
+    /** The same with the place search switched off (`features.placeSearch`). */
+    unavailableBodyNoSearch: 'Tap “Use my location” at the spot.',
     selected: '{{label}} · {{lat}}, {{lng}}',
     selectedDefault: 'Selected spot',
   },

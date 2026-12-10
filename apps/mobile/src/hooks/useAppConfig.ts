@@ -36,6 +36,8 @@ export const DEFAULT_APP_CONFIG: PublicAppConfig = {
     // b1208: absent from an older server, so off until the server says so (U-04, U-27.2).
     partialDelivery: false,
     addCylinders: false,
+    // On until the server says otherwise: an older server has no such switch, and the search worked there.
+    placeSearch: true,
   },
   topup: {
     minPaisa: '50000',

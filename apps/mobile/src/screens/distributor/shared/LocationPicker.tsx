@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import MapView, { MAPS_ENABLED, Marker, type MapPressEvent, type MarkerDragStartEndEvent } from '../../../components/AppMap';
 import * as Location from 'expo-location';
+import { useAppConfig } from '../../../hooks/useAppConfig';
 import { Button, colors, Field, Icon, layout, radius, sizes, space, Text } from '../../../ui';
 import { CostLine, roundPin, type CostPanelState, type Pin } from './CostPanel';
 import { PLACE_SEARCH_MIN_LENGTH, searchPlaces, type PlaceResult } from './places';
@@ -32,10 +33,13 @@ export interface LocationPickerProps {
  * and street) sit on the form, not here.
  *
  * The place search runs only when the user taps Search (or the keyboard's search key), never while
- * typing: the OSM Nominatim policy forbids searching as you type (places.ts).
+ * typing: the OSM Nominatim policy forbids searching as you type (places.ts). The office can switch it
+ * off without an app update (`places.search.enabled`, `features.placeSearch`): the search box goes.
  */
 export function LocationPicker({ pin, onPinChange, center, costState }: LocationPickerProps) {
   const { t } = useTranslation();
+  const { config } = useAppConfig();
+  const searchOn = config.features.placeSearch;
   const mapRef = useRef<MapView>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaceResult[]>([]);
@@ -145,50 +149,69 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
     }
   };
 
+  // The line names only the ways this app has: the search and the map can each be missing.
   const locateError =
     locate === 'denied'
-      ? t('customers.location.locationDenied')
+      ? t(
+          searchOn
+            ? 'customers.location.locationDenied'
+            : MAPS_ENABLED
+              ? 'customers.location.locationDeniedNoSearch'
+              : 'customers.location.locationDeniedNoSearchNoMap',
+        )
       : locate === 'failed'
-        ? t(MAPS_ENABLED ? 'customers.location.locationFailed' : 'customers.location.locationFailedNoMap')
+        ? t(
+            searchOn
+              ? MAPS_ENABLED
+                ? 'customers.location.locationFailed'
+                : 'customers.location.locationFailedNoMap'
+              : MAPS_ENABLED
+                ? 'customers.location.locationFailedNoSearch'
+                : 'customers.location.locationFailedNoSearchNoMap',
+          )
         : null;
 
   return (
     <View style={styles.wrap}>
-      <Field
-        leadingIcon="search"
-        value={query}
-        onChangeText={changeQuery}
-        placeholder={t('customers.location.searchPlaceholder')}
-        autoCapitalize="words"
-        returnKeyType="search"
-        onSubmitEditing={runSearch}
-        rightAction={canSearch ? { label: t('customers.location.searchAction'), onPress: runSearch } : undefined}
-        helper={searchState === 'searching' ? t('customers.location.searching') : undefined}
-      />
-      {searchState === 'done' && results.length === 0 ? (
-        <Text tone="secondary">{t(MAPS_ENABLED ? 'customers.location.noResults' : 'customers.location.noResultsNoMap')}</Text>
-      ) : null}
-      {searchState === 'failed' ? (
-        <Text tone="danger">{t(MAPS_ENABLED ? 'customers.location.searchFailed' : 'customers.location.searchFailedNoMap')}</Text>
-      ) : null}
-      {results.length > 0 ? (
-        <View style={styles.results}>
-          {results.map((place, index) => (
-            <Pressable
-              key={place.key}
-              onPress={() => pickPlace(place)}
-              accessibilityRole="button"
-              accessibilityLabel={place.name}
-              android_ripple={{ color: colors.ripple }}
-              style={[styles.result, index > 0 ? styles.resultDivider : null]}
-            >
-              <Icon name="map" size={20} tone="secondary" />
-              <Text numberOfLines={2} style={styles.flex}>
-                {place.name}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+      {searchOn ? (
+        <>
+          <Field
+            leadingIcon="search"
+            value={query}
+            onChangeText={changeQuery}
+            placeholder={t('customers.location.searchPlaceholder')}
+            autoCapitalize="words"
+            returnKeyType="search"
+            onSubmitEditing={runSearch}
+            rightAction={canSearch ? { label: t('customers.location.searchAction'), onPress: runSearch } : undefined}
+            helper={searchState === 'searching' ? t('customers.location.searching') : undefined}
+          />
+          {searchState === 'done' && results.length === 0 ? (
+            <Text tone="secondary">{t(MAPS_ENABLED ? 'customers.location.noResults' : 'customers.location.noResultsNoMap')}</Text>
+          ) : null}
+          {searchState === 'failed' ? (
+            <Text tone="danger">{t(MAPS_ENABLED ? 'customers.location.searchFailed' : 'customers.location.searchFailedNoMap')}</Text>
+          ) : null}
+          {results.length > 0 ? (
+            <View style={styles.results}>
+              {results.map((place, index) => (
+                <Pressable
+                  key={place.key}
+                  onPress={() => pickPlace(place)}
+                  accessibilityRole="button"
+                  accessibilityLabel={place.name}
+                  android_ripple={{ color: colors.ripple }}
+                  style={[styles.result, index > 0 ? styles.resultDivider : null]}
+                >
+                  <Icon name="map" size={20} tone="secondary" />
+                  <Text numberOfLines={2} style={styles.flex}>
+                    {place.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </>
       ) : null}
 
       <View style={styles.map}>

@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useAppConfig } from '../hooks/useAppConfig';
 import { colors, Icon, ltr, radius, space, Text } from '../ui';
 
 /**
@@ -41,6 +42,8 @@ export interface MapViewHandle {
 
 const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView({ style, children }, ref) {
   const { t } = useTranslation();
+  // The card names the search only while the office has it on (`features.placeSearch`).
+  const searchOn = useAppConfig().config.features.placeSearch;
   useImperativeHandle(ref, () => ({ animateToRegion: () => undefined }), []);
   return (
     <View style={[styles.card, style]}>
@@ -49,7 +52,7 @@ const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView({ style
         {t('customers.map.unavailable')}
       </Text>
       <Text variant="caption" tone="secondary" align="center">
-        {t('customers.map.unavailableBody')}
+        {t(searchOn ? 'customers.map.unavailableBody' : 'customers.map.unavailableBodyNoSearch')}
       </Text>
       {children}
     </View>

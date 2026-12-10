@@ -190,6 +190,10 @@ describe('b1208 contracts (BUILD_SPEC §3.1)', () => {
     expect(SETTING_KEYS[at('topup.secondApproval') + 1]).toBe('topup.proofRequired');
     expect(SETTING_KEYS[at('dayEnd.enabled') + 1]).toBe('cylinders.shopRegistration.enabled');
   });
+
+  it('launch: the place-search switch is the last setting', () => {
+    expect(SETTING_KEYS[SETTING_KEYS.length - 1]).toBe('places.search.enabled');
+  });
 });
 
 describe('settings', () => {

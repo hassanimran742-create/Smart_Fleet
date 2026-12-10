@@ -61,6 +61,8 @@ export const SETTING_KEYS = [
   'dayEnd.enabled',
   // b1208
   'cylinders.shopRegistration.enabled',
+  // Launch: the shop app's place search (OpenStreetMap Nominatim), switched off without an app update
+  'places.search.enabled',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -154,6 +156,12 @@ export interface SettingValueMap {
   'dayEnd.enabled': boolean;
   /** b1208: shops add new cylinders by scanning in the app (`features.addCylinders`). */
   'cylinders.shopRegistration.enabled': boolean;
+  /**
+   * The shop app's place search on the delivery-spot picker (`features.placeSearch`). It uses the public
+   * OpenStreetMap Nominatim service, whose policy asks that an app can stop using it without a software
+   * update. On by default.
+   */
+  'places.search.enabled': boolean;
 }
 
 export type SettingValue<K extends SettingKey> = SettingValueMap[K];
@@ -229,6 +237,8 @@ export interface PublicAppConfig {
     partialDelivery: boolean;
     /** b1208: `cylinders.shopRegistration.enabled` (shipped and on). */
     addCylinders: boolean;
+    /** `places.search.enabled`: the shop app shows its place search. An older server sends none: on. */
+    placeSearch: boolean;
   };
   topup: { minPaisa: Paisa; maxPaisa: Paisa; quickAmountsPaisa: Paisa[]; checkingHours: CheckingHours };
   wallet: { lowBalancePaisa: Paisa; capPaisa: Paisa | null };

@@ -176,6 +176,13 @@ export const FIELDS: readonly FieldDef[] = [
   },
   { key: 'topup.checkingHours', section: 'support', control: { kind: 'hours' }, description: 'descriptions.topup.checkingHours' },
   // Tech team
+  // The shop app's place search (OpenStreetMap): off only if OpenStreetMap asks; no app update needed.
+  {
+    key: 'places.search.enabled',
+    section: 'versions',
+    control: { kind: 'switch' },
+    description: 'descriptions.places.search.enabled',
+  },
   {
     key: 'app.minVersion.driver',
     section: 'versions',

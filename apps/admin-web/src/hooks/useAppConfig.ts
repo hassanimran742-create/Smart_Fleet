@@ -31,6 +31,7 @@ export const DEFAULT_APP_CONFIG: PublicAppConfig = {
     // b1208: absent from an older server, so off until the server says so (U-04, U-27.2).
     partialDelivery: false,
     addCylinders: false,
+    placeSearch: true,
   },
   topup: {
     minPaisa: '50000',

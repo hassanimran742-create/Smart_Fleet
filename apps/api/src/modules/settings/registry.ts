@@ -432,6 +432,11 @@ export const SETTINGS: SettingsRegistry = {
   // ---- b1208 (change 8) ----
   // Shops add new cylinders by scanning in the app (`features.addCylinders`); the office always can.
   'cylinders.shopRegistration.enabled': boolSetting('cylinders.shopRegistration.enabled', true, { public: true, editable: true, inc: 3 }),
+  // ---- Launch ----
+  // The shop app's place search (`features.placeSearch`), which uses OpenStreetMap's public Nominatim
+  // service. Its policy asks that an app can stop using it without a software update: this is that switch.
+  // Increment 1: the search shipped with the first Add client screen.
+  'places.search.enabled': boolSetting('places.search.enabled', true, { public: true, editable: true, inc: 1 }),
 };
 
 export function isSettingKey(key: string): key is SettingKey {

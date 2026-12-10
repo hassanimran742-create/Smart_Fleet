@@ -245,3 +245,22 @@ describe('Phone apps: place search only on a tap, at most once a second (OSM Nom
     expect(picker).not.toMatch(/DEBOUNCE|setTimeout\(\s*\(\)\s*=>\s*\{\s*searchPlaces/);
   });
 });
+
+describe('Phone apps: the office can switch the place search off without an app update', () => {
+  it('the shop app hides the search while features.placeSearch is off, and keeps it against an older server', () => {
+    const defaults = fs.readFileSync(path.join(MOBILE_SRC, 'hooks', 'useAppConfig.ts'), 'utf8');
+    // DEFAULT_APP_CONFIG, laid under every answer: an older server sends no placeSearch.
+    expect(/export const DEFAULT_APP_CONFIG[\s\S]*?features: \{[\s\S]*?\bplaceSearch: true,[\s\S]*?\n  \},/.test(defaults)).toBe(true);
+    const picker = fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'distributor', 'shared', 'LocationPicker.tsx'), 'utf8');
+    expect(picker).toMatch(/const searchOn = config\.features\.placeSearch;/);
+    // The search box and its results sit inside the switch.
+    const gated = /\{searchOn \? \(\n\s*<>([\s\S]*?)\n\s*<\/>\n\s*\) : null\}/.exec(picker)?.[1] ?? '';
+    expect(gated).toMatch(/<Field[\s\S]*onSubmitEditing=\{runSearch\}/);
+    expect(gated).toMatch(/results\.map\(/);
+    expect(picker.match(/<Field\b/g)).toHaveLength(1);
+    // The no-map card names the search only while it is on.
+    expect(fs.readFileSync(path.join(MOBILE_SRC, 'components', 'MapStub.tsx'), 'utf8')).toMatch(
+      /t\(searchOn \? 'customers\.map\.unavailableBody' : 'customers\.map\.unavailableBodyNoSearch'\)/,
+    );
+  });
+});

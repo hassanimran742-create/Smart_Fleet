@@ -560,7 +560,8 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the website spec W01–W49, with the lea
 | | Office hours (`support.hours`) | TextInput, placeholder "For example 9am–9pm" | "Shown next to the office phone." |
 | | Top-up checking hours (`topup.checkingHours`) | From / To time boxes | "Distributors see these hours in the app." |
 | Company account | Account name · Bank · IBAN [Copy IBAN] | read-only | "Only the tech team changes this, on the owner's request." |
-| Tech team | Lowest driver app version · Lowest distributor app version | version box, placeholder "For example 1.2.0" | "Older apps must update. Change only when the tech team asks." |
+| Tech team | [launch] Shop app place search (`places.search.enabled`) | Switch | "Uses OpenStreetMap. Switch off only if they ask us to." Off hides the place search in the shop app at once, without an app update |
+| | Lowest driver app version · Lowest distributor app version | version box, placeholder "For example 1.2.0" | "Older apps must update. Change only when the tech team asks." |
 
 - A feature that is off hides its navigation and routes, and the server refuses it. Driver fuel logs is the exception: it has no office screen to hide, and the Expenses fuel-log tab stays (§2.7).
 - Empty required fields say what to type: "Type the amount.", "Type the limit.", "Type a number.".

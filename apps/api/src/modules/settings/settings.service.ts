@@ -202,6 +202,7 @@ export class SettingsService {
         // b1208: a capability flag (the visit's "Done delivering" and Undo), true from this release (U-04).
         partialDelivery: true,
         addCylinders: shippedAndOn('cylinders.shopRegistration.enabled'),
+        placeSearch: v('places.search.enabled'),
       },
       topup: {
         minPaisa: toPaisaText(v('topup.minPaisa')),

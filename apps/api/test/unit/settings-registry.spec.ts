@@ -69,6 +69,8 @@ const CONTRACT: Record<SettingKey, { default: unknown; public: boolean; editable
   'dayEnd.enabled': { default: true, public: true, editable: true, inc: 3 },
   // b1208 (U-06): shops add cylinders, shipped and on.
   'cylinders.shopRegistration.enabled': { default: true, public: true, editable: true, inc: 3 },
+  // Launch: the shop app's place search (OpenStreetMap), on; the office can switch it off without an app update.
+  'places.search.enabled': { default: true, public: true, editable: true, inc: 1 },
 };
 
 function accepts(key: SettingKey, value: unknown): boolean {
@@ -133,6 +135,7 @@ describe('settings registry (API_CONTRACT §6)', () => {
     ['confirmation.autoSms', 'false'],
     ['confirmation.noAnswerAtTripEnd', 1],
     ['cylinders.shopRegistration.enabled', null],
+    ['places.search.enabled', 'off'],
   ])('refuses %s = %j', (key, value) => {
     expect(accepts(key, value)).toBe(false);
   });
@@ -314,8 +317,16 @@ describe('SettingsService', () => {
       // b1208 (U-04): a capability flag, and shops add cylinders (on by default).
       partialDelivery: true,
       addCylinders: true,
+      // Launch: the shop app's place search, on by default.
+      placeSearch: true,
     });
     expect(JSON.stringify(config)).not.toMatch(/accountTitle|iban|thresholdPaisa/);
+  });
+
+  it('reports the place-search switch as features.placeSearch', async () => {
+    const { service } = setup([{ key: 'places.search.enabled', value: false }]);
+    expect((await service.publicConfig()).features.placeSearch).toBe(false);
+    expect(isEditableOverApi('places.search.enabled')).toBe(true);
   });
 
   it('writes the row and the setting.update audit row {key, from, to} in one transaction', async () => {

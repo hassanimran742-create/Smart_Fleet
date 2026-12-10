@@ -142,6 +142,7 @@ const FORMATTERS: { readonly [K in SettingKey]: Formatter } = {
   'confirmation.smsReplies.enabled': onOff,
   'confirmation.noAnswerAtTripEnd': onOff,
   'cylinders.shopRegistration.enabled': onOff,
+  'places.search.enabled': onOff,
 };
 
 /** A value in words ("Rs 75,000", "On", "First load scan at the store"), or null when it has none. */
