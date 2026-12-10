@@ -86,9 +86,18 @@ jobs:
         run: npm test -- --passWithNoTests
       - name: DB tests (PostGIS and Redis services)
         working-directory: apps/api
+        # In 4 parts, one after another on the same database: all 200+ files in one Jest process run
+        # out of memory (a heap crash after about 70 files with Node's 2 GB default on an 8 GB machine).
         # --forceExit: the suites leave Redis and BullMQ connections open, so Jest never quits by itself.
         # On 2026-10-26 every test had finished after 17 minutes, then the job hung until GitHub's 6-hour cut-off.
-        run: npm run test:e2e -- --passWithNoTests --forceExit
+        run: |
+          failed=0
+          for part in 1 2 3 4; do
+            echo "::group::DB tests, part $part of 4"
+            npm run test:e2e -- --passWithNoTests --forceExit --shard=$part/4 || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
 
   admin-web:
     name: Admin web — typecheck + build
