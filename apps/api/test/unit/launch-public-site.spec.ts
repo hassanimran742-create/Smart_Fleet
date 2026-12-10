@@ -4,6 +4,7 @@
  * - "/" is the company page, "/app/" the Android download page; "/app" redirects there.
  * - Any path ending in .apk gets the APK content type through a NAMED matcher (`header *.apk` would set
  *   a header called "*.apk", and `/*.apk` never matches /app/shop.apk).
+ * - Both pages get a strict Content-Security-Policy, a Permissions-Policy and no Server header.
  * - deploy.sh copies the pages on live deploys only and never deletes or overwrites an APK.
  * - Old phones are sent to https://smartfleetpk.com/app/ (APP_UPDATE_URL).
  */
@@ -36,6 +37,22 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(apex).not.toMatch(/header \/?\*\.apk/);
     expect(apex).toMatch(/Strict-Transport-Security "max-age=31536000"/);
     expect(apex).toMatch(/^\tfile_server$/m);
+  });
+
+  it('C10 the bare domain sends a strict policy: only its own inline styles and images load, no framing, no Server header', () => {
+    expect(apex).toMatch(/^\t\tPermissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"$/m);
+    const csp = apex.match(/^\t\tContent-Security-Policy "([^"]*)"$/m)?.[1];
+    expect(csp?.split('; ')).toEqual([
+      "default-src 'none'",
+      "style-src 'unsafe-inline'",
+      "img-src 'self' data:",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ]);
+    expect(apex).toMatch(/^\t\t-Server$/m);
+    // check-caddy-site.sh asks the running Caddy for the same policy on / and /app/.
+    expect(read('infrastructure', 'aws', 'check-caddy-site.sh')).toMatch(/page_headers \/app\/ "\$csp" "\$perms" "\$server"/);
   });
 
   it('C10 compose mounts the site folder read-only into Caddy; the server makes the folder for the APKs', () => {

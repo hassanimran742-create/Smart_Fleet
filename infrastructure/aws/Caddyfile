@@ -143,11 +143,16 @@ smartfleetpk.com {
 	header /app/* Cache-Control "no-cache"
 	@apk path *.apk
 	header @apk Content-Type application/vnd.android.package-archive
+	# The pages run no script and load nothing from elsewhere (inline styles, a data: icon), so the policy
+	# allows only that: injected content on the page that serves the APKs can't load or send anything.
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
 	}
 	file_server
 }
