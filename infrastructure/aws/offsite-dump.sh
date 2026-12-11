@@ -97,6 +97,21 @@ passphrase=$(aws ssm get-parameter --region "$AWS_REGION" --name "$PASSPHRASE_PA
   --query Parameter.Value --output text) || refuse "could not read $PASSPHRASE_PARAMETER from Parameter Store"
 [ "${#passphrase}" -ge 32 ] || refuse "$PASSPHRASE_PARAMETER is shorter than 32 characters"
 
+# After a pause the server boots before the database: the function that makes the database follow the server
+# (infrastructure/aws/db-follows-server) starts it when the server starts, and RDS takes 5-15 minutes, sometimes
+# longer. This timer's catch-up run comes about a minute after boot, so wait (up to an hour by default) until the
+# database accepts connections. The address reaches pg_isready through its environment, as for pg_dump below.
+DB_WAIT_TRIES=${SF_DB_WAIT_TRIES:-60}
+DB_WAIT_SECONDS=${SF_DB_WAIT_SECONDS:-60}
+try=1
+until PGREADY_URL="$db_url" docker run --rm --log-driver none -e PGREADY_URL "$DUMP_IMAGE" \
+    sh -c 'exec pg_isready -q -t 10 -d "$PGREADY_URL"'; do
+  [ "$try" -lt "$DB_WAIT_TRIES" ] || refuse "the database did not accept connections after $DB_WAIT_TRIES tries; nothing was dumped"
+  say "the database is not up yet (try $try of $DB_WAIT_TRIES); waiting ${DB_WAIT_SECONDS}s"
+  sleep "$DB_WAIT_SECONDS"
+  try=$((try + 1))
+done
+
 NAME="smartfleet_prod-$(date -u +%Y%m%dT%H%M%SZ).dump.enc"
 DEST="s3://$OPS_BUCKET/backups/$NAME"
 WORK=$(mktemp -d)

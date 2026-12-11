@@ -43,4 +43,12 @@ async function bootstrap() {
   Logger.log(`CORS origins: ${origins.length > 0 ? origins.join(', ') : 'any (CORS_ORIGINS is not set)'}`, 'Bootstrap');
 }
 
-bootstrap();
+// A boot that fails (for example, the database is still starting after a pause: the database follows the server,
+// infrastructure/aws/db-follows-server) must end the process, so Docker restarts it until the database answers.
+// Without this, an error reporter that catches unhandled rejections (Sentry) could keep alive a process that never
+// listens, and Docker would never restart it.
+bootstrap().catch((error: unknown) => {
+  console.error('API boot failed:', error instanceof Error ? (error.stack ?? error.message) : String(error));
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 500).unref();
+});

@@ -151,7 +151,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
   const PASSPHRASE = 'f'.repeat(16) + '0123456789abcdef'.repeat(3);
   const BUCKET = 'smartfleet-ops-123456789012-ap-southeast-1-an';
   /** A server folder with deploy.env and .env.prod, and the stubs. */
-  function server(opts: { deployEnv?: string; envProd?: string; passphrase?: string; dockerExit?: number; account?: string } = {}) {
+  function server(opts: { deployEnv?: string; envProd?: string; passphrase?: string; dockerExit?: number; pgReadyExit?: number; account?: string } = {}) {
     const dir = scratch();
     fs.mkdirSync(`${dir}/base`);
     fs.writeFileSync(`${dir}/base/deploy.env`, opts.deployEnv ?? `DOMAIN=smartfleetpk.com\nAWS_REGION=ap-southeast-1\nOPS_BUCKET=${BUCKET}\n`);
@@ -163,6 +163,9 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       SMARTFLEET_BASE: `${dir}/base`,
       STUB_PASSPHRASE: opts.passphrase ?? PASSPHRASE,
       STUB_DOCKER_EXIT: String(opts.dockerExit ?? 0),
+      STUB_PGREADY_EXIT: String(opts.pgReadyExit ?? 0),
+      SF_DB_WAIT_TRIES: '2',
+      SF_DB_WAIT_SECONDS: '0',
       STUB_ACCOUNT: opts.account ?? '123456789012',
     });
     return { dir, run: () => bashWithEnv(`bash "${SCRIPT}"`, env), outputs: () => fs.readdirSync(`${dir}/out`).sort() };
@@ -190,8 +193,10 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
       expect(calls[0]).toBe(
         'aws ssm get-parameter --region ap-southeast-1 --name /smartfleet/backup/PASSPHRASE --with-decryption --query Parameter.Value --output text',
       );
+      // Then it waits until the database accepts connections (it starts after the server, after a pause).
+      expect(calls[1]).toBe('docker run --rm --log-driver none -e PGREADY_URL postgres:16-alpine sh -c exec pg_isready -q -t 10 -d "$PGREADY_URL"');
       // pg_dump and the upload are two ends of one pipeline: they start together, so either logs first.
-      expect(calls.slice(1, 3).sort()).toEqual(
+      expect(calls.slice(2, 4).sort()).toEqual(
         [
           // --log-driver none: Docker keeps no log file copy of the dump (unencrypted) on the server's disk.
           'docker run --rm --log-driver none -e PGDUMP_URL postgres:16-alpine sh -c exec pg_dump --format=custom --compress=6 --dbname="$PGDUMP_URL"',
@@ -199,7 +204,7 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
         ].sort(),
       );
       // The checksum goes last, after the pipeline succeeded.
-      expect(calls.slice(3)).toEqual([`aws s3 cp - s3://${BUCKET}/backups/${name}.sha256 --region ap-southeast-1 --only-show-errors`]);
+      expect(calls.slice(4)).toEqual([`aws s3 cp - s3://${BUCKET}/backups/${name}.sha256 --region ap-southeast-1 --only-show-errors`]);
       // Neither secret is ever an argument or in the output.
       for (const secret of [PASSPHRASE, 'dbsecret123']) {
         expect({ secret, inCalls: calls.join('\n').includes(secret), inOutput: result.out.includes(secret) }).toEqual({ secret, inCalls: false, inOutput: false });
@@ -223,6 +228,20 @@ describe('launch C-S4 offsite-dump.sh: the weekly encrypted copy of the live dat
         'aws ssm get-parameter --region ap-southeast-1 --name /smartfleet/backup/PASSPHRASE --with-decryption --query Parameter.Value --output text',
       ]);
       expect(calls.filter((call) => call.startsWith('aws s3 cp - s3://smartfleet-ops-210987654321-ap-southeast-1-an/backups/smartfleet_prod-'))).toHaveLength(2);
+    } finally {
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+
+  withBash('C-S4 waits for the database, and refuses without dumping when it never answers', () => {
+    const s = server({ pgReadyExit: 2 });
+    try {
+      const result = s.run();
+      expect({ code: result.code, refused: result.out.includes('REFUSED: the database did not accept connections after 2 tries') }).toEqual({ code: 1, refused: true });
+      expect(result.out).toContain('the database is not up yet (try 1 of 2)');
+      const calls = stubCalls(s.dir);
+      expect(calls.filter((call) => call.includes('pg_isready'))).toHaveLength(2);
+      expect(calls.filter((call) => call.includes('pg_dump') || call.startsWith('aws s3 cp'))).toEqual([]);
     } finally {
       fs.rmSync(s.dir, { recursive: true, force: true });
     }
