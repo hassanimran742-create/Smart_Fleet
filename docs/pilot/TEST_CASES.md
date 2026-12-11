@@ -9412,7 +9412,7 @@ Steps:
 Expect:
 
 - Step 1: no "Sharing your location" notification: nothing runs in the background without a trip.
-- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Android asks nothing here (the notification question came at sign-in), never "Allow all the time".
+- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Android asks nothing here (on Android 13 and newer the notification question comes at sign-in), never "Allow all the time".
 - Step 3: Kashif's dot on the office's map moves along the way, about every 15 to 30 seconds, while Google Maps is on screen. DA's card shows him moving.
 - Step 4: the dot keeps moving for the first minutes with the screen off. After a few minutes Android's Doze may hold the reports: the dot then jumps every 5 to 15 minutes, each time to the right place, and DA's card may hide in between. Note what you see, with the brand and Android version.
 - Step 5: the dot keeps moving during the call or WhatsApp.
