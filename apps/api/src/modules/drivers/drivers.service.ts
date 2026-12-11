@@ -24,6 +24,7 @@ import { SessionCheckService } from '../auth/session-check.service';
 import { assertVansEmptyForDriverChange } from '../custody/van';
 import { FilesService } from '../files/files.service';
 import { CnicVault } from '../users/cnic-vault.service';
+import { onTheRoad } from './on-the-road';
 import { openRunBlockingVanChange, openRunRefusal } from './open-runs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -312,11 +313,20 @@ export class DriversService {
     return this.viewOf(id, audience);
   }
 
-  /** `PATCH /drivers/:id/location` (DRIVER exact, own id only; another id is 404). */
-  async updateLocation(caller: AuthContext, id: string, lat: number, lng: number): Promise<{ ok: true; zoneId: string | null }> {
+  /**
+   * `PATCH /drivers/:id/location` (DRIVER exact, own id only; another id is 404). [launch] `share` says whether
+   * the driver is still on the road for work ({@link onTheRoad}): the driver app stops sharing its location in
+   * the background when it is false.
+   */
+  async updateLocation(
+    caller: AuthContext,
+    id: string,
+    lat: number,
+    lng: number,
+  ): Promise<{ ok: true; zoneId: string | null; share: boolean }> {
     this.assertSelf(caller, id);
     const zoneId = await this.applyLocation(id, lat, lng);
-    return { ok: true, zoneId };
+    return { ok: true, zoneId, share: await onTheRoad(this.prisma, id) };
   }
 
   /** `PATCH /drivers/:id/online` (DRIVER exact, own id only; another id is 404). */

@@ -1,13 +1,18 @@
 /**
  * The `/drivers` socket (API_CONTRACT §7.14): SEC-015, SEC-016 and [launch] DRV-078 (a position reported
- * over HTTP, as the driver app does while it is off screen, reaches the office's live map).
+ * over HTTP, as the driver app does while it is off screen, reaches the office's live map) and DRV-079 (its
+ * answer says whether the driver is still on the road, so the phone stops sharing when the work is over).
  */
 import type { INestApplication } from '@nestjs/common';
+import { CylinderState, FillingOrderStatus, TripStatus } from '@prisma/client';
 import { createTestApp } from '../helpers/app';
 import { authHeader, signAccessToken } from '../helpers/auth';
 import { getTestPrisma, resetDb } from '../helpers/db';
 import { describeDb } from '../helpers/describe-db';
+import type { TestDriver } from '../helpers/factories';
 import { http } from '../helpers/http';
+import { advanceRefill, createRefill, fillForRefill, pickUpForRefill, receiveForRefill } from '../helpers/refills';
+import { createTrip, registerCylinders } from '../helpers/runs';
 import { createStandardData, type StandardData } from '../helpers/standard-data';
 import { DriversService } from '../../src/modules/drivers/drivers.service';
 import { advanceClock, connectDrivers, emitWithAck, listen, pause, type SocketEvents, APP_BOOT_TIMEOUT_MS, TEST_TIMEOUT_MS } from './security-helpers';
@@ -183,6 +188,56 @@ describeDb('drivers socket', () => {
     await pause(300);
     expect(heard()).toHaveLength(3);
     expect([dr1, dr2].every((client) => !client.events.some((e) => e.event === 'driver:location'))).toBe(true);
+  });
+
+  it('DRV-079 the answer to an HTTP position says whether the driver is still on the road: a trip in progress or a refill out, for 12 hours at most', async () => {
+    const report = async (driver: TestDriver = std.DR1) =>
+      (await http(app).patch(`/api/v1/drivers/${driver.id}/location`).set(authHeader(driver.actor)).send({ lat: 31.52, lng: 74.22 }).expect(200))
+        .body as { ok: boolean; zoneId: string | null; share: boolean };
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+
+    // Step 1: no run: nothing to share in the background.
+    expect(await report()).toEqual({ ok: true, zoneId: std.zones.North.id, share: false });
+
+    // Step 2: a trip in progress, for its own driver only.
+    const trip = await createTrip({ driver: std.DR1, distributor: std.DA, status: TripStatus.IN_PROGRESS });
+    expect((await report()).share).toBe(true);
+    expect((await report(std.DR2)).share).toBe(false);
+    // Step 3: 11 hours after its start it still counts; 13 hours after, no longer. Finished or aborted: no.
+    await db().trip.update({ where: { id: trip.id }, data: { startedAt: hoursAgo(11) } });
+    expect((await report()).share).toBe(true);
+    await db().trip.update({ where: { id: trip.id }, data: { startedAt: hoursAgo(13) } });
+    expect((await report()).share).toBe(false);
+    for (const status of [TripStatus.COMPLETED, TripStatus.ABORTED]) {
+      await db().trip.update({ where: { id: trip.id }, data: { status, startedAt: new Date() } });
+      expect({ status, share: (await report()).share }).toEqual({ status, share: false });
+    }
+
+    // Step 4: a refill: picking up in the store, no; from "Leave store" until the store receives a cylinder
+    // back, yes; one received (back at the store), no.
+    const empties = await registerCylinders({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, count: 2, state: CylinderState.EMPTY });
+    const refill = await createRefill({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, requestedCount: 2, assignTo: std.DR1 });
+    await pickUpForRefill({ refill, driver: std.DR1, cylinders: empties });
+    expect((await report()).share).toBe(false);
+    await advanceRefill(refill, FillingOrderStatus.EMPTIES_PICKED);
+    expect((await report()).share).toBe(true);
+    await fillForRefill({ refill, driver: std.DR1, cylinders: empties });
+    expect((await report()).share).toBe(true);
+    await advanceRefill(refill, FillingOrderStatus.FILLED);
+    expect((await report()).share).toBe(true);
+    expect((await report(std.DR2)).share).toBe(false);
+    await receiveForRefill({ refill, shop: std.DA, cylinders: [empties[0]] });
+    expect((await report()).share).toBe(false);
+
+    // Step 5: a refill coming back whose first pickup was 13 hours ago (the shop never scanned it in): no; 11 hours: yes.
+    const more = await registerCylinders({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, count: 1, state: CylinderState.EMPTY });
+    const late = await createRefill({ distributor: std.DA, cylinderTypeId: std.sizes.kg11_8, requestedCount: 1, assignTo: std.DR1 });
+    await pickUpForRefill({ refill: late, driver: std.DR1, cylinders: more });
+    await advanceRefill(late, FillingOrderStatus.FILLED);
+    await db().fillingOrder.update({ where: { id: late.id }, data: { pickedUpAt: hoursAgo(13) } });
+    expect((await report()).share).toBe(false);
+    await db().fillingOrder.update({ where: { id: late.id }, data: { pickedUpAt: hoursAgo(11) } });
+    expect((await report()).share).toBe(true);
   });
 
   it('SEC-016 an online:set that arrives too soon is applied when the 5-second window ends', async () => {

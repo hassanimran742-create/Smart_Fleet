@@ -52,7 +52,10 @@ export class DriversController {
     return this.drivers.create(actor, body);
   }
 
-  /** [launch] Stored, then relayed to the office's live map (DriversGateway.relayLocation). */
+  /**
+   * [launch] Stored, then relayed to the office's live map (DriversGateway.relayLocation). The answer's `share`
+   * tells the driver app whether to keep sharing in the background (on-the-road.ts).
+   */
   @ExactRoles(UserRole.DRIVER)
   @Patch(':id/location')
   async updateLocation(
