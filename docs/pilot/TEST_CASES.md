@@ -9374,7 +9374,7 @@ Expect:
 - Step 10: the dot stops moving: nothing is shared in the background between trips. DA's card is gone (X1 is delivered).
 - Step 11: Off duty: the notification goes at once and the dot stops. On duty again (the trip still in progress): it comes back. Sign out: it goes and the dot stops.
 - Step 12: "Allow only while using the app" is chosen; "Allow all the time" is not offered.
-- Step 13: during the trip LocationTaskService shows isForeground=true with foregroundServiceType location (0x00000008); after it, there is no LocationTaskService.
+- Step 13: during the trip LocationTaskService shows isForeground=true with foregroundServiceType location (0x00000008). After it, the service is no longer in the foreground: isForeground=false, and no "Sharing your location" notification. It may still be listed, bound to the app (expo-location never unbinds it): that is expected, not a failure.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.6 (GET /orders/:id/tracking), §7.14 (positions over HTTP)
 
