@@ -463,6 +463,21 @@ describe('Phone apps: the office can switch the place search off without an app 
   });
 });
 
+describe('CUS-020 Phone apps: the place search credits OpenStreetMap under its results (OSM Nominatim policy)', () => {
+  it('CUS-020 "© OpenStreetMap contributors" shows right under the listed places, whenever places are listed', () => {
+    const picker = fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'distributor', 'shared', 'LocationPicker.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    // What shows while places are listed: the list, then the credit after its last row.
+    const listed = /\{results\.length > 0 \? \(\n([\s\S]*?)\n\s*\) : null\}/.exec(picker)?.[1] ?? '';
+    expect(listed).toMatch(/results\.map\(/);
+    expect(listed).toMatch(/<Text variant="caption" tone="secondary">\n\s*\{t\('customers\.location\.osmCredit'\)\}\n\s*<\/Text>/);
+    expect(listed.indexOf("t('customers.location.osmCredit')")).toBeGreaterThan(listed.lastIndexOf('</Pressable>'));
+    expect(picker.match(/customers\.location\.osmCredit/g)).toHaveLength(1);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { customers } = require(path.join(MOBILE_SRC, 'i18n', 'en', 'customers.ts')) as typeof import('../../../../mobile/src/i18n/en/customers');
+    expect(customers.location.osmCredit).toBe('© OpenStreetMap contributors');
+  });
+});
+
 describe('Phone apps: each app has its own launcher icon', () => {
   /** Width and height from a PNG's IHDR chunk. */
   const pngSize = (file: string) => {

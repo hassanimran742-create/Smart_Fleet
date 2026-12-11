@@ -193,22 +193,28 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
             <Text tone="danger">{t(MAPS_ENABLED ? 'customers.location.searchFailed' : 'customers.location.searchFailedNoMap')}</Text>
           ) : null}
           {results.length > 0 ? (
-            <View style={styles.results}>
-              {results.map((place, index) => (
-                <Pressable
-                  key={place.key}
-                  onPress={() => pickPlace(place)}
-                  accessibilityRole="button"
-                  accessibilityLabel={place.name}
-                  android_ripple={{ color: colors.ripple }}
-                  style={[styles.result, index > 0 ? styles.resultDivider : null]}
-                >
-                  <Icon name="map" size={20} tone="secondary" />
-                  <Text numberOfLines={2} style={styles.flex}>
-                    {place.name}
-                  </Text>
-                </Pressable>
-              ))}
+            <View style={styles.resultsBlock}>
+              <View style={styles.results}>
+                {results.map((place, index) => (
+                  <Pressable
+                    key={place.key}
+                    onPress={() => pickPlace(place)}
+                    accessibilityRole="button"
+                    accessibilityLabel={place.name}
+                    android_ripple={{ color: colors.ripple }}
+                    style={[styles.result, index > 0 ? styles.resultDivider : null]}
+                  >
+                    <Icon name="map" size={20} tone="secondary" />
+                    <Text numberOfLines={2} style={styles.flex}>
+                      {place.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {/* [launch] The places come from OpenStreetMap: Nominatim's usage policy asks for this credit. */}
+              <Text variant="caption" tone="secondary">
+                {t('customers.location.osmCredit')}
+              </Text>
             </View>
           ) : null}
         </>
@@ -261,6 +267,8 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
 
 const styles = StyleSheet.create({
   wrap: { gap: space.md },
+  // The place list and, right under it, the OpenStreetMap credit.
+  resultsBlock: { gap: space.xs },
   results: {
     borderRadius: radius.md,
     borderWidth: 1,

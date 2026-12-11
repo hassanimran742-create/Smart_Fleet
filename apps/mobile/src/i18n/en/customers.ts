@@ -92,6 +92,11 @@ export const customers = {
     /** The button inside the search box: the search runs only on this tap (OSM's rule). */
     searchAction: 'Search',
     searching: 'Searching…',
+    /**
+     * [launch] Under the listed places: they come from OpenStreetMap (Nominatim), whose usage policy asks for
+     * this credit. The usual English words; keep them as they are.
+     */
+    osmCredit: '© OpenStreetMap contributors',
     noResults: 'No places found. Tap the map instead.',
     searchFailed: "Search isn't working. Tap the map instead.",
     /** The same three lines in an app built without the map (components/AppMap.tsx). */
