@@ -1,6 +1,6 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-12-10 · **Cases:** 727 (P1 329 · P2 356 · P3 42) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-11 · **Cases:** 732 (P1 331 · P2 359 · P3 42) · **Branch:** `pilot/happy-path`
 
 These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
@@ -13,13 +13,13 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
 - [What changed on 8 Dec 2026](#what-changed-on-8-dec-2026)
 - Cases by area:
   - [FND · Platform foundations](#fnd--platform-foundations) (46)
-  - [SEC · Security and roles](#sec--security-and-roles) (41)
+  - [SEC · Security and roles](#sec--security-and-roles) (42)
   - [WAL · Wallet and history](#wal--wallet-and-history) (26)
   - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (39)
   - [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) (20)
   - [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) (30)
   - [CUS · Customers and zones](#cus--customers-and-zones) (20)
-  - [ORD · Order lifecycle](#ord--order-lifecycle) (22)
+  - [ORD · Order lifecycle](#ord--order-lifecycle) (24)
   - [ASG · Assignment and trips](#asg--assignment-and-trips) (17)
   - [EXP · Expenses](#exp--expenses) (19)
   - [OFF · Office website](#off--office-website) (27)
@@ -30,10 +30,10 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
   - [CNF · Customer confirmation page](#cnf--customer-confirmation-page) (63)
   - [CAS · Cases](#cas--cases) (21)
   - [MSG · Messaging](#msg--messaging) (36)
-  - [REF · Refills](#ref--refills) (34)
+  - [REF · Refills](#ref--refills) (35)
   - [DAY · Day-end Excel](#day--day-end-excel) (28)
   - [SET · Pilot setup and reset](#set--pilot-setup-and-reset) (15)
-  - [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) (37)
+  - [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) (38)
   - [MIG · Migrations and data safety](#mig--migrations-and-data-safety) (25)
   - [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) (20)
 - [Traceability](#traceability)
@@ -284,13 +284,13 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | Area | Cases | P1 | P2 | P3 | Inc 1 | Inc 2 | Inc 3 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [FND · Platform foundations](#fnd--platform-foundations) | 46 | 15 | 27 | 4 | 40 | 5 | 1 |
-| [SEC · Security and roles](#sec--security-and-roles) | 41 | 31 | 10 | 0 | 39 | 1 | 1 |
+| [SEC · Security and roles](#sec--security-and-roles) | 42 | 32 | 10 | 0 | 40 | 1 | 1 |
 | [WAL · Wallet and history](#wal--wallet-and-history) | 26 | 13 | 11 | 2 | 26 | 0 | 0 |
 | [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 39 | 21 | 17 | 1 | 39 | 0 | 0 |
 | [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) | 20 | 14 | 5 | 1 | 20 | 0 | 0 |
 | [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) | 30 | 20 | 9 | 1 | 27 | 2 | 1 |
 | [CUS · Customers and zones](#cus--customers-and-zones) | 20 | 5 | 14 | 1 | 14 | 6 | 0 |
-| [ORD · Order lifecycle](#ord--order-lifecycle) | 22 | 7 | 14 | 1 | 21 | 1 | 0 |
+| [ORD · Order lifecycle](#ord--order-lifecycle) | 24 | 8 | 15 | 1 | 23 | 1 | 0 |
 | [ASG · Assignment and trips](#asg--assignment-and-trips) | 17 | 10 | 7 | 0 | 12 | 5 | 0 |
 | [EXP · Expenses](#exp--expenses) | 19 | 3 | 16 | 0 | 19 | 0 | 0 |
 | [OFF · Office website](#off--office-website) | 27 | 4 | 20 | 3 | 19 | 8 | 0 |
@@ -301,35 +301,35 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [CNF · Customer confirmation page](#cnf--customer-confirmation-page) | 63 | 18 | 41 | 4 | 0 | 63 | 0 |
 | [CAS · Cases](#cas--cases) | 21 | 5 | 16 | 0 | 0 | 21 | 0 |
 | [MSG · Messaging](#msg--messaging) | 36 | 10 | 26 | 0 | 0 | 36 | 0 |
-| [REF · Refills](#ref--refills) | 34 | 15 | 19 | 0 | 12 | 0 | 22 |
+| [REF · Refills](#ref--refills) | 35 | 15 | 20 | 0 | 12 | 0 | 23 |
 | [DAY · Day-end Excel](#day--day-end-excel) | 28 | 16 | 10 | 2 | 0 | 0 | 28 |
 | [SET · Pilot setup and reset](#set--pilot-setup-and-reset) | 15 | 10 | 4 | 1 | 2 | 0 | 13 |
-| [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 37 | 1 | 29 | 7 | 30 | 6 | 1 |
+| [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 38 | 1 | 30 | 7 | 31 | 6 | 1 |
 | [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **727** | **329** | **356** | **42** | **349** | **282** | **96** |
+| **Total** | **732** | **331** | **359** | **42** | **353** | **282** | **97** |
 
 ### Cases by type
 
 | Type | Who runs it | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
 | AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 86 | 20 | 52 | 14 |
-| AUTO-API | Developers and CI: HTTP against a real test database | 470 | 268 | 191 | 11 |
-| MAN-SHOP | A tester with the shop app on a phone | 62 | 15 | 42 | 5 |
+| AUTO-API | Developers and CI: HTTP against a real test database | 473 | 270 | 192 | 11 |
+| MAN-SHOP | A tester with the shop app on a phone | 64 | 15 | 44 | 5 |
 | MAN-DRIVER | A tester with the driver app on a phone | 33 | 8 | 21 | 4 |
 | MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
 | MAN-OPS | Engineering or operations: bank app, command line, server or database | 12 | 9 | 3 | 0 |
-| **Total** |  | **727** | **329** | **356** | **42** |
+| **Total** |  | **732** | **331** | **359** | **42** |
 
 ### Cases by increment
 
 | Increment | What it covers | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| Inc 1 | Foundations, money and expenses | 349 | 165 | 166 | 18 |
+| Inc 1 | Foundations, money and expenses | 353 | 167 | 168 | 18 |
 | Inc 2 | Driver flow on scans, store receive and customer confirmation | 282 | 108 | 154 | 20 |
-| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 96 | 56 | 36 | 4 |
-| **Total** |  | **727** | **329** | **356** | **42** |
+| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 97 | 56 | 37 | 4 |
+| **Total** |  | **732** | **331** | **359** | **42** |
 
 ## What changed on 8 Dec 2026
 
@@ -1439,7 +1439,7 @@ Note: Batch 2026-12-08, change 8. The old number helpers (formatNo, parseCylinde
 
 ## SEC · Security and roles
 
-Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts, and [launch] no app screen other apps can open. 41 cases: P1 31 · P2 10 · P3 0.
+Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts, and [launch] no app screen other apps can open and which drivers a shop sees. 42 cases: P1 32 · P2 10 · P3 0.
 
 ### SEC-001 · A distributor signs in with the phone typed in any normal form
 
@@ -1691,7 +1691,7 @@ Before: X1 placed by DA (balance Rs 4,750) and assigned to DR1 (trip planned). A
 
 Steps:
 
-1. As SA1, call: POST /orders (X2 body for C2), POST /orders/quote, POST /payments/topup-requests, POST /clients, GET /wallet, GET /wallet/statement, GET /ledger/balance, GET /distributor/home, GET /distributors/me, POST /filling-orders, DELETE /clients/\<C1>/contacts/\<any id> and POST /payments/\<any id>/proof.
+1. As SA1, call: POST /orders (X2 body for C2), POST /orders/quote, POST /payments/topup-requests, POST /clients, GET /wallet, GET /wallet/statement, GET /ledger/balance, GET /distributor/home, GET /distributor/drivers, GET /distributors/me, POST /filling-orders, DELETE /clients/\<C1>/contacts/\<any id> and POST /payments/\<any id>/proof.
 2. As SA1, call: POST /custody/scan { qrCode: "AG-C0001", eventType: "SCAN_OUT", tripId: DR1's trip }, PATCH /drivers/\<DR1>/location and GET /trips/mine.
 3. As SA1, PATCH /orders/\<X1>/status with { status: "DELIVERED" }.
 
@@ -1701,7 +1701,7 @@ Expect:
 - Step 3: 400 ORDER_USE_MANUAL_DELIVERY, message: Use "Mark delivered by office" for this.
 - Nothing changed: DA balance Rs 4,750; no new order, top-up request, customer or refill; AG-C0001 still in the store; X1 still assigned and not delivered; DR1's location unchanged.
 
-Spec: ADR-02; API_CONTRACT §3.1 (@ExactRoles), §7.2, §7.3 (GET /distributor/home), §7.4, §7.6 (status table), §7.7 (POST /custody/scan), §7.8, §7.9, §7.11 · Test file: `apps/api/test/security/roles.e2e-spec.ts`
+Spec: ADR-02; API_CONTRACT §3.1 (@ExactRoles), §7.2, §7.3 (GET /distributor/home, GET /distributor/drivers), §7.4, §7.6 (status table), §7.7 (POST /custody/scan), §7.8, §7.9, §7.11 · Test file: `apps/api/test/security/roles.e2e-spec.ts`
 
 Note: Routes the office may also use (cancel, fail) let SA1 through by design and are tested in the orders area.
 
@@ -2176,9 +2176,9 @@ Before: Standard test data with cylinders. DR1 and DR2 report positions (PATCH /
 Steps:
 
 1. As DA, place X1; as SA1, assign DR1. DR1 reports a position. As DA and as SA1, GET /orders/\<X1>/tracking.
-2. DR1 departs the store stop. As DA, GET /orders/\<X1> and /orders/\<X1>/tracking.
+2. DR1 departs the store stop, then reports a position. As DA, GET /orders/\<X1> and /orders/\<X1>/tracking.
 3. DR1 taps Delivered, then reports a position at Hina's address (Bilal Gas's customer). As DA, GET the tracking again.
-4. Place three more orders: one cancelled before loading, one failed after leaving the store, one reassigned from DR1 to DR2 before loading. As DA, GET each tracking; then DR2 departs the store stop and DA reads the reassigned one again.
+4. Place three more orders: one cancelled before loading, one failed after leaving the store, one reassigned from DR1 to DR2 before loading. As DA, GET each tracking; then DR2 departs the store stop and reports a position, and DA reads the reassigned one again.
 
 Expect:
 
@@ -2189,7 +2189,7 @@ Expect:
 
 Spec: API_CONTRACT §1.6 (TRACK), §3.2, §7.6 (GET /orders/:id/tracking), Appendix A; UX_MOBILE S11 · Test file: `apps/api/test/orders/review-fixes.e2e-spec.ts`
 
-Note: Regression case for review finding security-01 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV security-01 …". Accepted for the pilot (API_CONTRACT §7.6): while its order is on the way, the shop also sees the driver when he serves another distributor's trip at the same time. Confirming test: apps/api/test/review/security/office-socket-and-tracking.e2e-spec.ts.
+Note: Regression case for review finding security-01 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV security-01 …". [launch] The card follows the shop's drivers rule (SEC-042): no position from before loading, and none while the driver also works for another distributor. Confirming test: apps/api/test/review/security/office-socket-and-tracking.e2e-spec.ts.
 
 ### SEC-032 · An open office socket on /drivers ends with its session or its token, and a driver's socket is re-checked on every message
 
@@ -2424,6 +2424,39 @@ Expect:
 Spec: UX_MOBILE §7.0 (the 1.0.0 APKs); apps/mobile/app.config.ts
 
 Note: Launch, 2026-12-11. expo-image-picker brings the CanHub cropper, whose manifest declares its crop screen exported="true" with no permission, so any app on the phone could open it inside ours. The apps never crop (expo-image-picker opens it only with allowsEditing, which the apps never pass), so app.config.ts removes it from both manifests (tools:node="remove"). The config side is also unit-tested (mobile-launch-config.spec.ts, "SEC-041 …").
+
+### SEC-042 · "Your drivers" and the order card show a shop only the drivers out with its own orders or refills, with no position while they also work for another shop; only the shop may ask
+
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA, DB), DRIVER (DR1, DR2), SUPER_ADMIN (SA1)
+
+Before: Standard test data with cylinders: Ahmed Gas's store at 31.52, 74.22 and Bilal Gas's at 31.52, 74.28. Bilal Gas (DB) has Rs 1,000 and two 11.8 kg cylinders, BG-X-01 and BG-X-02, in its store. Drivers report with PATCH /drivers/:id/location; "Done loading" departs the trip's store stop.
+
+Steps:
+
+1. GET /api/v1/distributor/drivers with no token, as SA1 and as DR1. As DA and as DB, GET it with nothing under way. Call DistributorHomeController.drivers() with a DISTRIBUTOR actor that has no distributor id.
+2. As DA, place X1 (Sana); as SA1, assign DR1. DR1 reports by the store. As DA, GET the drivers; DR1 makes one load scan; GET them again and GET /orders/\<X1>/tracking.
+3. DR1 loads the rest and taps "Done loading". As DA, GET the drivers and X1's tracking.
+4. DR1 reports on the road. As DA, GET the drivers and X1's tracking; as SA1, GET X1's tracking.
+5. As DB, place Y1 (1 × 11.8 kg for Hina); as SA1, assign DR2. DR2 loads BG-X-01, taps "Done loading" and reports near Hina. As DA and as DB, GET the drivers.
+6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads.
+7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) and reports on the road. As DA and as DB, GET the drivers.
+8. Separately: place X3; as SA1, assign DR1. DR1 sends the 0.1.0 app's PATCH /orders/\<X3>/status { status: "IN_TRANSIT" } with nothing loaded, then reports. As DA, GET X3, the drivers and X3's tracking; as SA1, X3's tracking.
+
+Expect:
+
+- Step 1: 401 AUTH_TOKEN_INVALID with no token; 403 PERMISSION_DENIED for SA1 and DR1; DA gets { store: { lat: 31.52, lng: 74.22 }, drivers: [] } and DB its own store (31.52, 74.28) with drivers []; the actor without its distributor is refused with PERMISSION_DENIED.
+- Step 2: drivers [] while X1 is assigned and while it is loading (stage LOADING); its tracking driverLocation null.
+- Step 3: DR1 listed: name Kashif, his phone, position null (his last report is from before loading), orders [{ id X1, shortCode, customerName "Sana", stage ON_THE_WAY, distanceM null }], refills []. DA's tracking driverLocation null; SA1's is his last report.
+- Step 4: DR1's position is the report with ageSeconds 0–15, and X1's distanceM the distance from it to Sana's delivery spot, rounded to 100 m. Exactly these keys: store, drivers; id, name, phone, position, orders, refills; lat, lng, ageSeconds; an order's id, shortCode, customerName, stage, distanceM. DA's tracking driverLocation equals the list's { lat, lng }; SA1's is the stored report.
+- Step 5: DA lists only DR1 with X1. DB lists only DR2 (Imran) with Y1 (Hina, ON_THE_WAY), his position and its distance.
+- Step 6: both times DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null. While Y2 is loading DB lists only DR2; after Y2's "Done loading", DB lists Imran with his position and Kashif with Y2 and position null (he still carries Ahmed Gas's X1), and Y2's tracking for DB is null.
+- Step 7: DA's DR1 has the new position and X1's distance again; DB lists only DR2.
+- Step 8: X3 is ON_THE_WAY, but DA's drivers are [] and X3's tracking null; SA1's tracking has the report.
+- In every answer, DA's never contains Hina, "BG-", Imran, DR2's id, Y1, Y2 or the points reported at Bilal Gas's store or near Hina; DB's never contains Sana, "AG-", X1 or the points DR1 reported on Ahmed Gas's work.
+
+Spec: ADR-01, ADR-12, ADR-29; API_CONTRACT §1.6 (TRACK), §3.1, §3.2, §7.3 (GET /distributor/drivers), §7.6 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
+
+Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map (UX_MOBILE S23). Drivers belong to no shop, so a shop sees a driver only while he carries its cylinders, from "Done loading", when the refund is gone (SEC-031, REV-SEC-02: a free cancel must not buy tracking). A driver doing two shops' work at once stays listed by both, each with only its own rows and no position, until one shop's work is done; "No location right now" never says why. The unit test checks the mapping, the order card's lookup and that a hidden position is never selected.
 
 ## WAL · Wallet and history
 
@@ -5572,7 +5605,7 @@ Note: Launch, 2026-12-11. The places come from OpenStreetMap's public Nominatim 
 
 ## ORD · Order lifecycle
 
-Placing, reading, cancelling and delivering orders, their stages and allowed actions, the order screens, the office board, and the switch-over checks. 22 cases: P1 7 · P2 14 · P3 1.
+Placing, reading, cancelling and delivering orders, their stages and allowed actions, the order screens, the office board, the switch-over checks, and [launch] the shop's drivers on the road ("Your drivers"). 24 cases: P1 8 · P2 15 · P3 1.
 
 ### ORD-001 · Place order X1 (2 × 11.8 kg + 1 × 45.4 kg for Sana): it waits for a driver and keeps its own copy of the cost
 
@@ -6136,6 +6169,70 @@ Expect:
 Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §9.8, §9.13 (OrderDto.load) · Test file: `apps/api/test/b1208/trips/multi-order-trips.e2e-spec.ts, apps/api/test/b1208/trips/multi-order-units.spec.ts`
 
 Note: Batch 2026-12-08, change 1. An order is complete at its customer's door (Finish visit); it never waits for the unload or the trip's finish.
+
+### ORD-024 · "Your drivers": the driver shows from "Done loading" until the order is delivered, not delivered or cancelled, with a position only when fresh and from after loading
+
+**P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA), DRIVER (DR1, DR2), SUPER_ADMIN (SA1)
+
+Before: Standard test data with cylinders. Drivers report with PATCH /drivers/:id/location; "Done loading" departs the trip's store stop; times move with SQL. Each step starts from fresh data.
+
+Steps:
+
+1. X1 assigned to DR1, loaded and "Done loading"; DR1 reports. As DA, GET /api/v1/distributor/drivers. DR1 delivers X1 and reports again; GET the drivers and X1's tracking. The same with an X1 that gets "Could not deliver", and with one DA cancels on the way (no refund). Then an X1 assigned to DR1 and cancelled before loading (a full refund), DR1 reporting before and after.
+2. X2 assigned to DR1; DR1 reports; the office aborts the trip. Assign X2 to DR2; DR2 reports, loads X2, taps "Done loading" and reports. Assign X1 to DR1, then to DR2 before loading; DR1 reports; DR2 loads X1, taps "Done loading" and reports. GET the drivers after each.
+3. X1 on the way with DR1; move its load_started_at and on_the_way_at 10 minutes back. DR1 reports (31.52345678, 74.22345678). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking. Set DR1's report time to 170 s ago, then 190 s ago, then NULL, and read again after each; DR1 reports again.
+4. In one database transaction with the session's time zone Asia/Karachi, write DR1's report time with now() and read the shop's drivers; the same with America/New_York.
+5. X1 on the way with DR1; set his report time 30 s before X1's load_started_at (under 3 minutes old). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking.
+6. X1 assigned to DR1, one load scan; X2 joins the trip; DR1 loads the rest, taps "Done loading" and reports. GET the drivers. Set X2's load_started_at to NULL; GET. Set the trip COMPLETED, GET, and back to IN_PROGRESS, GET. Move both orders' on_the_way_at and load_started_at 13 hours back; DR1 reports; GET, and X1's tracking as DA and SA1.
+
+Expect:
+
+- Step 1: DR1 listed with X1 while it is on the way; drivers [] once it is delivered, not delivered or cancelled on the way (refundedPaisa "0"), and its tracking null. The order cancelled before loading (refundedPaisa "25000") is never listed.
+- Step 2: [] while X2 is assigned to DR1, after the abort (X2 PENDING, no trip) and until DR2's "Done loading"; then only DR2 with X2. X1, moved before loading, never names DR1: DR2 shows with X2 and X1, in that order, and his position.
+- Step 3: position { lat: 31.5235, lng: 74.2235 } with ageSeconds 0–15, the same point on DA's card; SA1's card has 31.52345678, 74.22345678. At 170 s: still shown, ageSeconds 170–179. At 190 s: position null and X1's distanceM null, DR1 still listed with X1; DA's card null; SA1's card the last report. With no report time: position null. The next report shows him again.
+- Step 4: in both zones DR1 is shown with ageSeconds 0.
+- Step 5: DR1 listed with X1, position null and distanceM null; DA's card null; SA1's card the report.
+- Step 6: one entry, DR1 with X1 then X2, each distanceM the distance from his report to that order's delivery spot rounded to 100 m; still listed with X2's load_started_at NULL; [] while the trip is COMPLETED and listed again once IN_PROGRESS; [] after 13 hours on the way, with DA's card null and SA1's card the last report.
+
+Spec: ADR-29; API_CONTRACT §1.4, §1.6, §7.3, §7.6, §7.7 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
+
+Note: Launch, 2026-12-11. "Your drivers" lists an order's driver from "Done loading" until the order ends, 12 hours at most (a trip nobody finished must not let a shop watch a driver overnight), and shows his position only when his phone reported it in the last 3 minutes and after loading began, so right after "Done loading" it may be missing for up to a minute. The shop's order card follows the same rule. An order that joined while loading and left on cylinders already on the van has no load time of its own and is still listed.
+
+### ORD-025 · Shop app: "Your drivers" on Home opens the drivers out with the shop's cylinders, on a map with the Maps key and as a list without it
+
+**P2** · MAN-SHOP · Inc 1 · Role: DISTRIBUTOR (Ahmed Gas), DRIVER (Kashif, Imran)
+
+Before: Test server with this change. The shop app from this commit on a test phone, signed in as Ahmed Gas, in the build without the Maps key (SF_NO_MAP=1, like the 1.0.x APKs) and, once a key exists, in the build with it. Kashif's driver app on a second phone, on duty, battery "Unrestricted"; Imran's driver app on an Android 8.0 phone, on duty. AG-0001 for Sana is assigned to Kashif.
+
+Steps:
+
+1. Look at Home.
+2. Kashif loads AG-0001, taps "Done loading" and drives off. Pull Home down.
+3. Tap the "Your drivers" row.
+4. (Map build) Drag the map, then tap "Show all". Tap Kashif's map button.
+5. Tap AG-0001's row, then go back.
+6. Tap Kashif's call button.
+7. Kashif turns his phone's location off for 4 minutes, then on.
+8. AG-0002 is assigned to Imran; he loads it and leaves. His screen goes off on battery for 5 minutes, then on.
+9. Kashif delivers AG-0001.
+10. On "Your drivers", turn the shop phone's internet off for 4 minutes, then on.
+
+Expect:
+
+- Step 1: no "Your drivers" row while Kashif is assigned or loading.
+- Step 2: the row "Your drivers" with "Kashif" in bold blue, between the customer problems row and "Receive from driver".
+- Step 3: the header "Your drivers". Under the map (map build) or alone: "Kashif", "Updated just now", "AG-0001 · On the way to Sana", "About … km from Sana", a call button, and in the map build a map button. In the map build, Kashif's blue pin and the orange "Your store" pin are in view. Without the key: no map and no "No map in this app" card.
+- Step 4: after the drag "Show all" shows and brings both pins back; the map button zooms to Kashif.
+- Step 5: the order opens.
+- Step 6: the dialler opens with Kashif's number.
+- Step 7: within about 3 minutes the pin and the distance go and the row says "No location right now"; they are back within a minute.
+- Step 8: Imran's row says "No location right now" within about 3 minutes (Android 8.0 shares only on screen), and he is back once his screen is on.
+- Step 9: within 20 s Kashif's block goes; Home's row then names only Imran.
+- Step 10: "Saved …" over the list; after 3 minutes offline the pins and distances go and the rows say "No location right now"; everything refreshes once online.
+
+Spec: API_CONTRACT §7.3; UX_MOBILE §7.3 (Home rows, S23)
+
+Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map ("live location where shop's drivers are"). The map parts of steps 3 and 4 need an APK with the Google Maps key; until then mark them N/A. A unit test checks the words, the 3-minute rule between polls, the camera, that no map code runs without the key, and Home's row and its polling (mobile-launch-shop-drivers.spec.ts, "ORD-025 …").
 
 ## ASG · Assignment and trips
 
@@ -13992,7 +14089,7 @@ Note: Batch 2026-12-08, review. Regression case for the review findings RV-WEB-8
 
 ## REF · Refills
 
-Refills with no money in Inc 1, then refills on QR scans in Inc 3. 34 cases: P1 15 · P2 19 · P3 0.
+Refills with no money in Inc 1, then refills on QR scans in Inc 3, and [launch] a refill's driver on the shop's "Your drivers". 35 cases: P1 15 · P2 20 · P3 0.
 
 ### REF-001 · A refill request takes no money and needs no balance
 
@@ -14820,6 +14917,39 @@ Expect:
 Spec: UX_MOBILE §8.2 (R10 step 2 and As built) · Test file: `apps/api/test/unit/ui/mobile-rev23-driver.spec.ts`
 
 Note: Regression case for review23 finding ux-04 (CHANGELOG, "Inc 2/3 review fixes, 2026-10-25"); its tests are named "REV23 ux-04 …". Before the fix "Bring back unfilled" sat just under "Type number" and had no way back. REF-025 walks it on a phone.
+
+### REF-035 · "Your drivers": a refill's driver shows from "Leave store" until the store receives the first cylinder back, 12 hours at most and 2 hours after the last fill
+
+**P2** · AUTO-API · Inc 3 · Role: DISTRIBUTOR (DA, DB), DRIVER (DR1, DR2)
+
+Before: Inc 3 build. Standard test data with cylinders; two empty 11.8 kg cylinders for each refill. Drivers report with PATCH /drivers/:id/location; times move with SQL.
+
+Steps:
+
+1. A DA refill of 2 is assigned to DR1 and picked up in the store (still ASSIGNED); DR1 reports by the store. As DA, GET /api/v1/distributor/drivers.
+2. "Leave store" (EMPTIES_PICKED); DR1 reports on the road. GET the drivers.
+3. The first fill at the station, then "Leave station" (FILLED). GET after each.
+4. Move the refill's filled_at 3 hours back; GET. Set it back to now; GET.
+5. A DB refill on the road with DR2, who reports near Hina. As DA and as DB, GET the drivers.
+6. DR1 picks up another DB refill in Bilal Gas's store, with DA's still on his van, and reports there. As DA, GET the drivers. Bilal Gas's store receives one of those cylinders back; DR1 reports on the road; GET.
+7. DA's store receives one cylinder of its refill. GET.
+8. Separately: X1 on the way with DR1 and a DA refill on the road with him; DR1 reports. GET. Move the refill's picked_up_at 13 hours back; GET.
+
+Expect:
+
+- Step 1: drivers [].
+- Step 2: DR1 with orders [] and refills [{ shortCode "AG-R001", stage PICKED_UP, distanceM the distance from his report to Ahmed Gas's store, rounded to 100 m }]; a refill has exactly id, shortCode, stage and distanceM.
+- Step 3: stage AT_STATION after the fill, COMING_BACK after "Leave station".
+- Step 4: [] with the last fill 3 hours ago (the shop never scanned it in); listed again with a recent one.
+- Step 5: DA still lists only DR1 with AG-R001; DB lists DR2 with BG-R001 PICKED_UP.
+- Step 6: DA's DR1 has position null and distanceM null, with only AG-R001 (COMING_BACK). Once Bilal Gas's store received a cylinder, his position and distance show again.
+- Step 7: [].
+- Step 8: one entry with X1 in orders and AG-R001 in refills, each with its distance; after the 13 hours, only X1.
+- DA's answers never contain "BG-", Imran, DR2's id, DB's refill or the points reported at Bilal Gas's store or near Hina; DB's never contain "AG-".
+
+Spec: ADR-16, ADR-29; API_CONTRACT §7.3, §7.14, §10.1 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
+
+Note: Launch, 2026-12-11. A shop's refill lists its driver for as long as the driver app's background sharing counts it (API_CONTRACT §7.14). A refill ends only at the shop's own receive scan, so the 2-hour limit after the last fill keeps a shop that scans late, or never, from watching the driver; Home's "Receive from driver" row already asks for the scan.
 
 ## DAY · Day-end Excel
 
@@ -15872,7 +16002,7 @@ Note: Batch 2026-12-08, change 8. The test files pilot/test.json and pilot/rehea
 
 ## UXQ · UI and UX quality
 
-Loading, empty, error and no-signal states, plain words, touch sizes, large text, layouts and keyboard use in all three apps. 37 cases: P1 1 · P2 29 · P3 7.
+Loading, empty, error and no-signal states, plain words, touch sizes, large text, layouts and keyboard use in all three apps. 38 cases: P1 1 · P2 30 · P3 7.
 
 ### UXQ-001 · Shop app main screens show loading, empty, error-with-retry and success states
 
@@ -16701,6 +16831,27 @@ Expect:
 Spec: UX_PRINCIPLES §10, §8, §6, §5; UX_ADMIN §1.3
 
 Note: Batch 2026-12-08, changes 1 to 9. UXQ-029 covers the website's Inc 1 pages.
+
+### UXQ-038 · The shop's "Your drivers" row and screen pass the Definition of simple
+
+**P2** · MAN-SHOP · Inc 1 · Role: UX reviewer with the shop app (Ahmed Gas)
+
+Before: The shop app from this commit on a pilot phone (360 × 640 dp, then the largest font), in the build without the Maps key and, once a key exists, in the build with it. UX_PRINCIPLES §10 and §6 at hand.
+
+Steps:
+
+1. Open Home's "Your drivers" row and the "Your drivers" screen in every state: loading, two drivers (one without a location), nobody listed, offline with saved data and with none, and a server error.
+2. Answer the 12 checks of UX_PRINCIPLES §10 for the row and the screen, in both builds.
+
+Expect:
+
+- Every check is Yes in both builds; the review lists any check that fails.
+- No footer (the screen only shows, as Customer problems); at most 25 fixed words; every target at least 48 dp; nothing cut off at the largest font; at least one driver's block in view under the 240 dp map.
+- "No location right now" in grey; the names on Home in bold brand text; the words as UX_MOBILE S23; no new colours, and no banned word, code or "Rs.".
+
+Spec: UX_PRINCIPLES §10, §6; UX_MOBILE §7.3 (S23)
+
+Note: Launch, 2026-12-11. A unit test checks the copy's word rules (mobile-launch-shop-drivers.spec.ts, "UXQ-038 …"). UXQ-036 covers the batch's shop screens.
 
 ## MIG · Migrations and data safety
 
@@ -17883,7 +18034,7 @@ Built from each case's "Spec" line.
 
 | ADR | Decision | Cases | Case IDs |
 |---|---|---:|---|
-| ADR-01 | Distributor = shop-keeper = store | 14 | ORD-001, ASG-002, ASG-011, OFF-004, OFF-005, OFF-006, OFF-007, DRV-044, HLD-009, STR-005, STR-007, REF-001, SET-005, RHS-007 |
+| ADR-01 | Distributor = shop-keeper = store | 15 | SEC-042, ORD-001, ASG-002, ASG-011, OFF-004, OFF-005, OFF-006, OFF-007, DRV-044, HLD-009, STR-005, STR-007, REF-001, SET-005, RHS-007 |
 | ADR-02 | The office is SUPER_ADMIN only | 48 | FND-017, FND-022, SEC-004, SEC-005, SEC-011, SEC-012, SEC-013, SEC-014, SEC-022, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-039, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-002, CUS-009, CUS-010, ORD-005, ORD-009, ASG-003, ASG-008, EXP-013, OFF-001, DRV-001, DRV-005, DRV-047, HLD-006, HLD-015, CYL-016, CYL-017, STR-005, STR-006, CNF-040, CNF-041, CAS-009, REF-005, REF-006, REF-018, DAY-016, SET-001, SET-012, RHS-006 |
 | ADR-03 | Customer login and the customer app are off | 6 | FND-001, SEC-002, SEC-004, SEC-008, SEC-020, UXQ-013 |
 | ADR-04 | Modules not used by the pilot are switched off | 9 | FND-001, FND-012, SEC-012, SEC-020, SEC-021, EXP-018, OFF-009, OFF-012, HLD-002 |
@@ -17894,11 +18045,11 @@ Built from each case's "Spec" line.
 | ADR-09 | Manual bank top-ups, approved once against the bank app | 35 | FND-003, FND-004, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-009, TOP-011, TOP-012, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-025, TOP-026, TOP-027, TOP-029, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, SET-005, RHS-002, RHS-003 |
 | ADR-10 | Wallet correction for genuine mistakes only | 9 | WAL-005, WAL-007, WAL-010, WAL-011, WAL-012, WAL-014, WAL-015, WAL-017, SET-002 |
 | ADR-11 | Opening balances | 3 | WAL-005, SET-002, MIG-003 |
-| ADR-12 | Manual assignment; one trip carries many orders | 30 | FND-001, FEE-001, FEE-019, FEE-031, ORD-011, ORD-023, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-009, OFF-024, DRV-041, DRV-044, DRV-061, DRV-062, DRV-063, DRV-064, SET-006, RHS-007 |
+| ADR-12 | Manual assignment; one trip carries many orders | 31 | FND-001, SEC-042, FEE-001, FEE-019, FEE-031, ORD-011, ORD-023, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-009, OFF-024, DRV-041, DRV-044, DRV-061, DRV-062, DRV-063, DRV-064, SET-006, RHS-007 |
 | ADR-13 | Cylinder holder rules | 86 | SEC-020, SEC-037, FEE-027, ORD-015, ASG-006, DRV-002, DRV-003, DRV-004, DRV-010, DRV-011, DRV-012, DRV-013, DRV-015, DRV-018, DRV-019, DRV-020, DRV-021, DRV-024, DRV-025, DRV-026, DRV-027, DRV-028, DRV-029, DRV-030, DRV-031, DRV-032, DRV-033, DRV-034, DRV-036, DRV-038, DRV-040, DRV-042, DRV-047, DRV-063, DRV-067, DRV-068, DRV-069, DRV-072, HLD-001, HLD-002, HLD-003, HLD-004, HLD-005, HLD-006, HLD-007, HLD-008, HLD-009, HLD-010, HLD-011, HLD-012, HLD-013, HLD-014, HLD-016, HLD-017, HLD-018, HLD-019, HLD-020, HLD-026, HLD-027, HLD-028, STR-001, STR-002, STR-003, STR-004, STR-006, STR-007, STR-008, STR-009, STR-010, STR-012, STR-013, STR-014, REF-014, REF-015, REF-016, REF-019, DAY-012, SET-007, RHS-009, RHS-011, RHS-013, RHS-014, RHS-015, RHS-017, RHS-018, RHS-020 |
 | ADR-14 | Expenses | 17 | EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-008, EXP-009, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, MIG-004 |
 | ADR-15 | Customer confirmation is a record only, and optional | 44 | DRV-022, CNF-001, CNF-002, CNF-003, CNF-005, CNF-007, CNF-011, CNF-012, CNF-013, CNF-018, CNF-020, CNF-034, CNF-037, CNF-038, CNF-040, CNF-043, CNF-044, CNF-045, CNF-060, CAS-001, CAS-002, CAS-005, CAS-008, CAS-010, CAS-011, CAS-012, CAS-014, CAS-016, CAS-017, CAS-018, CAS-019, CAS-020, MSG-007, MSG-014, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-040, MSG-042, MIG-024, RHS-012, RHS-014 |
-| ADR-16 | Refills | 30 | FND-003, TOP-027, FEE-028, REF-001, REF-002, REF-003, REF-004, REF-005, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-022, REF-023, REF-024, REF-025, REF-026, REF-027, REF-028, RHS-016, RHS-017 |
+| ADR-16 | Refills | 31 | FND-003, TOP-027, FEE-028, REF-001, REF-002, REF-003, REF-004, REF-005, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-022, REF-023, REF-024, REF-025, REF-026, REF-027, REF-028, REF-035, RHS-016, RHS-017 |
 | ADR-17 | Day-end Excel | 23 | FEE-028, HLD-029, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-019, DAY-020, DAY-021, DAY-028, RHS-018, RHS-019 |
 | ADR-18 | English now, Urdu-ready | 9 | FND-005, FND-008, FND-009, REF-030, DAY-022, UXQ-004, UXQ-005, UXQ-011, UXQ-026 |
 | ADR-19 | Prisma migrations made without a database | 6 | MIG-001, MIG-002, MIG-008, MIG-009, MIG-010, MIG-014 |
@@ -17911,6 +18062,7 @@ Built from each case's "Spec" line.
 | ADR-26 | Fewer at the door, Undo, "Customer had none" | 26 | OFF-025, DRV-021, DRV-065, DRV-066, DRV-067, DRV-068, DRV-069, DRV-070, DRV-071, DRV-072, DRV-073, DRV-074, HLD-026, HLD-027, HLD-028, HLD-029, STR-015, CNF-059, CAS-010, CAS-012, CAS-014, CAS-015, CAS-016, CAS-020, MIG-023, RHS-011 |
 | ADR-27 | Cylinder identity | 29 | FND-046, HLD-004, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, CYL-020, CYL-021, STR-001, REF-014, DAY-028, SET-012, SET-015, MIG-022 |
 | ADR-28 | Attachments can be added later | 11 | SEC-027, SEC-039, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019 |
+| ADR-29 | What a shop sees of the drivers | 3 | SEC-042, ORD-024, REF-035 |
 
 ### API_CONTRACT sections → cases
 
@@ -17919,14 +18071,14 @@ Built from each case's "Spec" line.
 | §1.1 | Money, time, numbers | 21 | FND-001, FND-005, FND-024, FND-025, FND-026, FND-027, FND-028, FND-029, FND-046, WAL-001, WAL-012, WAL-019, TOP-003, TOP-028, PRC-004, FEE-024, CUS-001, EXP-006, DRV-032, CYL-006, REF-013 |
 | §1.2 | Headers | 16 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, SEC-040, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
 | §1.3 | Lists | 13 | FND-012, FND-036, FND-038, WAL-008, WAL-019, CUS-001, ORD-009, ORD-010, ORD-016, EXP-011, OFF-010, REF-032, REF-033 |
-| §1.4 | Words the server derives | 18 | FND-030, FND-045, WAL-005, WAL-006, TOP-002, TOP-011, FEE-001, ORD-001, ORD-005, ORD-008, ASG-005, ASG-009, OFF-020, OFF-021, DRV-016, REF-001, DAY-001, MIG-003 |
+| §1.4 | Words the server derives | 19 | FND-030, FND-045, WAL-005, WAL-006, TOP-002, TOP-011, FEE-001, ORD-001, ORD-005, ORD-008, ORD-024, ASG-005, ASG-009, OFF-020, OFF-021, DRV-016, REF-001, DAY-001, MIG-003 |
 | §1.5 | Reason code lists | 13 | WAL-012, TOP-012, TOP-021, TOP-024, FEE-012, FEE-017, FEE-020, FEE-027, ORD-007, ORD-012, DRV-007, DRV-009, DRV-029 |
-| §1.6 | allowedActions | 8 | SEC-031, TOP-013, FEE-016, FEE-029, ORD-007, ORD-011, ASG-012, ASG-014 |
+| §1.6 | allowedActions | 10 | SEC-031, SEC-042, TOP-013, FEE-016, FEE-029, ORD-007, ORD-011, ORD-024, ASG-012, ASG-014 |
 | §2.1 | Envelope | 16 | FND-005, FND-006, FND-007, FND-008, FND-009, FND-019, FND-023, SEC-002, SEC-004, FEE-002, CUS-002, ORD-016, CNF-023, CNF-028, REF-030, UXQ-013 |
 | §2.2 | Mapping | 16 | FND-005, FND-006, FND-007, FND-038, FND-039, FND-041, FND-043, WAL-012, PRC-004, ORD-012, ORD-020, EXP-006, DRV-002, CNF-048, CAS-006, MIG-014 |
 | §2.3 | Catalogue | 100 | FND-002, FND-003, FND-004, FND-007, FND-008, FND-016, FND-020, SEC-002, SEC-003, SEC-006, SEC-007, SEC-009, SEC-023, SEC-024, SEC-025, SEC-040, WAL-007, WAL-011, WAL-012, TOP-001, TOP-003, TOP-004, TOP-005, TOP-006, TOP-016, TOP-017, TOP-018, TOP-025, TOP-032, PRC-004, PRC-009, PRC-011, PRC-014, FEE-002, FEE-004, FEE-014, FEE-016, CUS-002, CUS-008, CUS-011, ORD-002, ASG-003, EXP-002, EXP-004, EXP-006, EXP-007, OFF-001, OFF-005, OFF-013, OFF-014, OFF-015, DRV-004, DRV-011, DRV-012, DRV-016, DRV-019, DRV-029, DRV-033, DRV-038, DRV-040, DRV-041, DRV-042, DRV-065, DRV-066, DRV-068, HLD-009, HLD-018, HLD-020, HLD-028, CYL-003, CYL-004, STR-004, STR-011, CNF-002, CNF-006, CNF-014, CNF-017, CNF-047, CAS-007, MSG-009, MSG-012, REF-002, REF-005, REF-012, REF-015, REF-024, REF-030, REF-031, DAY-004, DAY-005, DAY-006, DAY-008, DAY-010, DAY-013, DAY-014, DAY-020, SET-004, UXQ-013, UXQ-015, UXQ-026 |
-| §3.1 | Roles | 28 | FND-014, SEC-004, SEC-005, SEC-008, SEC-011, SEC-012, SEC-022, SEC-023, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-010, ORD-010, ASG-003, EXP-013, DRV-001, DRV-005, DRV-047, HLD-006, STR-006, CAS-009, REF-005, REF-018, REF-023, DAY-016, SET-001 |
-| §3.2 | Ownership policies | 37 | FND-017, FND-022, SEC-013, SEC-014, SEC-031, SEC-033, WAL-007, TOP-008, PRC-007, FEE-012, CUS-002, CUS-009, CUS-010, CUS-013, ORD-006, ORD-009, ASG-004, ASG-008, DRV-005, DRV-047, DRV-055, HLD-015, CYL-016, CYL-017, STR-005, CNF-040, CNF-041, CAS-009, MSG-038, REF-006, REF-011, REF-018, DAY-005, DAY-007, DAY-016, SET-012, RHS-006 |
+| §3.1 | Roles | 29 | FND-014, SEC-004, SEC-005, SEC-008, SEC-011, SEC-012, SEC-022, SEC-023, SEC-042, WAL-007, TOP-008, PRC-007, FEE-011, FEE-012, CUS-010, ORD-010, ASG-003, EXP-013, DRV-001, DRV-005, DRV-047, HLD-006, STR-006, CAS-009, REF-005, REF-018, REF-023, DAY-016, SET-001 |
+| §3.2 | Ownership policies | 38 | FND-017, FND-022, SEC-013, SEC-014, SEC-031, SEC-033, SEC-042, WAL-007, TOP-008, PRC-007, FEE-012, CUS-002, CUS-009, CUS-010, CUS-013, ORD-006, ORD-009, ASG-004, ASG-008, DRV-005, DRV-047, DRV-055, HLD-015, CYL-016, CYL-017, STR-005, CNF-040, CNF-041, CAS-009, MSG-038, REF-006, REF-011, REF-018, DAY-005, DAY-007, DAY-016, SET-012, RHS-006 |
 | §3.3 | Sessions | 16 | SEC-001, SEC-003, SEC-005, SEC-009, SEC-010, SEC-015, SEC-023, SEC-024, SEC-026, SEC-032, SEC-033, SEC-034, OFF-006, OFF-014, OFF-016, OFF-018 |
 | §3.4 | Feature switches | 10 | FND-012, SEC-020, SEC-035, EXP-018, OFF-012, HLD-002, CYL-015, CNF-002, MSG-038, DAY-018 |
 | §3.5 | Secrets never leave | 13 | SEC-001, SEC-017, SEC-025, SEC-026, SEC-027, ORD-009, OFF-004, OFF-013, OFF-015, HLD-014, CNF-042, REF-006, SET-006 |
@@ -17951,18 +18103,18 @@ Built from each case's "Spec" line.
 | §7 | Increment 1 endpoints | 1 | ORD-011 |
 | §7.1 | App and auth | 19 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, SEC-040, OFF-001, SET-001, UXQ-013, UXQ-015 |
 | §7.2 | Safety table for existing routes | 51 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, DRV-078, DRV-079, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
-| §7.3 | Distributors and their one store | 15 | FND-031, SEC-003, SEC-011, WAL-001, WAL-002, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, CYL-001, SET-005 |
+| §7.3 | Distributors and their one store | 19 | FND-031, SEC-003, SEC-011, SEC-042, WAL-001, WAL-002, ORD-024, ORD-025, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, CYL-001, REF-035, SET-005 |
 | §7.4 | Customers | 25 | FND-031, SEC-011, PRC-005, PRC-009, CUS-001, CUS-002, CUS-003, CUS-005, CUS-006, CUS-007, CUS-008, CUS-009, CUS-010, CUS-012, CUS-014, CUS-015, CUS-016, CUS-017, ORD-016, MSG-011, MSG-013, SET-006, SET-012, MIG-005, RHS-004 |
 | §7.5 | Delivery prices and quotes | 29 | FND-002, PRC-001, PRC-002, PRC-003, PRC-004, PRC-005, PRC-006, PRC-007, PRC-008, PRC-009, PRC-010, PRC-013, PRC-016, PRC-020, PRC-021, FEE-007, FEE-008, CUS-001, CUS-004, CUS-005, CUS-006, CUS-007, ORD-001, ORD-002, ORD-003, SET-003, SET-005, SET-014, RHS-004 |
-| §7.6 | Orders | 101 | FND-002, FND-012, FND-019, FND-020, FND-022, FND-029, FND-035, SEC-011, SEC-012, SEC-013, SEC-017, SEC-031, WAL-017, PRC-003, PRC-005, PRC-010, PRC-011, PRC-013, PRC-014, PRC-015, PRC-020, PRC-021, FEE-001, FEE-002, FEE-004, FEE-005, FEE-007, FEE-008, FEE-009, FEE-010, FEE-011, FEE-012, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-026, FEE-029, FEE-031, CUS-010, ORD-001, ORD-002, ORD-005, ORD-006, ORD-007, ORD-008, ORD-009, ORD-010, ORD-011, ORD-012, ORD-013, ORD-014, ORD-015, ORD-016, ORD-019, ORD-020, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-010, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-016, DRV-005, DRV-007, DRV-008, DRV-013, DRV-014, DRV-015, DRV-041, DRV-070, DRV-076, HLD-004, HLD-005, HLD-006, HLD-020, REF-022, SET-006, SET-012, MIG-006, RHS-005, RHS-006, RHS-007, RHS-008, RHS-010, RHS-014 |
-| §7.7 | Trips and the legacy scan route | 17 | SEC-011, SEC-035, FEE-013, FEE-015, FEE-021, ASG-005, ASG-006, ASG-008, ASG-009, ASG-012, DRV-001, DRV-002, DRV-003, DRV-004, HLD-002, HLD-008, HLD-019 |
+| §7.6 | Orders | 103 | FND-002, FND-012, FND-019, FND-020, FND-022, FND-029, FND-035, SEC-011, SEC-012, SEC-013, SEC-017, SEC-031, SEC-042, WAL-017, PRC-003, PRC-005, PRC-010, PRC-011, PRC-013, PRC-014, PRC-015, PRC-020, PRC-021, FEE-001, FEE-002, FEE-004, FEE-005, FEE-007, FEE-008, FEE-009, FEE-010, FEE-011, FEE-012, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-026, FEE-029, FEE-031, CUS-010, ORD-001, ORD-002, ORD-005, ORD-006, ORD-007, ORD-008, ORD-009, ORD-010, ORD-011, ORD-012, ORD-013, ORD-014, ORD-015, ORD-016, ORD-019, ORD-020, ORD-024, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-010, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-016, DRV-005, DRV-007, DRV-008, DRV-013, DRV-014, DRV-015, DRV-041, DRV-070, DRV-076, HLD-004, HLD-005, HLD-006, HLD-020, REF-022, SET-006, SET-012, MIG-006, RHS-005, RHS-006, RHS-007, RHS-008, RHS-010, RHS-014 |
+| §7.7 | Trips and the legacy scan route | 18 | SEC-011, SEC-035, FEE-013, FEE-015, FEE-021, ORD-024, ASG-005, ASG-006, ASG-008, ASG-009, ASG-012, DRV-001, DRV-002, DRV-003, DRV-004, HLD-002, HLD-008, HLD-019 |
 | §7.8 | Wallet | 23 | FND-012, FND-014, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, WAL-004, WAL-005, WAL-006, WAL-007, WAL-008, WAL-009, WAL-010, WAL-011, WAL-012, WAL-013, WAL-017, WAL-019, WAL-022, WAL-023, WAL-024, SET-002 |
 | §7.9 | Top-ups | 44 | FND-003, FND-004, FND-018, FND-020, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-005, TOP-006, TOP-007, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-026, TOP-028, TOP-029, TOP-030, TOP-032, TOP-033, TOP-034, TOP-035, TOP-039, FEE-024, SET-005, RHS-002, RHS-003 |
 | §7.10 | Files | 12 | FND-015, FND-016, FND-017, FND-018, FND-035, SEC-039, TOP-008, TOP-009, TOP-033, EXP-005, EXP-007, EXP-019 |
 | §7.11 | Refills | 17 | FND-044, SEC-011, HLD-020, REF-001, REF-002, REF-003, REF-005, REF-006, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-032, REF-033, RHS-016 |
 | §7.12 | Expenses | 23 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, EXP-019, MIG-004 |
 | §7.13 | Settings, audit, admin summary, reports | 26 | FND-002, FND-003, FND-013, FND-029, SEC-012, TOP-003, TOP-027, TOP-028, TOP-032, TOP-039, FEE-022, FEE-024, OFF-002, OFF-003, OFF-008, OFF-009, OFF-010, OFF-011, CNF-021, CNF-045, CAS-002, CAS-020, REF-003, REF-004, DAY-017, RHS-019 |
-| §7.14 | Socket /drivers | 10 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078, DRV-079, DRV-080 |
+| §7.14 | Socket /drivers | 11 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078, DRV-079, DRV-080, REF-035 |
 | §8.1 | Order | 22 | FEE-001, FEE-003, FEE-009, FEE-011, FEE-013, FEE-016, FEE-019, FEE-020, FEE-021, FEE-023, FEE-026, ORD-001, ORD-011, ORD-014, ORD-015, ORD-017, ORD-019, ASG-002, ASG-004, DRV-007, MIG-006, RHS-005 |
 | §8.2 | Top-up | 8 | TOP-002, TOP-012, TOP-015, TOP-019, TOP-020, TOP-021, TOP-033, RHS-003 |
 | §8.3 | Trip and stop | 9 | FEE-009, ORD-014, ASG-002, ASG-004, ASG-005, ASG-007, ASG-009, ASG-010, DRV-003 |
@@ -17981,7 +18133,7 @@ Built from each case's "Spec" line.
 | §9.11 | Contract tests that gate Inc 2 | 18 | FEE-027, DRV-011, DRV-014, DRV-020, DRV-021, DRV-027, DRV-038, HLD-003, HLD-012, CNF-012, CNF-017, CNF-018, CNF-037, CNF-040, CAS-001, CAS-003, CAS-008, MSG-003 |
 | §9.12 | As built | 7 | ORD-014, OFF-022, DRV-056, DRV-058, HLD-021, HLD-026, CNF-049 |
 | §9.13 | Read additions for the Inc 2/3 screens | 8 | ORD-023, ASG-015, DRV-058, DRV-063, HLD-021, HLD-026, CYL-008, CNF-062 |
-| §10.1 | Refills on QR scans | 18 | FEE-028, CYL-005, CYL-008, REF-008, REF-013, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-021, REF-022, REF-023, REF-024, RHS-016, RHS-017 |
+| §10.1 | Refills on QR scans | 19 | FEE-028, CYL-005, CYL-008, REF-008, REF-013, REF-014, REF-015, REF-016, REF-017, REF-018, REF-019, REF-020, REF-021, REF-022, REF-023, REF-024, REF-035, RHS-016, RHS-017 |
 | §10.2 | Day-end | 31 | FEE-028, HLD-022, HLD-029, CYL-008, CYL-018, DAY-001, DAY-002, DAY-003, DAY-004, DAY-005, DAY-006, DAY-007, DAY-008, DAY-009, DAY-010, DAY-011, DAY-012, DAY-013, DAY-014, DAY-015, DAY-016, DAY-017, DAY-019, DAY-021, DAY-023, DAY-024, DAY-026, DAY-028, RHS-018, RHS-019, RHS-020 |
 | §10.3 | Pilot setup and reset CLI | 15 | CYL-018, SET-003, SET-004, SET-005, SET-006, SET-007, SET-008, SET-009, SET-010, SET-011, SET-013, SET-014, SET-015, MIG-011, RHS-001 |
 | §10.4 | Retirements and tests | 7 | FEE-028, REF-016, REF-019, REF-020, REF-031, DAY-012, SET-012 |
