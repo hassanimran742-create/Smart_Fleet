@@ -50,7 +50,7 @@ export const driver = {
      */
     service: {
       title: 'Sharing your location',
-      body: 'Only while you are on a delivery.',
+      body: 'Only during a delivery or a refill.',
     },
   },
 

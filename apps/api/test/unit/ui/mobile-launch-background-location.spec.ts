@@ -341,7 +341,7 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
           distanceInterval: 0,
           foregroundService: {
             notificationTitle: 'Sharing your location',
-            notificationBody: 'Only while you are on a delivery.',
+            notificationBody: 'Only during a delivery or a refill.',
             killServiceOnDestroy: false,
           },
         },

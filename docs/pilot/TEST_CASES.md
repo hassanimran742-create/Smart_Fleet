@@ -9366,7 +9366,7 @@ Steps:
 Expect:
 
 - Step 1: no "Sharing your location" notification: nothing runs in the background without a trip.
-- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only while you are on a delivery." It stays. Android asks nothing new.
+- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Android asks nothing new.
 - Step 3: Kashif's dot on the office's map moves along the way, about every 15 to 30 seconds, while Google Maps is on screen. DA's card shows him moving.
 - Step 4: the dot keeps moving for the first minutes with the screen off. After a few minutes Android's Doze may hold the reports: the dot then jumps every 5 to 15 minutes, each time to the right place, and DA's card may hide in between. Note what you see, with the brand and Android version.
 - Step 5: the dot keeps moving during the call or WhatsApp.
@@ -9407,7 +9407,7 @@ Expect:
 
 - Step 1: standing: a report at least every 75 s; driving: every position, 15 s apart; never two within 10 s; 20 m waits for the minute, 26 m goes at once; an old position never goes; after a failed report the next position goes.
 - Step 2: only on duty AND (a trip in progress, or a refill picked up, at the station or coming back), each run with its own key; a run that started 12 hours ago or more doesn't count (the server's limit is the same); nothing is started or stopped before the answers are known.
-- Step 3: the driver app defines the task when the bundle loads (index.js, before the app) and starts expo-location's foreground service with Balanced accuracy, every 15 s, no distance filter, the notification "Sharing your location" · "Only while you are on a delivery." and killServiceOnDestroy false; the shop app defines and starts nothing. Each due position is PATCH /drivers/drv-7/location with the session's Bearer token, X-App-Variant driver and X-App-Version 1.0.0.
+- Step 3: the driver app defines the task when the bundle loads (index.js, before the app) and starts expo-location's foreground service with Balanced accuracy, every 15 s, no distance filter, the notification "Sharing your location" · "Only during a delivery or a refill." and killServiceOnDestroy false; the shop app defines and starts nothing. Each due position is PATCH /drivers/drv-7/location with the session's Bearer token, X-App-Variant driver and X-App-Version 1.0.0.
 - Step 4: no network and 503 keep it running and the next position is sent; 404 stops it; the refused renewal signs out and stops it; sign-out stops it. No share and share true keep it; share false stops it with the app off screen; a position after that is never sent, and coming back on screen doesn't start it again; another run does. A late share false to a report sent before Today asked again doesn't stop it; the next report decides.
 - Step 5: nothing is sent and the updates are stopped; Today then starts them again.
 - Step 6: it waits and starts when the app is back on screen with the permission and location; one refusal is tried again after 3 s; two leave Today's duty row saying "Keep this app open while driving." Meanwhile useLiveLocation's socket sends no position while the service runs, and its watch rests off screen. No screen asks for "Allow all the time".
