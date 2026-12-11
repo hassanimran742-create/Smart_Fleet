@@ -312,6 +312,9 @@ describeDb("launch: the shop's drivers on the road", () => {
     expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, null]]);
     await expectCardsAgree(x1.id, view, std.DR1.id);
     await report(std.DR1, BACK_ON_THE_ROAD);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, null]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
     const deliveredBeforeReport = (seconds: number) => f.db.$executeRaw`
       UPDATE orders
       SET delivered_at = (SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - make_interval(secs => ${seconds}::int)
@@ -691,6 +694,7 @@ describeDb("launch: the shop's drivers on the road", () => {
     await report(std.DR1, AT_BILAL_STORE);
     expect(await positions()).toEqual([[std.DR1.id, null]]);
     await report(std.DR1, BACK_ON_THE_ROAD);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
     const receivedBeforeReport = (seconds: number) => f.db.$executeRaw`
       UPDATE filling_order_cylinders
       SET returned_at = (SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - make_interval(secs => ${seconds}::int)

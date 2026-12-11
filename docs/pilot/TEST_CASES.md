@@ -2438,8 +2438,8 @@ Steps:
 3. DR1 loads the rest and taps "Done loading". As DA, GET the drivers and X1's tracking.
 4. DR1 reports on the road. As DA, GET the drivers and X1's tracking; as SA1, GET X1's tracking.
 5. As DB, place Y1 (1 × 11.8 kg for Hina); as SA1, assign DR2. DR2 loads BG-X-01, taps "Done loading" and reports near Hina. As DA and as DB, GET the drivers.
-6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads.
-7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) and reports on the road. As DA and as DB, GET the drivers.
+6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 reports on the road; as DA, GET the drivers and X1's tracking. DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads. Move Y2's trip's started_at 13 hours back; DR1 reports near Hina; as DA, GET the drivers and X1's tracking.
+7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) without a new report. As DA, GET the drivers and X1's tracking; as DB, GET the drivers. DR1 reports near Hina, then on the road; as DA, GET the drivers and X1's tracking after each. Move Y2's delivered_at to 100 s, then to 130 s, before his last report; after each, as DA, GET the drivers and X1's tracking. As DB, GET the drivers.
 8. Separately: place X3; as SA1, assign DR1. DR1 sends the 0.1.0 app's PATCH /orders/\<X3>/status { status: "IN_TRANSIT" } with nothing loaded, then reports. As DA, GET X3, the drivers and X3's tracking; as SA1, X3's tracking.
 
 Expect:
@@ -2449,14 +2449,15 @@ Expect:
 - Step 3: DR1 listed: name Kashif, his phone, position null (his last report is from before loading), orders [{ id X1, shortCode, customerName "Sana", stage ON_THE_WAY, distanceM null }], refills []. DA's tracking driverLocation null; SA1's is his last report.
 - Step 4: DR1's position is the report with ageSeconds 0–15, and X1's distanceM the distance from it to Sana's delivery spot, rounded to 100 m. Exactly these keys: store, drivers; id, name, phone, position, orders, refills; lat, lng, ageSeconds; an order's id, shortCode, customerName, stage, distanceM. DA's tracking driverLocation equals the list's { lat, lng }; SA1's is the stored report.
 - Step 5: DA lists only DR1 with X1. DB lists only DR2 (Imran) with Y1 (Hina, ON_THE_WAY), his position and its distance.
-- Step 6: both times DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null. While Y2 is loading DB lists only DR2; after Y2's "Done loading", DB lists Imran with his position and Kashif with Y2 and position null (he still carries Ahmed Gas's X1), and Y2's tracking for DB is null.
-- Step 7: DA's DR1 has the new position and X1's distance again; DB lists only DR2.
+- Step 6: right after the assignment (Y2's trip PLANNED, nothing tapped or scanned for it), DA's DR1 has the new position and X1's tracking agrees. After the load scan and after Y2's "Done loading", DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null. While Y2 is loading DB lists only DR2; after Y2's "Done loading", DB lists Imran with his position and Kashif with Y2 and position null (he still carries Ahmed Gas's X1), and Y2's tracking for DB is null. With Y2's trip started 13 hours ago, DA's DR1 still has position null and X1's tracking is null.
+- Step 7: right after the delivery, with no new report, DA's DR1 has position null and X1's distanceM null, and X1's tracking is null (his last report was at Hina's door); DB lists only DR2. After his reports near Hina and on the road, and with the delivery 100 s before his report: still null. With the delivery 130 s before his report, DA's DR1 has the road position and X1's distance again, and X1's tracking agrees; DB lists only DR2.
 - Step 8: X3 is ON_THE_WAY, but DA's drivers are [] and X3's tracking null; SA1's tracking has the report.
 - In every answer, DA's never contains Hina, "BG-", Imran, DR2's id, Y1, Y2 or the points reported at Bilal Gas's store or near Hina; DB's never contains Sana, "AG-", X1 or the points DR1 reported on Ahmed Gas's work.
+- Every GET of the drivers and every tracking answer carries Cache-Control: no-store.
 
 Spec: ADR-01, ADR-12, ADR-29; API_CONTRACT §1.6 (TRACK), §3.1, §3.2, §7.3 (GET /distributor/drivers), §7.6 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
 
-Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map (UX_MOBILE S23). Drivers belong to no shop, so a shop sees a driver only while he carries its cylinders, from "Done loading", when the refund is gone (SEC-031, REV-SEC-02: a free cancel must not buy tracking). A driver doing two shops' work at once stays listed by both, each with only its own rows and no position, until one shop's work is done; "No location right now" never says why. The unit test checks the mapping, the order card's lookup and that a hidden position is never selected.
+Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map (UX_MOBILE S23). Drivers belong to no shop, so a shop sees a driver only while he carries its cylinders, from "Done loading", when the refund is gone (SEC-031, REV-SEC-02: a free cancel must not buy tracking). A driver doing two shops' work at once stays listed by both, each with only its own rows and no position, until one shop's work is done; "No location right now" never says why. [launch review] Another shop's work hides him however long it lasts, and a report from that work, or from the 2 minutes after it ended, never shows: before, his last report from the other shop's customer's door showed at once when that order ended. The hiding starts at his first tap or scan for the other shop, not at the assignment (ADR-29). The answers are no-store, so the phone's HTTP cache never keeps them. The unit test checks the mapping, the order card's lookup and that a hidden position is never selected.
 
 ## WAL · Wallet and history
 
@@ -6209,7 +6210,7 @@ Steps:
 1. Look at Home.
 2. Kashif loads AG-0001, taps "Done loading" and drives off. Pull Home down.
 3. Tap the "Your drivers" row.
-4. (Map build) Drag the map, then tap "Show all". Tap Kashif's map button.
+4. (Map build) Drag the map, then tap "Show all". Pinch to zoom in, wait 30 s, then tap "Show all". Tap Kashif's map button.
 5. Tap AG-0001's row, then go back.
 6. Tap Kashif's call button.
 7. Kashif turns his phone's location off for 4 minutes, then on.
@@ -6222,7 +6223,7 @@ Expect:
 - Step 1: no "Your drivers" row while Kashif is assigned or loading.
 - Step 2: the row "Your drivers" with "Kashif" in bold blue, between the customer problems row and "Receive from driver".
 - Step 3: the header "Your drivers". Under the map (map build) or alone: "Kashif", "Updated just now", "AG-0001 · On the way to Sana", "About … km from Sana", a call button, and in the map build a map button. In the map build, Kashif's blue pin and the orange "Your store" pin are in view. Without the key: no map and no "No map in this app" card.
-- Step 4: after the drag "Show all" shows and brings both pins back; the map button zooms to Kashif.
+- Step 4: after the drag "Show all" shows and brings both pins back. The map has no zoom buttons; after the pinch it stays where it was, with "Show all", until that is tapped. The map button zooms to Kashif.
 - Step 5: the order opens.
 - Step 6: the dialler opens with Kashif's number.
 - Step 7: within about 3 minutes the pin and the distance go and the row says "No location right now"; they are back within a minute.
@@ -6232,7 +6233,7 @@ Expect:
 
 Spec: API_CONTRACT §7.3; UX_MOBILE §7.3 (Home rows, S23)
 
-Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map ("live location where shop's drivers are"). The map parts of steps 3 and 4 need an APK with the Google Maps key; until then mark them N/A. A unit test checks the words, the 3-minute rule between polls, the camera, that no map code runs without the key, and Home's row and its polling (mobile-launch-shop-drivers.spec.ts, "ORD-025 …").
+Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map ("live location where shop's drivers are"). The map parts of steps 3 and 4 need an APK with the Google Maps key; until then mark them N/A. A unit test checks the words, the 3-minute rule between polls, the camera, that no map code runs without the key, and Home's row and its polling (mobile-launch-shop-drivers.spec.ts, "ORD-025 …"). [launch review] The map has no zoom buttons (Google doesn't report their moves as the person's, so the camera would undo them), "Your drivers" asks the server each time it opens, and the camera waits for the map to be ready.
 
 ## ASG · Assignment and trips
 
@@ -14927,29 +14928,31 @@ Before: Inc 3 build. Standard test data with cylinders; two empty 11.8 kg cylind
 Steps:
 
 1. A DA refill of 2 is assigned to DR1 and picked up in the store (still ASSIGNED); DR1 reports by the store. As DA, GET /api/v1/distributor/drivers.
-2. "Leave store" (EMPTIES_PICKED); DR1 reports on the road. GET the drivers.
+2. "Leave store" (EMPTIES_PICKED); DR1 reports on the road. GET the drivers. Move the refill's created_at 10 minutes back and DR1's report time to 30 s before the refill's first pickup; GET. DR1 reports on the road again; GET.
 3. The first fill at the station, then "Leave station" (FILLED). GET after each.
 4. Move the refill's filled_at 3 hours back; GET. Set it back to now; GET.
 5. A DB refill on the road with DR2, who reports near Hina. As DA and as DB, GET the drivers.
-6. DR1 picks up another DB refill in Bilal Gas's store, with DA's still on his van, and reports there. As DA, GET the drivers. Bilal Gas's store receives one of those cylinders back; DR1 reports on the road; GET.
-7. DA's store receives one cylinder of its refill. GET.
-8. Separately: X1 on the way with DR1 and a DA refill on the road with him; DR1 reports. GET. Move the refill's picked_up_at 13 hours back; GET.
+6. Another DB refill is assigned to DR1 (nothing picked up), with DA's still on his van; DR1 reports on the road; as DA, GET the drivers. DR1 picks it up in Bilal Gas's store and reports there; GET. Then "Leave store", the first fill and "Leave station" for it, each followed by a report near Hina and a GET. Move its picked_up_at 13 hours back; DR1 reports at Bilal Gas's store; GET.
+7. Bilal Gas's store receives one of those cylinders back, without a new report; GET. DR1 reports at Bilal Gas's store, then on the road; GET after each. Move that receive to 100 s, then to 130 s, before his last report; GET after each.
+8. DA's store receives one cylinder of its refill. GET.
+9. Separately: X1 on the way with DR1 and a DA refill on the road with him; DR1 reports. GET. Move the refill's picked_up_at 13 hours back; GET.
 
 Expect:
 
 - Step 1: drivers [].
-- Step 2: DR1 with orders [] and refills [{ shortCode "AG-R001", stage PICKED_UP, distanceM the distance from his report to Ahmed Gas's store, rounded to 100 m }]; a refill has exactly id, shortCode, stage and distanceM.
+- Step 2: DR1 with orders [] and refills [{ shortCode "AG-R001", stage PICKED_UP, distanceM the distance from his report to Ahmed Gas's store, rounded to 100 m }]; a refill has exactly id, shortCode, stage and distanceM. With his report time 30 s before the first pickup (still under 3 minutes ago), position null and distanceM null; after his next report, the position again.
 - Step 3: stage AT_STATION after the fill, COMING_BACK after "Leave station".
 - Step 4: [] with the last fill 3 hours ago (the shop never scanned it in); listed again with a recent one.
 - Step 5: DA still lists only DR1 with AG-R001; DB lists DR2 with BG-R001 PICKED_UP.
-- Step 6: DA's DR1 has position null and distanceM null, with only AG-R001 (COMING_BACK). Once Bilal Gas's store received a cylinder, his position and distance show again.
-- Step 7: [].
-- Step 8: one entry with X1 in orders and AG-R001 in refills, each with its distance; after the 13 hours, only X1.
-- DA's answers never contain "BG-", Imran, DR2's id, DB's refill or the points reported at Bilal Gas's store or near Hina; DB's never contain "AG-".
+- Step 6: while the DB refill is only assigned, DA's DR1 has his position. From its pickup, DA's DR1 has position null and distanceM null, with only AG-R001 (COMING_BACK); still null after "Leave store", the fill, "Leave station" and with the pickup 13 hours ago.
+- Step 7: still null right after the receive, after his reports at the store and on the road, and with the receive 100 s before his report. With it 130 s before, his position and AG-R001's distance show again.
+- Step 8: [].
+- Step 9: one entry with X1 in orders and AG-R001 in refills, each with its distance; after the 13 hours, only X1.
+- DA's answers never contain "BG-", Imran, DR2's id, either DB refill or the points reported at Bilal Gas's store or near Hina; DB's never contain "AG-".
 
 Spec: ADR-16, ADR-29; API_CONTRACT §7.3, §7.14, §10.1 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
 
-Note: Launch, 2026-12-11. A shop's refill lists its driver for as long as the driver app's background sharing counts it (API_CONTRACT §7.14). A refill ends only at the shop's own receive scan, so the 2-hour limit after the last fill keeps a shop that scans late, or never, from watching the driver; Home's "Receive from driver" row already asks for the scan.
+Note: Launch, 2026-12-11. A shop's refill lists its driver for as long as the driver app's background sharing counts it (API_CONTRACT §7.14). A refill ends only at the shop's own receive scan, so the 2-hour limit after the last fill keeps a shop that scans late, or never, from watching the driver; Home's "Receive from driver" row already asks for the scan. [launch review] Another shop's refill hides the driver from its first pickup, on the road, at the station and coming back, however long ago it was picked up, and until 2 minutes after that shop's last receive scan, so his stay at that store doesn't show; before its first pickup he still shows (ADR-29).
 
 ## DAY · Day-end Excel
 
