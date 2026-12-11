@@ -26,7 +26,7 @@ export const auth = {
   wrongApp: {
     title: 'Wrong app',
     /** The same words as the sign-in refusal `errors.AUTH_WRONG_APP`. */
-    shopAccount: 'This account is for the Smart Fleet shop app.',
+    shopAccount: 'This account is for the Smart Fleet Shop app.',
     driverAccount: 'This account is for the Smart Fleet Driver app.',
     officeAccount: 'Office accounts use the Smart Fleet website.',
     otherAccount: "This account can't use this app. Call the office.",

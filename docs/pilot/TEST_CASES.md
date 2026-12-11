@@ -1569,7 +1569,7 @@ Steps:
 
 Expect:
 
-- Step 1: 403 AUTH_WRONG_APP with details { role: "DISTRIBUTOR", app: "Smart Fleet shop app" } and message "This account is for the Smart Fleet shop app." No tokens.
+- Step 1: 403 AUTH_WRONG_APP with details { role: "DISTRIBUTOR", app: "Smart Fleet Shop app" } and message "This account is for the Smart Fleet Shop app." No tokens.
 - Step 2: 403 AUTH_WRONG_APP with details { role: "DRIVER", app: "Smart Fleet Driver app" } and "This account is for the Smart Fleet Driver app."
 - Step 3: 403 AUTH_WRONG_APP with details { role: "SUPER_ADMIN", app: "Smart Fleet Office website" } and "This account is for the Smart Fleet Office website."
 - Step 4: 200 for all three.
@@ -6989,7 +6989,7 @@ Steps:
 Expect:
 
 - Step 2: the title "Smart Fleet · Office" with no subtitle; "Mobile number" with "+92" fixed and the example "300 1234567" (nothing prefilled); while typing, the box reads "321 1234567" (the typed 0 is dropped); the line "Forgot your password? Ask the tech team."; and under the card "Drivers and distributors use the Smart Fleet app."
-- Steps 3-4: Ahmed Gas: "This account is for the Smart Fleet shop app." with a second line "Use the Smart Fleet app on your phone."; Kashif: "This account is for the Smart Fleet Driver app." with the same second line. The password box is cleared. No office page opens and nobody stays signed in.
+- Steps 3-4: Ahmed Gas: "This account is for the Smart Fleet Shop app." with a second line "Use the Smart Fleet app on your phone."; Kashif: "This account is for the Smart Fleet Driver app." with the same second line. The password box is cleared. No office page opens and nobody stays signed in.
 - Step 5: "Wrong phone number or password." under the form, and the password box is cleared. The word "OTP" never appears.
 - Step 6: the Today page opens. The browser tab title ends with "Smart Fleet Office" and starts with "[TEST]" on the test server, and a strip says "Test server — not real money".
 

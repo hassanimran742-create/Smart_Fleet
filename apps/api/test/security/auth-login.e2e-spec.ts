@@ -148,8 +148,8 @@ describeDb('auth: sign-in', () => {
       expect(res.body.accessToken).toBeUndefined();
     };
     // Step 1.
-    await wrong(STANDARD_PHONES.DA, 'Shop!Pass2026', 'driver', 'DISTRIBUTOR', 'Smart Fleet shop app');
-    await wrong(STANDARD_PHONES.DA, 'Shop!Pass2026', 'admin-web', 'DISTRIBUTOR', 'Smart Fleet shop app');
+    await wrong(STANDARD_PHONES.DA, 'Shop!Pass2026', 'driver', 'DISTRIBUTOR', 'Smart Fleet Shop app');
+    await wrong(STANDARD_PHONES.DA, 'Shop!Pass2026', 'admin-web', 'DISTRIBUTOR', 'Smart Fleet Shop app');
     // Step 2.
     await wrong(STANDARD_PHONES.DR1, 'Driver#2026', 'distributor', 'DRIVER', 'Smart Fleet Driver app');
     // Step 3.

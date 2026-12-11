@@ -134,7 +134,7 @@ export interface AppSeenDto {
  * They are proper names, so they are not translated.
  */
 export const APP_DISPLAY_NAME: Readonly<Record<AppVariant, string>> = {
-  distributor: 'Smart Fleet shop app',
+  distributor: 'Smart Fleet Shop app',
   driver: 'Smart Fleet Driver app',
   'admin-web': 'Smart Fleet Office website',
 };

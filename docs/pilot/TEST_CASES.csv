@@ -353,7 +353,7 @@
 2. Sign in as DR1 with X-App-Variant: distributor.
 3. Sign in as SA1 with X-App-Variant: distributor, then with driver.
 4. Sign in as DA with distributor, DR1 with driver and SA1 with admin-web.
-5. Sign in as DA, DR1 and SA1 with no variant header.","1. Step 1: 403 AUTH_WRONG_APP with details { role: ""DISTRIBUTOR"", app: ""Smart Fleet shop app"" } and message ""This account is for the Smart Fleet shop app."" No tokens.
+5. Sign in as DA, DR1 and SA1 with no variant header.","1. Step 1: 403 AUTH_WRONG_APP with details { role: ""DISTRIBUTOR"", app: ""Smart Fleet Shop app"" } and message ""This account is for the Smart Fleet Shop app."" No tokens.
 2. Step 2: 403 AUTH_WRONG_APP with details { role: ""DRIVER"", app: ""Smart Fleet Driver app"" } and ""This account is for the Smart Fleet Driver app.""
 3. Step 3: 403 AUTH_WRONG_APP with details { role: ""SUPER_ADMIN"", app: ""Smart Fleet Office website"" } and ""This account is for the Smart Fleet Office website.""
 4. Step 4: 200 for all three.
@@ -2066,7 +2066,7 @@
 4. Sign in with Kashif's mobile and password.
 5. Sign in as Owner with a wrong password.
 6. Sign in as Owner with the right password.","1. Step 2: the title ""Smart Fleet · Office"" with no subtitle; ""Mobile number"" with ""+92"" fixed and the example ""300 1234567"" (nothing prefilled); while typing, the box reads ""321 1234567"" (the typed 0 is dropped); the line ""Forgot your password? Ask the tech team.""; and under the card ""Drivers and distributors use the Smart Fleet app.""
-2. Steps 3-4: Ahmed Gas: ""This account is for the Smart Fleet shop app."" with a second line ""Use the Smart Fleet app on your phone.""; Kashif: ""This account is for the Smart Fleet Driver app."" with the same second line. The password box is cleared. No office page opens and nobody stays signed in.
+2. Steps 3-4: Ahmed Gas: ""This account is for the Smart Fleet Shop app."" with a second line ""Use the Smart Fleet app on your phone.""; Kashif: ""This account is for the Smart Fleet Driver app."" with the same second line. The password box is cleared. No office page opens and nobody stays signed in.
 3. Step 5: ""Wrong phone number or password."" under the form, and the password box is cleared. The word ""OTP"" never appears.
 4. Step 6: the Today page opens. The browser tab title ends with ""Smart Fleet Office"" and starts with ""[TEST]"" on the test server, and a strip says ""Test server — not real money"".","ADR-02; UX_ADMIN §2.10 (login, role gate, EnvBadge), §1.3 (title); API_CONTRACT §7.1, §2.3","","","","","",""
 "OFF-002","Office website","GET /admin/summary counts what is waiting and what happened today","SUPER_ADMIN (SA1)","P2","AUTO-API","1","Fixture for today's business day (Asia/Karachi, 03:00 cut-off): DA placed X1 (Rs 250) and later cancelled it before loading; DA placed X2 (Rs 400) at 09:00 and O3 (3 × 15 kg for Usman, Rs 400) at 10:00, both waiting for a driver; one DA top-up request is waiting; a new distributor City Gas (CG) is waiting to start; DR1 is on duty and DR2 is off duty. DA has no price in East; DB has no price in North or East. SA1 token.","1. As SA1, GET /admin/summary.","1. orders.needsDriver = 2 (X2 and O3), and oldestNeedsDriverAt is X2's placed time (09:00).

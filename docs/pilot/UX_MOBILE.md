@@ -497,7 +497,7 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the shop spec, with the lead's DECIDED a
   |---|---|
   | `auth.wrongApp.title` | Wrong app |
   | `auth.wrongApp.driverAccount` | This account is for the Smart Fleet Driver app. |
-  | `auth.wrongApp.shopAccount` | This account is for the Smart Fleet shop app. |
+  | `auth.wrongApp.shopAccount` | This account is for the Smart Fleet Shop app. |
   | `auth.wrongApp.officeAccount` | Office accounts use the Smart Fleet website. |
   | `auth.wrongApp.otherAccount` | This account can't use this app. Call the office. |
 

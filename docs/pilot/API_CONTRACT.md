@@ -355,7 +355,7 @@ These codes are the whole list. Adding a code means adding its HTTP status, its 
 | USER_SELF_CHANGE_NOT_ALLOWED | 403 | You can't change your own account this way. |
 | USER_LAST_SUPER_ADMIN | 409 | At least one active super admin must remain. |
 
-For `AUTH_WRONG_APP`, `details` is `{ role, app }`. `app` is one of "Smart Fleet shop app", "Smart Fleet Driver app" or "Smart Fleet Office website".
+For `AUTH_WRONG_APP`, `details` is `{ role, app }`. `app` is one of "Smart Fleet Shop app", "Smart Fleet Driver app" or "Smart Fleet Office website".
 
 **Distributors, stores, zones, customers**
 | Code | HTTP | English |
