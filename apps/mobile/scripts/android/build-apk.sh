@@ -494,8 +494,9 @@ sign_apk() {
   zipalign -p -f "$ZIP_ALIGN" "$in_apk" "$aligned"
   zipalign -c -p "$ZIP_ALIGN" "$aligned" || die "zipalign could not align $BASE.unsigned.apk"
   # v1 (JAR), v2 and v3 are on; no v4 (.idsig file). With no --v1-signing-enabled flag apksigner adds v1 too,
-  # whatever the minSdk (META-INF/SMARTFLE.SF and .RSA). Android 8.0+ checks only v2/v3, so the record's
-  # "apksigner verify" lists those two. The v1 is unused and harmless.
+  # whatever the minSdk (META-INF/<key alias>.SF and .RSA: SMARTFLE.* for the release and staging keys).
+  # Android 8.0+ checks only v2/v3, so the record's "apksigner verify" lists those two. The v1 is unused and
+  # harmless.
   if ! SF_KEYSTORE_PASSWORD=$KS_PASS apksigner sign --ks "$SF_KEYSTORE_FILE" --ks-type PKCS12 \
     --ks-key-alias "$SF_KEY_ALIAS" --ks-pass env:SF_KEYSTORE_PASSWORD --v4-signing-enabled false \
     --out "$signed" "$aligned"; then
