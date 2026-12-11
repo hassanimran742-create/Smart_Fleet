@@ -1,0 +1,220 @@
+import { useEffect } from 'react';
+import { AppState } from 'react-native';
+import * as Location from 'expo-location';
+import * as TaskManager from 'expo-task-manager';
+import { create } from 'zustand';
+import i18n from '../i18n';
+import { IS_DRIVER_APP } from '../api/appInfo';
+import { api } from '../api/client';
+import { toApiError } from '../api/errors';
+import { useAuthStore } from '../store/auth';
+import { BACKGROUND_FIX_INTERVAL_MS, createSendPolicy, endsBackgroundSharing, newestFix } from './backgroundLocationPolicy';
+
+/**
+ * [launch] The driver app's location sharing while it is off screen (driver spec §1.1; UX_MOBILE §7.2 Live
+ * location). The rules are in backgroundLocationPolicy.ts.
+ *
+ * - **How:** expo-location's foreground service (`startLocationUpdatesAsync` with `foregroundService`). Android
+ *   shows "Sharing your location" in the notifications while it runs, and the phone keeps giving positions with
+ *   the app behind Google Maps, in a call, in WhatsApp or with the screen off. It needs only the location
+ *   permission the app already has ("While using the app"): a location service started while the app is on
+ *   screen keeps it in the background (Android 10+). The driver is never asked for "Allow all the time".
+ * - **When:** only while Today says so (`useBackgroundLocation`): on duty AND a trip in progress or a refill
+ *   run on the road. It stops when that ends, when the driver goes off duty, on sign-out (the session store
+ *   empties: a refused renewal ends the session too), and when a report is refused for good
+ *   (`endsBackgroundSharing`: 401, 403, 404, the app must be updated). Never in the shop app.
+ * - **One sender:** while the service runs (`backgroundOwnsSending()`), every position goes from here over HTTP,
+ *   on screen too, and useLiveLocation's socket sends none (it still says "online" and shows "Location
+ *   paused"). Otherwise useLiveLocation sends, as before. The server relays HTTP reports to the office's live
+ *   map (API_CONTRACT §7.14).
+ * - **The report:** `PATCH /drivers/:id/location` through the app's API client: the same server address, the
+ *   app headers (X-App-Variant, X-App-Version: the sign-in gate SEC-040) and the session saved at sign-in
+ *   (SecureStore, read at boot), renewed by the client's single refresh on a 401. One report at a time.
+ * - **Only this run's sharing:** Android may hand the task positions in a fresh start of the app (after a
+ *   phone restart, or after Android closed the app), with no notification showing. Those are never sent: the
+ *   updates are stopped, and they start again when the driver opens the app.
+ * - Leaving Today (Android closing the screen, a swipe from recents) doesn't stop it: the trip goes on, and
+ *   so does the notification. `killServiceOnDestroy: false`.
+ */
+
+export const DRIVER_LOCATION_TASK = 'smartfleet-driver-location';
+
+/**
+ * `off`: not sharing in the background. `on`: the service runs. `waiting`: wanted, but the permission is
+ * missing, the phone's location is off, or the app went off screen before it could start (it starts the next
+ * time the app is on screen). `failed`: Android refused to start it twice: only the screen shares.
+ */
+export type BackgroundSharing = 'off' | 'on' | 'waiting' | 'failed';
+
+const useBackgroundStore = create<{ sharing: BackgroundSharing }>(() => ({ sharing: 'off' }));
+
+/** The background sharing's state, for Today's duty row. */
+export function useBackgroundSharing(): BackgroundSharing {
+  return useBackgroundStore((s) => s.sharing);
+}
+
+/** The same, outside React. */
+export function backgroundSharingState(): BackgroundSharing {
+  return useBackgroundStore.getState().sharing;
+}
+
+/** True while the foreground service sends the positions: useLiveLocation's socket then sends none. */
+export function backgroundOwnsSending(): boolean {
+  return useBackgroundStore.getState().sharing === 'on';
+}
+
+/** A start Android refused while the app was on screen is tried once more after this. */
+const START_RETRY_MS = 3_000;
+
+/** What Today wants; false in a fresh start of the app until Today says otherwise. */
+let wanted = false;
+let startRetried = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** start/stop calls run one after another, each reading `wanted` when its turn comes. */
+let queue: Promise<void> = Promise.resolve();
+let reporting = false;
+const policy = createSendPolicy();
+
+function setSharing(sharing: BackgroundSharing): void {
+  if (useBackgroundStore.getState().sharing !== sharing) useBackgroundStore.setState({ sharing });
+}
+
+/** Brings the native side in line with `wanted`. */
+function reconcile(): Promise<void> {
+  queue = queue.then(apply, apply);
+  return queue;
+}
+
+async function isRegistered(): Promise<boolean> {
+  try {
+    return await Location.hasStartedLocationUpdatesAsync(DRIVER_LOCATION_TASK);
+  } catch {
+    return false;
+  }
+}
+
+async function stopUpdates(): Promise<void> {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  startRetried = false;
+  if (await isRegistered()) {
+    try {
+      await Location.stopLocationUpdatesAsync(DRIVER_LOCATION_TASK);
+    } catch {
+      // Already gone.
+    }
+  }
+  policy.reset();
+  setSharing('off');
+}
+
+async function startUpdates(): Promise<void> {
+  if (backgroundOwnsSending() && (await isRegistered())) return;
+  const permission = await Location.getForegroundPermissionsAsync().catch(() => null);
+  if (!permission?.granted) return setSharing('waiting');
+  const locationOn = await Location.hasServicesEnabledAsync().catch(() => false);
+  if (!locationOn) return setSharing('waiting');
+  // Android starts a location service only while the app is on screen; the next 'active' tries again.
+  if (AppState.currentState !== 'active') return setSharing('waiting');
+  try {
+    await Location.startLocationUpdatesAsync(DRIVER_LOCATION_TASK, {
+      // Wi-Fi and mobile towers, about a street away, light on the battery. On screen the app's own watch asks
+      // for GPS, and Google Maps' directions do too: those better positions reach this task as well.
+      accuracy: Location.Accuracy.Balanced,
+      timeInterval: BACKGROUND_FIX_INTERVAL_MS,
+      // No distance filter: a position every 15 s even standing still, for the heartbeat (the policy filters).
+      distanceInterval: 0,
+      foregroundService: {
+        notificationTitle: i18n.t('driver.location.service.title'),
+        notificationBody: i18n.t('driver.location.service.body'),
+        killServiceOnDestroy: false,
+      },
+    });
+    if (!wanted) return; // Today changed its mind meanwhile: the queued apply stops it.
+    startRetried = false;
+    setSharing('on');
+  } catch {
+    if (!startRetried && AppState.currentState === 'active') {
+      startRetried = true;
+      setSharing('waiting');
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void reconcile();
+      }, START_RETRY_MS);
+      return;
+    }
+    setSharing('failed');
+  }
+}
+
+async function apply(): Promise<void> {
+  if (wanted && IS_DRIVER_APP && useAuthStore.getState().token !== null) await startUpdates();
+  else await stopUpdates();
+}
+
+/** Turns the background sharing on or off (Today, sign-out, a refused report). */
+export function setBackgroundSharing(next: boolean): Promise<void> {
+  wanted = next && IS_DRIVER_APP;
+  if (wanted && useBackgroundStore.getState().sharing === 'failed') startRetried = false;
+  return reconcile();
+}
+
+/** Reports one position, if the policy says it's due. Never throws. */
+async function report(locations: unknown): Promise<void> {
+  const fix = newestFix(locations);
+  if (!fix || reporting || !policy.shouldSend(fix, Date.now())) return;
+  const { driverId, token } = useAuthStore.getState();
+  if (!driverId || !token) {
+    void setBackgroundSharing(false);
+    return;
+  }
+  reporting = true;
+  try {
+    await api.patch(`/drivers/${driverId}/location`, { lat: fix.lat, lng: fix.lng });
+    policy.sent(fix, Date.now());
+  } catch (thrown) {
+    // No signal or a server fault: the next position (15 s) tries again. A refusal for good stops the service.
+    if (endsBackgroundSharing(toApiError(thrown))) void setBackgroundSharing(false);
+  } finally {
+    reporting = false;
+  }
+}
+
+/** The task: positions from expo-location, in the app's JS (on screen, in the background, or a fresh start). */
+async function onLocations({ data, error }: TaskManager.TaskManagerTaskBody<{ locations?: unknown }>): Promise<void> {
+  if (!wanted) {
+    // Not this run's sharing (a phone restart, Android closed the app, or it was just stopped): stop it.
+    void reconcile();
+    return;
+  }
+  if (error) return;
+  await report(data?.locations);
+}
+
+// Defined when the JS bundle loads (index.js imports this first), so Android can run the task with no screen.
+if (IS_DRIVER_APP) {
+  TaskManager.defineTask(DRIVER_LOCATION_TASK, onLocations);
+
+  // Sign-out, or a session that ends (a refused renewal): stop at once.
+  useAuthStore.subscribe((state, previous) => {
+    if (previous.token !== null && state.token === null) void setBackgroundSharing(false);
+  });
+
+  // Back on screen (from Settings, after turning location on, or a start that had to wait): try again.
+  AppState.addEventListener('change', (status) => {
+    if (status === 'active' && wanted && useBackgroundStore.getState().sharing !== 'on') void reconcile();
+  });
+}
+
+/**
+ * Today: shares in the background while `want` is true (`backgroundSharingWanted`: on duty and on the road
+ * for work); null = not known yet, nothing changes. Leaving the screen doesn't stop it (see above).
+ */
+export function useBackgroundLocation(want: boolean | null): void {
+  const signedIn = useAuthStore((s) => s.token !== null);
+  useEffect(() => {
+    if (want === null || !IS_DRIVER_APP) return;
+    void setBackgroundSharing(want && signedIn);
+  }, [want, signedIn]);
+}

@@ -170,7 +170,8 @@ describe('launch C-S3 the driver app keeps a standing driver on the shop map', (
   it('C-S3 useLiveLocation wires it: on screen only, no settings dialog, the watch resets it, cleanup stops it', () => {
     const hook = fs.readFileSync(path.join(MOBILE_SRC, 'hooks', 'useLiveLocation.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(hook).toContain("import { createLocationHeartbeat, HEARTBEAT_TICK_MS } from './locationHeartbeat';");
-    expect(hook).toContain("isForeground: () => AppState.currentState === 'active',");
+    // [launch] Not while the background sharing sends every position (DRV-077).
+    expect(hook).toContain("isForeground: () => AppState.currentState === 'active' && !backgroundOwnsSending(),");
     expect(hook).toContain('isConnected: () => socket?.connected === true,');
     expect(hook).toMatch(/getCurrentPositionAsync\(\{\n\s+accuracy: Location\.Accuracy\.High,\n[^}]*timeInterval: LOCATION_INTERVAL_MS,\n\s+mayShowUserSettingsDialog: false,\n\s+\}\)/);
     expect(hook).toMatch(/socket\?\.volatile\.emit\('location:update', position\);/);

@@ -39,6 +39,19 @@ export const driver = {
     noPermission: 'Location blocked. Allow it in settings.',
     unavailable: 'Phone location is off. Turn it on.',
     openSettings: 'Open settings',
+    /**
+     * [launch] Android refused to share the location in the background during a trip
+     * (hooks/driverLocationTask.ts): only the screen shares it now.
+     */
+    backgroundFailed: 'Keep this app open while driving.',
+    /**
+     * [launch] Android's notification while the location is shared in the background (a trip in progress or a
+     * refill on the road). It stays while it runs; a tap opens the app.
+     */
+    service: {
+      title: 'Sharing your location',
+      body: 'Only while you are on a delivery.',
+    },
   },
 
   /** Today (D4, R2): the duty row, the van, the open trips and the one next action. */

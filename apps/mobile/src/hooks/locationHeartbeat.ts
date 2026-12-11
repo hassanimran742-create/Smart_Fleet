@@ -26,7 +26,10 @@ export interface HeartbeatPosition {
 }
 
 export interface HeartbeatDeps {
-  /** True while the app is on screen (the app has foreground-only location). */
+  /**
+   * True while the app is on screen and this path sends (useLiveLocation; [launch] not while the background
+   * sharing sends every position, driverLocationTask.ts).
+   */
   isForeground(): boolean;
   /** True while the socket is connected. */
   isConnected(): boolean;

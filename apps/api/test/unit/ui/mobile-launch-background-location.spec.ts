@@ -1,0 +1,483 @@
+/**
+ * [launch] DRV-077: the driver app shares its location while it is off screen, during a trip or a refill on the
+ * road (apps/mobile/src/hooks/driverLocationTask.ts, backgroundLocationPolicy.ts; UX_MOBILE §7.2 Live location).
+ * Before, the office's dot froze and the shop's card hid as soon as the driver opened Google Maps' directions,
+ * took a call, sent the customer's WhatsApp or turned the screen off.
+ *
+ * The rules have no native import and run here as they are. The wiring runs too, with the native modules
+ * standing in (expo-location's foreground service, expo-task-manager, the secure store, AppState) and an axios
+ * adapter as the server; how Today, useLiveLocation and index.js use it is read from the source (the phone has
+ * no test runner). The real phone steps are DRV-076.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+
+const MOBILE_SRC = path.resolve(__dirname, '..', '..', '..', '..', 'mobile', 'src');
+const MOBILE = path.dirname(MOBILE_SRC);
+
+/** What the stand-in native modules saw and will answer (shared with the jest.mock factories). */
+const mockNative = {
+  variant: 'driver',
+  appState: 'active' as string,
+  appStateListeners: [] as Array<(status: string) => void>,
+  permission: true,
+  servicesOn: true,
+  registered: false,
+  /** Errors the next starts throw, in order. */
+  startFailures: [] as Error[],
+  starts: [] as Array<{ task: string; options: Record<string, unknown> }>,
+  stops: 0,
+  defined: new Map<string, (body: { data: unknown; error: unknown }) => Promise<void>>(),
+};
+
+jest.mock('react-native', () => ({
+  AppState: {
+    get currentState() {
+      return mockNative.appState;
+    },
+    addEventListener: (_event: string, listener: (status: string) => void) => {
+      mockNative.appStateListeners.push(listener);
+      return { remove() {} };
+    },
+  },
+  Platform: { OS: 'android', select: (options: Record<string, unknown>) => options.android ?? options.default },
+}));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { version: '1.0.0', extra: { variant: mockNative.variant, apiBaseUrl: 'https://api.test.local/api/v1' } } },
+}));
+jest.mock('expo-updates', () => ({ updateId: null, isEnabled: false }));
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    getItemAsync: async (key: string) => store.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => void store.set(key, value),
+    deleteItemAsync: async (key: string) => void store.delete(key),
+  };
+});
+jest.mock('expo-location', () => ({
+  Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
+  getForegroundPermissionsAsync: async () => ({ granted: mockNative.permission, status: mockNative.permission ? 'granted' : 'denied' }),
+  hasServicesEnabledAsync: async () => mockNative.servicesOn,
+  hasStartedLocationUpdatesAsync: async () => mockNative.registered,
+  startLocationUpdatesAsync: async (task: string, options: Record<string, unknown>) => {
+    const failure = mockNative.startFailures.shift();
+    if (failure) throw failure;
+    mockNative.starts.push({ task, options });
+    mockNative.registered = true;
+  },
+  stopLocationUpdatesAsync: async () => {
+    mockNative.stops += 1;
+    mockNative.registered = false;
+  },
+}));
+jest.mock('expo-task-manager', () => ({
+  defineTask: (name: string, executor: (body: { data: unknown; error: unknown }) => Promise<void>) => mockNative.defined.set(name, executor),
+}));
+
+type TaskModule = typeof import('../../../../mobile/src/hooks/driverLocationTask');
+type ClientModule = typeof import('../../../../mobile/src/api/client');
+type AuthModule = typeof import('../../../../mobile/src/store/auth');
+type Policy = typeof import('../../../../mobile/src/hooks/backgroundLocationPolicy');
+
+/* eslint-disable @typescript-eslint/no-var-requires */
+const policyModule = require(path.join(MOBILE_SRC, 'hooks', 'backgroundLocationPolicy.ts')) as Policy;
+const { LOCATION_HEARTBEAT_MS } = require(path.join(MOBILE_SRC, 'hooks', 'locationHeartbeat.ts')) as typeof import('../../../../mobile/src/hooks/locationHeartbeat');
+const { AxiosError } = require('axios') as typeof import('axios');
+/* eslint-enable @typescript-eslint/no-var-requires */
+
+const {
+  BACKGROUND_FIX_INTERVAL_MS,
+  BACKGROUND_MIN_GAP_MS,
+  BACKGROUND_MAX_FIX_AGE_MS,
+  createSendPolicy,
+  newestFix,
+  distanceMeters,
+  backgroundSharingWanted,
+  endsBackgroundSharing,
+} = policyModule;
+
+const read = (...parts: string[]) => fs.readFileSync(path.join(MOBILE_SRC, ...parts), 'utf8').replace(/\r\n/g, '\n');
+
+/** About `metres` north of `lat` (1° of latitude ≈ 111 km). */
+const north = (lat: number, metres: number) => lat + metres / 111_195;
+const HOME = { lat: 31.52, lng: 74.35 };
+
+describe('DRV-077 the background sharing rules (backgroundLocationPolicy.ts)', () => {
+  /** Runs the policy over `ms` of fixes every 15 s, with the van at `where(t)`; returns the report times. */
+  function drive(ms: number, where: (t: number) => { lat: number; lng: number }, start = 1_000_000): number[] {
+    const policy = createSendPolicy();
+    const sent: number[] = [];
+    for (let t = start; t <= start + ms; t += BACKGROUND_FIX_INTERVAL_MS) {
+      const fix = { ...where(t - start), at: t };
+      if (policy.shouldSend(fix, t)) {
+        policy.sent(fix, t);
+        sent.push(t);
+      }
+    }
+    return sent;
+  }
+  const gaps = (times: number[]) => times.slice(1).map((t, i) => t - times[i]);
+
+  it('DRV-077 standing still for 20 minutes, it still reports at least every 75 s (the shop hides after 3 minutes)', () => {
+    const sent = drive(20 * 60_000, () => HOME);
+    expect(sent.length).toBeGreaterThanOrEqual(16);
+    expect(Math.max(...gaps(sent))).toBeLessThanOrEqual(LOCATION_HEARTBEAT_MS + BACKGROUND_FIX_INTERVAL_MS);
+    expect(LOCATION_HEARTBEAT_MS + BACKGROUND_FIX_INTERVAL_MS).toBeLessThan(3 * 60_000);
+  });
+
+  it('DRV-077 driving at 30 km/h, every position goes (15 s apart); never two within 10 s', () => {
+    const sent = drive(10 * 60_000, (t) => ({ lat: north(HOME.lat, (30_000 / 3_600_000) * t), lng: HOME.lng }));
+    expect(sent).toHaveLength(41);
+    expect(gaps(sent).every((gap) => gap === BACKGROUND_FIX_INTERVAL_MS)).toBe(true);
+    const policy = createSendPolicy();
+    const first = { ...HOME, at: 0 };
+    policy.sent(first, 0);
+    const far = { lat: north(HOME.lat, 500), lng: HOME.lng, at: BACKGROUND_MIN_GAP_MS - 1 };
+    expect(policy.shouldSend(far, BACKGROUND_MIN_GAP_MS - 1)).toBe(false);
+    expect(policy.shouldSend({ ...far, at: BACKGROUND_MIN_GAP_MS }, BACKGROUND_MIN_GAP_MS)).toBe(true);
+  });
+
+  it('DRV-077 a move under 25 m waits for the minute; 25 m goes at once', () => {
+    const policy = createSendPolicy();
+    policy.sent({ ...HOME, at: 0 }, 0);
+    expect(policy.shouldSend({ lat: north(HOME.lat, 20), lng: HOME.lng, at: 15_000 }, 15_000)).toBe(false);
+    expect(policy.shouldSend({ lat: north(HOME.lat, 26), lng: HOME.lng, at: 15_000 }, 15_000)).toBe(true);
+    expect(policy.shouldSend({ lat: north(HOME.lat, 20), lng: HOME.lng, at: LOCATION_HEARTBEAT_MS }, LOCATION_HEARTBEAT_MS)).toBe(true);
+    expect(Math.round(distanceMeters(HOME, { lat: north(HOME.lat, 100), lng: HOME.lng }))).toBe(100);
+  });
+
+  it('DRV-077 an old position is never sent; a failed report is retried with the next one; reset starts afresh', () => {
+    const policy = createSendPolicy();
+    const now = 10 * 60_000;
+    expect(policy.shouldSend({ ...HOME, at: now - BACKGROUND_MAX_FIX_AGE_MS - 1 }, now)).toBe(false);
+    expect(policy.shouldSend({ ...HOME, at: now - 5_000 }, now)).toBe(true);
+    // Not marked sent (the server didn't answer OK): the next position 15 s later goes.
+    expect(policy.shouldSend({ ...HOME, at: now + 15_000 }, now + 15_000)).toBe(true);
+    policy.sent({ ...HOME, at: now + 15_000 }, now + 15_000);
+    expect(policy.shouldSend({ ...HOME, at: now + 30_000 }, now + 30_000)).toBe(false);
+    policy.reset();
+    expect(policy.shouldSend({ ...HOME, at: now + 30_000 }, now + 30_000)).toBe(true);
+  });
+
+  it("DRV-077 newestFix takes the newest valid position of the task's data, and skips anything malformed", () => {
+    const at = (t: number, lat: unknown = 31.5, lng: unknown = 74.3) => ({ coords: { latitude: lat, longitude: lng, accuracy: 30 }, timestamp: t });
+    expect(newestFix([at(1), at(3, 31.6), at(2)])).toEqual({ lat: 31.6, lng: 74.3, at: 3 });
+    expect(newestFix([at(5, 'x'), at(6, 91), at(7, 31.5, NaN), null, 'junk', at(4)])).toEqual({ lat: 31.5, lng: 74.3, at: 4 });
+    expect(newestFix(undefined)).toBeNull();
+    expect(newestFix([])).toBeNull();
+    expect(newestFix([{ coords: null, timestamp: 1 }])).toBeNull();
+  });
+
+  it('DRV-077 it runs only on duty AND on the road: a trip in progress, or a refill picked up, at the station or coming back', () => {
+    const trip = { activeTrip: { id: 't1' } };
+    const noTrip = { activeTrip: null };
+    expect(backgroundSharingWanted(false, trip, ['AT_STATION'])).toBe(false);
+    expect(backgroundSharingWanted(true, undefined, undefined)).toBeNull();
+    expect(backgroundSharingWanted(true, trip, undefined)).toBe(true);
+    expect(backgroundSharingWanted(true, noTrip, undefined)).toBeNull();
+    expect(backgroundSharingWanted(true, noTrip, [])).toBe(false);
+    for (const stage of ['PICKED_UP', 'AT_STATION', 'COMING_BACK']) expect(backgroundSharingWanted(true, noTrip, [stage])).toBe(true);
+    for (const stage of ['NEEDS_DRIVER', 'DRIVER_ASSIGNED', 'PICKING_UP', 'BACK_AT_STORE', 'DONE', 'CANCELLED']) {
+      expect(backgroundSharingWanted(true, noTrip, [stage])).toBe(false);
+    }
+  });
+
+  it('DRV-077 a refusal for good ends it (session ended, not this driver, update needed); no signal or a server fault never does', () => {
+    for (const ends of [
+      { status: 401, code: 'AUTH_REFRESH_INVALID' },
+      { status: 403, code: 'PERMISSION_DENIED' },
+      { status: 404, code: 'NOT_FOUND' },
+      { status: 426, code: 'APP_UPDATE_REQUIRED' },
+      { status: 426, code: 'APP_RESTART_TO_UPDATE' },
+    ]) {
+      expect({ ...ends, ends: endsBackgroundSharing(ends) }).toEqual({ ...ends, ends: true });
+    }
+    for (const keeps of [
+      { status: null, code: 'NETWORK_OFFLINE' },
+      { status: null, code: 'NETWORK_TIMEOUT' },
+      { status: 500, code: 'INTERNAL_ERROR' },
+      { status: 503, code: 'SERVICE_UNAVAILABLE' },
+      { status: 400, code: 'VALIDATION_FAILED' },
+      { status: 429, code: 'RATE_LIMITED' },
+    ]) {
+      expect({ ...keeps, ends: endsBackgroundSharing(keeps) }).toEqual({ ...keeps, ends: false });
+    }
+  });
+});
+
+describe('DRV-077 the foreground service and the reports (driverLocationTask.ts, native modules standing in)', () => {
+  interface Loaded {
+    task: TaskModule;
+    client: ClientModule;
+    auth: AuthModule;
+    calls: Array<{ method: string; url: string; data: unknown; headers: Record<string, string | undefined> }>;
+    answer: { status: number; body: unknown };
+  }
+
+  let clock = 1_000_000;
+  beforeEach(() => {
+    clock = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    Object.assign(mockNative, {
+      variant: 'driver',
+      appState: 'active',
+      appStateListeners: [],
+      permission: true,
+      servicesOn: true,
+      registered: false,
+      startFailures: [],
+      starts: [],
+      stops: 0,
+    });
+    mockNative.defined.clear();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  /** A JWT-shaped token for a driver. */
+  const driverToken = (n = 1) =>
+    `h.${Buffer.from(JSON.stringify({ sub: 'user-7', role: 'DRIVER', driverId: 'drv-7', n })).toString('base64url')}.s`;
+
+  /** A fresh start of the app's JS (module state and all), signed in as a driver unless told otherwise. */
+  async function load(signedIn = true): Promise<Loaded> {
+    let loaded: Omit<Loaded, 'calls' | 'answer'> | undefined;
+    jest.isolateModules(() => {
+      loaded = {
+        task: require(path.join(MOBILE_SRC, 'hooks', 'driverLocationTask.ts')) as TaskModule,
+        client: require(path.join(MOBILE_SRC, 'api', 'client.ts')) as ClientModule,
+        auth: require(path.join(MOBILE_SRC, 'store', 'auth.ts')) as AuthModule,
+      };
+    });
+    if (!loaded) throw new Error('not loaded');
+    const result: Loaded = { ...loaded, calls: [], answer: { status: 200, body: { ok: true, zoneId: null } } };
+    const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
+      const headers: Record<string, string | undefined> = {};
+      for (const name of ['Authorization', 'X-App-Version', 'X-App-Variant', 'X-Request-Id']) headers[name] = config.headers.get(name) as string | undefined;
+      result.calls.push({ method: config.method ?? '', url: config.url ?? '', data: config.data ? JSON.parse(String(config.data)) : null, headers });
+      const response = { status: result.answer.status, statusText: '', data: result.answer.body, headers: {}, config, request: {} } as AxiosResponse;
+      if (result.answer.status === 0) throw new AxiosError('Network Error', 'ERR_NETWORK', config);
+      if (result.answer.status >= 400) throw new AxiosError(`status ${result.answer.status}`, 'ERR_BAD_RESPONSE', config, {}, response);
+      return response;
+    };
+    result.client.api.defaults.adapter = adapter;
+    if (signedIn) await result.auth.useAuthStore.getState().set({ accessToken: driverToken(), refreshToken: 'refresh-1', role: 'DRIVER' });
+    return result;
+  }
+
+  const executor = () => {
+    const run = mockNative.defined.get('smartfleet-driver-location');
+    if (!run) throw new Error('the task is not defined');
+    return run;
+  };
+  /** Android hands the task positions, as expo-location does. */
+  const deliver = (lat: number, lng = HOME.lng, at = clock) =>
+    executor()({ data: { locations: [{ coords: { latitude: lat, longitude: lng, accuracy: 25 }, timestamp: at }] }, error: null });
+  const comeBack = (status: string) => {
+    mockNative.appState = status;
+    for (const listener of mockNative.appStateListeners) listener(status);
+  };
+
+  it('DRV-077 the driver app defines the task when the bundle loads; the shop app defines none and starts nothing', async () => {
+    await load();
+    expect([...mockNative.defined.keys()]).toEqual(['smartfleet-driver-location']);
+    mockNative.defined.clear();
+    mockNative.variant = 'distributor';
+    const shop = await load();
+    expect(mockNative.defined.size).toBe(0);
+    await shop.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toEqual([]);
+    expect(shop.task.backgroundOwnsSending()).toBe(false);
+  });
+
+  it('DRV-077 on the road it starts the foreground service: Balanced, every 15 s, no distance filter, the notification, kept after the screen closes', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toEqual([
+      {
+        task: 'smartfleet-driver-location',
+        options: {
+          accuracy: 3,
+          timeInterval: 15_000,
+          distanceInterval: 0,
+          foregroundService: {
+            notificationTitle: 'Sharing your location',
+            notificationBody: 'Only while you are on a delivery.',
+            killServiceOnDestroy: false,
+          },
+        },
+      },
+    ]);
+    expect(app.task.backgroundOwnsSending()).toBe(true);
+    // Asked again (Today re-renders): no second start.
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toHaveLength(1);
+    // Off the road (the trip finished): stopped, and the screen sends again.
+    await app.task.setBackgroundSharing(false);
+    expect({ stops: mockNative.stops, registered: mockNative.registered, owns: app.task.backgroundOwnsSending() }).toEqual({ stops: 1, registered: false, owns: false });
+  });
+
+  it('DRV-077 each due position goes to PATCH /drivers/:id/location with the session and the app headers', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    await deliver(HOME.lat);
+    expect(app.calls).toHaveLength(1);
+    expect(app.calls[0]).toMatchObject({
+      method: 'patch',
+      url: '/drivers/drv-7/location',
+      data: { lat: HOME.lat, lng: HOME.lng },
+      headers: { Authorization: `Bearer ${driverToken()}`, 'X-App-Version': '1.0.0', 'X-App-Variant': 'driver' },
+    });
+    expect(app.client.api.defaults.baseURL).toBe('https://api.test.local/api/v1');
+    // 15 s later, 10 m away: not due. A minute after the last report: the heartbeat goes.
+    clock += 15_000;
+    await deliver(north(HOME.lat, 10));
+    expect(app.calls).toHaveLength(1);
+    clock += LOCATION_HEARTBEAT_MS - 15_000;
+    await deliver(north(HOME.lat, 10));
+    expect(app.calls).toHaveLength(2);
+    // 15 s later, 200 m away: goes at once.
+    clock += 15_000;
+    await deliver(north(HOME.lat, 210));
+    expect(app.calls).toHaveLength(3);
+  });
+
+  it('DRV-077 no signal or a server fault keeps it running and the next position tries again; a refusal for good stops it', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    app.answer = { status: 0, body: null };
+    await deliver(HOME.lat);
+    app.answer = { status: 503, body: { statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'busy' } };
+    clock += 15_000;
+    await deliver(HOME.lat);
+    expect({ calls: app.calls.length, stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ calls: 2, stops: 0, owns: true });
+    app.answer = { status: 200, body: { ok: true } };
+    clock += 15_000;
+    await deliver(HOME.lat);
+    expect(app.calls).toHaveLength(3);
+    // The driver's record is gone (404): stopped, quietly.
+    app.answer = { status: 404, body: { statusCode: 404, code: 'NOT_FOUND', message: 'Not found' } };
+    clock += LOCATION_HEARTBEAT_MS;
+    await deliver(HOME.lat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ stops: 1, owns: false });
+  });
+
+  it('DRV-077 a refused renewal ends the session and stops it; so does signing out', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    // The access token expired and the refresh is refused: the client signs out.
+    app.answer = { status: 401, body: { statusCode: 401, code: 'AUTH_TOKEN_INVALID', message: 'expired' } };
+    await deliver(HOME.lat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(app.auth.useAuthStore.getState().token).toBeNull();
+    expect({ stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ stops: 1, owns: false });
+
+    const again = await load();
+    await again.task.setBackgroundSharing(true);
+    expect(again.task.backgroundOwnsSending()).toBe(true);
+    await again.auth.useAuthStore.getState().clear();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ stops: mockNative.stops, owns: again.task.backgroundOwnsSending() }).toEqual({ stops: 2, owns: false });
+  });
+
+  it("DRV-077 positions in a fresh start of the app (a phone restart, Android closed it) are never sent: the updates stop", async () => {
+    mockNative.registered = true; // left registered by the last run
+    const app = await load();
+    await deliver(HOME.lat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: app.calls.length, stops: mockNative.stops, registered: mockNative.registered }).toEqual({ calls: 0, stops: 1, registered: false });
+    // The driver opens the app and Today, still on a trip, starts it again (with the notification).
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toHaveLength(1);
+  });
+
+  it('DRV-077 no permission, location off or off screen: it waits, and starts when the app is back on screen', async () => {
+    const app = await load();
+    mockNative.permission = false;
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toEqual([]);
+    expect(app.task.backgroundSharingState()).toBe('waiting');
+    // From Settings with the permission given, but the phone's location off.
+    mockNative.permission = true;
+    mockNative.servicesOn = false;
+    comeBack('active');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockNative.starts).toEqual([]);
+    // Location on, but the app went off screen before it could start: Android allows the start only on screen.
+    mockNative.servicesOn = true;
+    mockNative.appState = 'background';
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toEqual([]);
+    comeBack('active');
+    await new Promise((resolve) => setImmediate(resolve));
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toHaveLength(1);
+    expect(app.task.backgroundOwnsSending()).toBe(true);
+  });
+
+  it('DRV-077 a start Android refuses is tried once more after 3 s; refused twice, Today says "Keep this app open while driving."', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    const app = await load();
+    mockNative.startFailures = [new Error('Foreground service cannot be started when the application is in the background')];
+    await app.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts, state: app.task.backgroundSharingState() }).toEqual({ starts: [], state: 'waiting' });
+    await jest.advanceTimersByTimeAsync(3_000);
+    await app.task.setBackgroundSharing(true);
+    expect(mockNative.starts).toHaveLength(1);
+    expect(app.task.backgroundOwnsSending()).toBe(true);
+
+    const other = await load();
+    mockNative.registered = false;
+    mockNative.startFailures = [new Error('refused'), new Error('refused again')];
+    await other.task.setBackgroundSharing(true);
+    await jest.advanceTimersByTimeAsync(3_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ state: other.task.backgroundSharingState(), owns: other.task.backgroundOwnsSending() }).toEqual({ state: 'failed', owns: false });
+  });
+});
+
+describe('DRV-077 how the app wires it (read from the source)', () => {
+  const task = read('hooks', 'driverLocationTask.ts');
+  const live = read('hooks', 'useLiveLocation.ts');
+  const today = read('screens', 'driver', 'TodayScreen.tsx');
+  const index = fs.readFileSync(path.join(MOBILE, 'index.js'), 'utf8').replace(/\r\n/g, '\n');
+
+  it('DRV-077 index.js loads the task before the app, so Android can run it with no screen', () => {
+    const taskAt = index.indexOf("import './src/hooks/driverLocationTask';");
+    expect(taskAt).toBeGreaterThan(-1);
+    expect(taskAt).toBeLessThan(index.indexOf("import App from './App';"));
+    expect(task).toMatch(/\nif \(IS_DRIVER_APP\) \{\n\s+TaskManager\.defineTask\(DRIVER_LOCATION_TASK, onLocations\);/);
+  });
+
+  it('DRV-077 Today starts it only on duty and on the road, and leaving Today never stops it', () => {
+    expect(today).toContain('const onTheRoad = backgroundSharingWanted(onDuty, home.data, refillStages);');
+    expect(today).toContain('useBackgroundLocation(onTheRoad);');
+    // The hook's effect returns nothing: an unmount (Android closing the screen) is not a stop.
+    const hook = task.slice(task.indexOf('export function useBackgroundLocation'));
+    expect(hook).toMatch(/useEffect\(\(\) => \{\n\s+if \(want === null \|\| !IS_DRIVER_APP\) return;\n\s+void setBackgroundSharing\(want && signedIn\);\n\s+\}, \[want, signedIn\]\);/);
+  });
+
+  it('DRV-077 one sender: while it runs, useLiveLocation sends no watch report and no heartbeat; off screen its watch rests', () => {
+    expect(live).toContain("isForeground: () => AppState.currentState === 'active' && !backgroundOwnsSending(),");
+    expect(live).toContain('if (!socket?.connected || backgroundOwnsSending()) return;');
+    expect(live).toMatch(/if \(status === 'background'\) \{\n[^\n]*\n\s+watcher\?\.remove\(\);\n\s+watcher = null;/);
+    expect(live).toContain("if (stopped || watcher || AppState.currentState === 'background') {");
+  });
+
+  it('DRV-077 the app never asks for "Allow all the time"', () => {
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(entry.name)) sources.push(fs.readFileSync(full, 'utf8'));
+      }
+    };
+    walk(MOBILE_SRC);
+    expect(sources.some((source) => /requestBackgroundPermissionsAsync|getBackgroundPermissionsAsync/.test(source))).toBe(false);
+  });
+});

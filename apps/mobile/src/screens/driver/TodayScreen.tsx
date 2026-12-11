@@ -9,6 +9,8 @@ import type { ApiError } from '../../api/errors';
 import { POLL_MS, qk } from '../../api/keys';
 import { useOfficeContact } from '../../hooks/useAppConfig';
 import { useFocusedInterval } from '../../hooks/useFocusedInterval';
+import { backgroundSharingWanted } from '../../hooks/backgroundLocationPolicy';
+import { useBackgroundLocation, useBackgroundSharing } from '../../hooks/driverLocationTask';
 import { useLiveLocation, useLiveLocationStatus, useLocationPaused } from '../../hooks/useLiveLocation';
 import type { DriverStackParams } from '../../navigation/DriverStack';
 import {
@@ -34,6 +36,7 @@ import {
   fetchDriverRefills,
   openRefillsOf,
   refillSummaryOf,
+  stageOf,
   useBroughtBackUnfilledIds,
   type DriverRefill,
   type RefillSummary,
@@ -108,6 +111,11 @@ export function TodayScreen() {
   const refillSummary = refills.data ? refillSummaryOf(refills.data) : null;
   // Known once answered (or failed): "Nothing to do." never shows before the refills are known.
   const refillsKnown = refills.data !== undefined || refills.isError;
+  // [launch] While on duty with a trip in progress or a refill on the road, the location is shared with the
+  // app off screen too (Android's "Sharing your location" notification; hooks/driverLocationTask.ts).
+  const refillStages = refills.data ? openRefills.map(stageOf) : refills.isError ? [] : undefined;
+  const onTheRoad = backgroundSharingWanted(onDuty, home.data, refillStages);
+  useBackgroundLocation(onTheRoad);
   const pull = usePullToRefresh(home.refetch, refills.refetch, ...details.map((detail) => detail.refetch));
 
   const start = useStartTrip((trip) => openStepFromToday(navigation, trip, nextStep(trip)));
@@ -144,7 +152,7 @@ export function TodayScreen() {
       }
     >
       <View style={styles.stack}>
-        <DutyRow onDuty={onDuty} onChange={setOnDuty} />
+        <DutyRow onDuty={onDuty} onTheRoad={onTheRoad === true} onChange={setOnDuty} />
 
         <QueryBoundary
           query={home}
@@ -231,16 +239,19 @@ function RefillSummaryLine({ summary }: { summary: RefillSummary }) {
 /**
  * On duty / off duty, which turns live location on and off. The whole 72 dp row is the switch's
  * target. A second line shows only when something is wrong: the permission, the phone's location,
- * or "Location paused" (the "No connection" banner above has Try again).
+ * "Location paused" (the "No connection" banner above has Try again), or [launch] on the road when
+ * Android refused the background sharing ("Keep this app open while driving.").
  */
-function DutyRow({ onDuty, onChange }: { onDuty: boolean; onChange: (next: boolean) => void }) {
+function DutyRow({ onDuty, onTheRoad, onChange }: { onDuty: boolean; onTheRoad: boolean; onChange: (next: boolean) => void }) {
   const { t } = useTranslation();
   const status = useLiveLocationStatus();
   const paused = useLocationPaused();
+  const background = useBackgroundSharing();
   let problem: string | null = null;
   if (onDuty && status.permission === 'denied') problem = t('driver.location.noPermission');
   else if (onDuty && status.permission === 'unavailable') problem = t('driver.location.unavailable');
   else if (onDuty && paused) problem = t('driver.location.paused');
+  else if (onDuty && onTheRoad && background === 'failed') problem = t('driver.location.backgroundFailed');
   const blocked = onDuty && (status.permission === 'denied' || status.permission === 'unavailable');
   const label = onDuty ? t('driver.location.onDuty') : t('driver.location.offDuty');
 

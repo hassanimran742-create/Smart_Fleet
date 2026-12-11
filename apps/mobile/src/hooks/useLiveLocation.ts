@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../api/appInfo';
 import { renewSession } from '../api/client';
 import { useAppStatusStore } from '../store/appStatus';
 import { useAuthStore } from '../store/auth';
+import { backgroundOwnsSending } from './driverLocationTask';
 import { createLocationHeartbeat, HEARTBEAT_TICK_MS } from './locationHeartbeat';
 
 /** How often the phone sends its position while on duty (the server keeps one per 5 seconds). */
@@ -121,6 +122,13 @@ function bearer(token: string | null): string | null {
  *   (locationHeartbeat.ts).
  *
  * Foreground only: the trip screens stay on top of Today while a trip runs, so sharing continues.
+ *
+ * [launch] One sender at a time: while the background sharing runs (a trip in progress or a refill on the
+ * road, driverLocationTask.ts), it sends every position over HTTP, on screen too, and this hook sends none:
+ * no watch report and no heartbeat. The socket still says "online" and drives "Location paused", and the
+ * watch keeps the phone's GPS on while the app is on screen (its positions reach the background task too).
+ * Off screen the watch rests: the foreground service would otherwise keep it, and the GPS, on all day; the
+ * background task asks for less (Balanced). It starts again when the app is back on screen.
  */
 export function useLiveLocation(enabled: boolean): void {
   const signedIn = useAuthStore((s) => s.token !== null);
@@ -144,7 +152,7 @@ export function useLiveLocation(enabled: boolean): void {
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     const heartbeat = createLocationHeartbeat({
-      isForeground: () => AppState.currentState === 'active',
+      isForeground: () => AppState.currentState === 'active' && !backgroundOwnsSending(),
       isConnected: () => socket?.connected === true,
       currentPosition: async () => {
         const position = await Location.getCurrentPositionAsync({
@@ -271,7 +279,7 @@ export function useLiveLocation(enabled: boolean): void {
         const subscription = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.High, timeInterval: LOCATION_INTERVAL_MS, distanceInterval: 25 },
           (position) => {
-            if (!socket?.connected) return;
+            if (!socket?.connected || backgroundOwnsSending()) return;
             socket.volatile.emit('location:update', {
               lat: position.coords.latitude,
               lng: position.coords.longitude,
@@ -279,7 +287,8 @@ export function useLiveLocation(enabled: boolean): void {
             heartbeat.sent();
           },
         );
-        if (stopped) {
+        // Stopped, or the app left the screen while the watch started (it rests off screen).
+        if (stopped || watcher || AppState.currentState === 'background') {
           subscription.remove();
           return;
         }
@@ -317,11 +326,19 @@ export function useLiveLocation(enabled: boolean): void {
     };
     void start();
 
-    // After "Open settings", the person comes back to the app: try again with the new permission.
     const appState = AppState.addEventListener('change', (status) => {
-      if (status !== 'active' || stopped) return;
+      if (stopped) return;
+      if (status === 'background') {
+        // [launch] Off screen the watch rests (see above).
+        watcher?.remove();
+        watcher = null;
+        return;
+      }
+      if (status !== 'active') return;
+      // After "Open settings", the person comes back to the app: try again with the new permission.
       const { permission } = store.getState();
       if (permission === 'denied' || permission === 'unavailable') void start();
+      else if (permission === 'granted') void watchPosition();
     });
 
     return () => {
