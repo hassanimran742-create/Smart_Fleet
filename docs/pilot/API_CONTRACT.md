@@ -1047,7 +1047,7 @@ The apps type these routes with them and never redefine them (README rule 2).
       orders: [{ id, shortCode /* AG-0142 */, customerName, stage /* today always ON_THE_WAY */, distanceM: number | null }],
       refills: [{ id, shortCode /* AG-R007 */, stage /* PICKED_UP | AT_STATION | COMING_BACK */, distanceM: number | null }] }] }
   ```
-  - **Who:** a driver is listed while he carries this shop's cylinders, with only this shop's orders and refills (one entry per driver, at least one row each; another shop's orders, refills, customers and store never appear, even when the same driver serves both):
+  - **Who:** a driver is listed while he carries this shop's cylinders, with only this shop's orders and refills (one entry per driver, at least one row each; another shop's orders, refills, customers and store never appear in the answer, even when the same driver serves both; where his dot may still be, see Position):
     - an order of this shop from "Done loading": ASSIGNED or IN_TRANSIT with `onTheWayAt`, on a PLANNED or IN_PROGRESS trip whose STORE_PICKUP stop is DONE, until it is delivered, not delivered or cancelled, and 12 hours after `onTheWayAt` at most (a trip nobody finished must not let a shop watch a driver overnight);
     - a refill of this shop from "Leave store": EMPTIES_PICKED, AT_STATION or FILLED with no cylinder received back (the refills the background sharing counts, §7.14), until the store's first receive, 12 hours after its first pickup at most, and 2 hours after its last fill (the refill ends only at the shop's own receive scan).
 

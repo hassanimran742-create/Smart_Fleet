@@ -2441,6 +2441,7 @@ Steps:
 6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 reports on the road; as DA, GET the drivers and X1's tracking. DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads. Move Y2's trip's started_at 13 hours back; DR1 reports near Hina; as DA, GET the drivers and X1's tracking.
 7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) without a new report. As DA, GET the drivers and X1's tracking; as DB, GET the drivers. DR1 reports near Hina, then on the road; as DA, GET the drivers and X1's tracking after each. Move Y2's delivered_at to 100 s, then to 130 s, before his last report; after each, as DA, GET the drivers and X1's tracking. As DB, GET the drivers.
 8. Separately: place X3; as SA1, assign DR1. DR1 sends the 0.1.0 app's PATCH /orders/\<X3>/status { status: "IN_TRANSIT" } with nothing loaded, then reports. As DA, GET X3, the drivers and X3's tracking; as SA1, X3's tracking.
+9. Separately: X1 on the way with DR1. A DB order for Hina goes to DR1 (its own trip), is loaded and goes on the way; DR1 reports near Hina; as DA, GET the drivers and X1's tracking. DR1 taps "Could not deliver" without a new report; GET. He reports on the road; GET. Move its failed_at to 100 s, then to 130 s, before his report; GET after each. Then the same with another DB order that Bilal Gas cancels on the way (cancelled_at).
 
 Expect:
 
@@ -2452,6 +2453,7 @@ Expect:
 - Step 6: right after the assignment (Y2's trip PLANNED, nothing tapped or scanned for it), DA's DR1 has the new position and X1's tracking agrees. After the load scan and after Y2's "Done loading", DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null. While Y2 is loading DB lists only DR2; after Y2's "Done loading", DB lists Imran with his position and Kashif with Y2 and position null (he still carries Ahmed Gas's X1), and Y2's tracking for DB is null. With Y2's trip started 13 hours ago, DA's DR1 still has position null and X1's tracking is null.
 - Step 7: right after the delivery, with no new report, DA's DR1 has position null and X1's distanceM null, and X1's tracking is null (his last report was at Hina's door); DB lists only DR2. After his reports near Hina and on the road, and with the delivery 100 s before his report: still null. With the delivery 130 s before his report, DA's DR1 has the road position and X1's distance again, and X1's tracking agrees; DB lists only DR2.
 - Step 8: X3 is ON_THE_WAY, but DA's drivers are [] and X3's tracking null; SA1's tracking has the report.
+- Step 9: for both ends, DA's DR1 has position null and X1's distanceM null while the DB order is open, right after it ends, after his report on the road and with the end 100 s before that report; with the end 130 s before it, the road position and X1's distance. X1's tracking agrees each time, and DA's answers never contain Hina, "BG-" or the point near Hina.
 - In every answer, DA's never contains Hina, "BG-", Imran, DR2's id, Y1, Y2 or the points reported at Bilal Gas's store or near Hina; DB's never contains Sana, "AG-", X1 or the points DR1 reported on Ahmed Gas's work.
 - Every GET of the drivers and every tracking answer carries Cache-Control: no-store.
 
@@ -6180,7 +6182,7 @@ Before: Standard test data with cylinders. Drivers report with PATCH /drivers/:i
 Steps:
 
 1. X1 assigned to DR1, loaded and "Done loading"; DR1 reports. As DA, GET /api/v1/distributor/drivers. DR1 delivers X1 and reports again; GET the drivers and X1's tracking. The same with an X1 that gets "Could not deliver", and with one DA cancels on the way (no refund). Then an X1 assigned to DR1 and cancelled before loading (a full refund), DR1 reporting before and after.
-2. X2 assigned to DR1; DR1 reports; the office aborts the trip. Assign X2 to DR2; DR2 reports, loads X2, taps "Done loading" and reports. Assign X1 to DR1, then to DR2 before loading; DR1 reports; DR2 loads X1, taps "Done loading" and reports. GET the drivers after each.
+2. X2 assigned to DR1; DR1 reports; the office aborts the trip. Assign X2 to DR2; DR2 reports, loads X2, taps "Done loading" and reports. Assign X1 to DR1, then to DR2 before loading; DR1 reports; DR2 loads X1, taps "Done loading" and reports. GET the drivers after each. Then DR2 delivers X2 and reports; GET.
 3. X1 on the way with DR1; move its load_started_at and on_the_way_at 10 minutes back. DR1 reports (31.52345678, 74.22345678). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking. Set DR1's report time to 170 s ago, then 190 s ago, then NULL, and read again after each; DR1 reports again.
 4. In one database transaction with the session's time zone Asia/Karachi, write DR1's report time with now() and read the shop's drivers; the same with America/New_York.
 5. X1 on the way with DR1; set his report time 30 s before X1's load_started_at (under 3 minutes old). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking.
@@ -6189,7 +6191,7 @@ Steps:
 Expect:
 
 - Step 1: DR1 listed with X1 while it is on the way; drivers [] once it is delivered, not delivered or cancelled on the way (refundedPaisa "0"), and its tracking null. The order cancelled before loading (refundedPaisa "25000") is never listed.
-- Step 2: [] while X2 is assigned to DR1, after the abort (X2 PENDING, no trip) and until DR2's "Done loading"; then only DR2 with X2. X1, moved before loading, never names DR1: DR2 shows with X2 and X1, in that order, and his position.
+- Step 2: [] while X2 is assigned to DR1, after the abort (X2 PENDING, no trip) and until DR2's "Done loading"; then only DR2 with X2. X1, moved before loading, never names DR1: DR2 shows with X2 and X1, in that order, and his position. Once X2 is delivered, DR2 shows at once with X1 only and his new position: the end of the shop's own order never hides him.
 - Step 3: position { lat: 31.5235, lng: 74.2235 } with ageSeconds 0–15, the same point on DA's card; SA1's card has 31.52345678, 74.22345678. At 170 s: still shown, ageSeconds 170–179. At 190 s: position null and X1's distanceM null, DR1 still listed with X1; DA's card null; SA1's card the last report. With no report time: position null. The next report shows him again.
 - Step 4: in both zones DR1 is shown with ageSeconds 0.
 - Step 5: DR1 listed with X1, position null and distanceM null; DA's card null; SA1's card the report.
