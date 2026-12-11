@@ -137,16 +137,19 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(appConfig).toContain("{ name: 'Smart Fleet Driver', package: 'com.smartfleetpk.driver' }");
   });
 
-  it('C10 the download page carries the privacy notice, marked as a draft for the owner', () => {
+  it('C10 the download page has no "Your data" section and no mailto link (owner, 2026-12-11: no privacy note)', () => {
     const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
-    const at = app.indexOf('<!-- DRAFT - owner to approve');
-    expect(at).toBeGreaterThan(app.indexOf('<h2>Step 3: install it</h2>'));
-    const notice = app.slice(at, app.indexOf('</p>', at));
-    expect(notice).toContain('<h2>Your data</h2>');
-    expect(notice).toContain('We keep your name and phone number');
-    expect(notice).toContain("the app also sends the phone's location while you are on duty");
-    expect(notice).toContain('stored on our servers in Singapore');
-    expect(notice).toContain('<a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a>');
+    // The draft privacy notice and its contact are gone; the page has no other draft.
+    for (const gone of [/Your data/i, /DRAFT/i, /hello@/i, /mailto:/i]) {
+      expect({ gone: String(gone), found: gone.test(app) }).toEqual({ gone: String(gone), found: false });
+    }
+    // Step 3 is followed straight by "How to delete the old app".
+    const step3 = app.indexOf('<h2>Step 3: install it</h2>');
+    const howTo = app.indexOf('<h2>How to delete the old app</h2>');
+    expect(step3).toBeGreaterThan(-1);
+    expect(howTo).toBeGreaterThan(step3);
+    expect(app.slice(step3 + 1, howTo)).not.toContain('<h2');
+    // The company page keeps its contact (the test of both pages above checks its mailto).
   });
 
   it("C10 the update screen's ?app= puts that app's button first; the page works the same without it", () => {

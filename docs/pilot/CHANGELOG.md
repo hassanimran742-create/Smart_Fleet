@@ -1,3 +1,10 @@
+# Launch, 2026-12-11
+
+What the owner decided on 2026-12-11, while the 1.0.0 launch was being prepared, as built on the local branch `launch/shop-map` (not pushed).
+
+## The changes
+- **Download page** The draft "Your data" section of the Android download page (`infrastructure/aws/site/app/index.html`) is removed: its heading, its paragraph and its `hello@smartfleetpk.com` link. The owner: "No need for privacy note". The rest of the page is unchanged, its one inline script too, so the Caddyfile's script hash stays. The company page (`infrastructure/aws/site/index.html`) keeps its contact. The C10 test now checks that the download page has no "Your data" section and no mailto link; NEW_ACCOUNT_SETUP.md item 8 no longer says the download page names `hello@`.
+
 # Owner batch, 2026-12-08 (changes 1–9)
 
 The owner approved nine flow changes on 2026-12-08, and they are built in one batch on `pilot/happy-path` (base df24823; nothing committed yet). The docs below are written **as built**: they follow the merged server code (the server gate, 2026-12-09), and where the code and the batch's build spec differ, the code wins. The screens are written as built too: the driver app, the shop app and the office website were built by three lanes, each checked on its own, and the docs follow their code and checks (the docs reconcile, 2026-12-09); the lanes' patches reach the branch at the batch's gate. The money model is unchanged: nothing here moves money; only Inc 1's delivery cost, taken when the order is placed, and its refund before the start do. A short delivery, an undo, a "Customer had none" and every customer answer move nothing. One migration is added, `20261208215134_owner_batch_1208`, with 13 error codes (157 in all), 6 settings, 10 audit actions ([b1208 review] 11 with `confirmation.recipient_kind`) and the JS release 0.1.2 for both phone apps.
