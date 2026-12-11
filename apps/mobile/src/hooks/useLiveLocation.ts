@@ -127,8 +127,9 @@ function bearer(token: string | null): string | null {
  * road, driverLocationTask.ts), it sends every position over HTTP, on screen too, and this hook sends none:
  * no watch report and no heartbeat. The socket still says "online" and drives "Location paused", and the
  * watch keeps the phone's GPS on while the app is on screen (its positions reach the background task too).
- * Off screen the watch rests: the foreground service would otherwise keep it, and the GPS, on all day; the
- * background task asks for less (Balanced). It starts again when the app is back on screen.
+ * Off screen the watch rests: expo-location pauses it there already (LocationModule.onHostPause), and the
+ * hook removes it too, so it can never keep the GPS on through the background sharing's service; that one
+ * asks for less (Balanced). It starts again when the app is back on screen.
  */
 export function useLiveLocation(enabled: boolean): void {
   const signedIn = useAuthStore((s) => s.token !== null);

@@ -9342,37 +9342,39 @@ Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-3 
 
 **P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office), DISTRIBUTOR (DA)
 
-Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8 or 9) if any. On each: the app's location is "While using the app" and "Precise", notifications are allowed, and the battery setting is the phone's default. Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m.
+Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8 or 9) if any. On each: the app's location is "While using the app" and "Precise", notifications are allowed, and the app's battery setting is the phone's default until step 7. Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m.
 
 Steps:
 
 1. On Today, before starting the trip, pull down the notifications.
 2. Tap "Start trip", then pull down the notifications.
 3. On the delivery stop, tap Directions (Google Maps opens) and move 300 m with Google Maps on screen. Watch the office's Live map and DA's card.
-4. Turn the screen off with the power button. Keep moving for 2 minutes, then stand still in one place for 5 minutes with the screen still off.
+4. Turn the screen off with the power button, on battery (not charging). Keep moving for 10 minutes, then stand still in one place for 5 minutes with the screen still off.
 5. Take a phone call, or open WhatsApp, for a minute while moving.
 6. Swipe the app away from the recent apps, with the trip still in progress. Keep moving for a minute.
-7. Tap the "Sharing your location" notification.
-8. Finish the trip (deliver, the customer's OK, back at the store, Finish). Pull down the notifications.
-9. Leave the phone for 10 minutes, app in the background, still on duty, with no trip.
-10. Start another trip. On Today, switch On duty off; then on again. Then sign out (Help) while that trip is in progress.
-11. In Android Settings → Apps → LPG Management Driver → Permissions → Location, look at the choices.
-12. During a trip, from a computer: adb shell dumpsys activity services com.smartfleet.driver (look for LocationTaskService). Again after the trip is finished.
+7. Set the app's battery to "Unrestricted" (Settings → Apps → LPG Management Driver → Battery; on Android 8 to 11: Battery optimisation → All apps → the app → "Don't optimise"). Open the app and repeat step 4.
+8. Tap the "Sharing your location" notification.
+9. Finish the trip (deliver, the customer's OK, back at the store, Finish). Pull down the notifications.
+10. Leave the phone for 10 minutes, app in the background, still on duty, with no trip.
+11. Start another trip. On Today, switch On duty off; then on again. Then sign out (the menu → Sign out) while that trip is in progress.
+12. In Android Settings → Apps → LPG Management Driver → Permissions → Location, look at the choices.
+13. During a trip, from a computer: adb shell dumpsys activity services com.smartfleet.driver (look for LocationTaskService). Again after the trip is finished.
 
 Expect:
 
 - Step 1: no "Sharing your location" notification: nothing runs in the background without a trip.
 - Step 2: within a few seconds a silent notification from LPG Management Driver: "Sharing your location" · "Only while you are on a delivery." It stays. Android asks nothing new.
 - Step 3: Kashif's dot on the office's map moves along the way, about every 15 to 30 seconds, while Google Maps is on screen. DA's card shows him moving.
-- Step 4: the dot keeps moving with the screen off. Standing still, it stays on the right spot and its time (the dot's popup) is renewed at least every 75 seconds; DA's card never hides.
-- Step 5: the same during the call or WhatsApp.
-- Step 6: the notification stays and the dot keeps moving. If it disappears and the dot stops, the brand closes background apps: note the brand and Android version, set the app's battery to "No restrictions" (or "Allow background activity") and lock it in recents, then repeat steps 3 to 6.
-- Step 7: the app opens.
-- Step 8: the notification goes within a few seconds of Finish. With the app on screen, the dot still moves as before.
-- Step 9: the dot stops moving: nothing is shared in the background between trips. DA's card is gone (X1 is delivered).
-- Step 10: Off duty: the notification goes at once and the dot stops. On duty again (the trip still in progress): it comes back. Sign out: it goes and the dot stops.
-- Step 11: "Allow only while using the app" is chosen; "Allow all the time" is not offered.
-- Step 12: during the trip LocationTaskService shows isForeground=true with foregroundServiceType location (0x00000008); after it, there is no LocationTaskService.
+- Step 4: the dot keeps moving for the first minutes with the screen off. After a few minutes Android's Doze may hold the reports: the dot then jumps every 5 to 15 minutes, each time to the right place, and DA's card may hide in between. Note what you see, with the brand and Android version.
+- Step 5: the dot keeps moving during the call or WhatsApp.
+- Step 6: the notification stays and the dot keeps moving. If it disappears and the dot stops, the brand closes background apps: note the brand and Android version, also allow "Autostart" / "Allow background activity" and lock the app in recents, then repeat steps 3 to 6.
+- Step 7: with the screen off the dot now moves every 15 to 30 seconds for the whole 10 minutes; standing still, it stays on the right spot and its time (the dot's popup) is renewed at least every 75 seconds; DA's card never hides.
+- Step 8: the app opens.
+- Step 9: the notification goes within a few seconds of Finish. With the app on screen, the dot still moves as before.
+- Step 10: the dot stops moving: nothing is shared in the background between trips. DA's card is gone (X1 is delivered).
+- Step 11: Off duty: the notification goes at once and the dot stops. On duty again (the trip still in progress): it comes back. Sign out: it goes and the dot stops.
+- Step 12: "Allow only while using the app" is chosen; "Allow all the time" is not offered.
+- Step 13: during the trip LocationTaskService shows isForeground=true with foregroundServiceType location (0x00000008); after it, there is no LocationTaskService.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.6 (GET /orders/:id/tracking), §7.14 (positions over HTTP)
 

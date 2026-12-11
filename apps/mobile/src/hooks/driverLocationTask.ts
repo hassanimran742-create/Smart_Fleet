@@ -35,6 +35,11 @@ import { BACKGROUND_FIX_INTERVAL_MS, createSendPolicy, endsBackgroundSharing, ne
  *   updates are stopped, and they start again when the driver opens the app.
  * - Leaving Today (Android closing the screen, a swipe from recents) doesn't stop it: the trip goes on, and
  *   so does the notification. `killServiceOnDestroy: false`.
+ * - **Android's Doze:** expo-location hands the task its positions through Android's JobScheduler. With the
+ *   screen off on battery for a few minutes, Android may hold those jobs for 5 to 15 minutes (light Doze), so
+ *   the reports come late, each with the newest position. Not with the screen on (Google Maps' directions),
+ *   not while charging, and not when the app's battery setting is "Unrestricted" (an app Android doesn't
+ *   optimise): the office sets that at install (UX_MOBILE §7.2, TEST_CASES DRV-076).
  */
 
 export const DRIVER_LOCATION_TASK = 'smartfleet-driver-location';
