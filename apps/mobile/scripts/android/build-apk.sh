@@ -30,10 +30,11 @@
 #  1. keytool opens the key with the password, and its certificate is the expected one;
 #  2. zipalign -p 4 (uncompressed .so files on 4 KiB pages, as AGP does), then apksigner sign;
 #     the password is dropped right after;
-#  3. check the signed APK (signer, alignment, badging, manifest, embedded app config, JS bundle),
-#     then copy to /out: <variant>-<version>-<sha7>.apk (staging builds end in -staging), its
-#     .sha256, the JS source map (.js.map) and a .build.txt record. Existing files are never
-#     overwritten, and /out never mixes production, staging and rehearsal APKs.
+#  3. check the signed APK (signer, alignment, badging: package and launcher name, permissions,
+#     manifest, embedded app config, JS bundle), then copy to /out: <variant>-<version>-<sha7>.apk
+#     (staging builds end in -staging), its .sha256, the JS source map (.js.map) and a .build.txt
+#     record. Existing files are never overwritten, and /out never mixes production, staging and
+#     rehearsal APKs.
 #
 # check-key: step 2's key checks only. run-build.sh runs it before step 1, so a wrong password stops
 #   the build in seconds, not after 15 minutes.
@@ -148,7 +149,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-case $VARIANT in distributor | driver) ;; *) die "--variant must be distributor or driver" ;; esac
+# Each app's Android id and launcher name, as apps/mobile/app.config.ts sets them (owner decision
+# 2026-12-11: new ids, never the pilot's com.smartfleet.*, which the old developer's key also signed).
+case $VARIANT in
+  distributor) APP_PACKAGE=com.smartfleetpk.shop APP_LABEL='Smart Fleet Shop' ;;
+  driver) APP_PACKAGE=com.smartfleetpk.driver APP_LABEL='Smart Fleet Driver' ;;
+  *) die "--variant must be distributor or driver" ;;
+esac
 case $PROFILE in production | staging) ;; *) die "--profile must be production or staging" ;; esac
 [[ $SHA_ARG =~ ^[0-9a-f]{7,40}$ ]] || die "--sha must be a commit id (7 to 40 lower-case hex characters)"
 [[ $EXPECT_VERSION =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || die "--expect-version must look like 1.0.0"
@@ -353,12 +360,13 @@ NODE
   step "App config of this commit (expo config, offline)"
   (cd "$mobile" && node "$expo_cli" config --type public --json) > "$WORK/check/config.public.json" ||
     die "app.config.ts refused this configuration (see the message above)"
-  preflight=$(node - "$WORK/check/config.public.json" "$EXPECT_VERSION" "$VARIANT" "$EXPECT_API_URL" << 'NODE'
-const [file, version, variant, url] = process.argv.slice(2);
+  preflight=$(node - "$WORK/check/config.public.json" "$EXPECT_VERSION" "$VARIANT" "$EXPECT_API_URL" "$APP_PACKAGE" "$APP_LABEL" << 'NODE'
+const [file, version, variant, url, pkg, label] = process.argv.slice(2);
 const c = JSON.parse(require('fs').readFileSync(file, 'utf8'));
 const out = [];
 if (c.version !== version) out.push(`version is ${c.version}, expected ${version}`);
-if ((c.android || {}).package !== `com.smartfleet.${variant}`) out.push(`android.package is ${(c.android || {}).package}`);
+if ((c.android || {}).package !== pkg) out.push(`android.package is ${(c.android || {}).package}, expected ${pkg}`);
+if (c.name !== label) out.push(`name is ${c.name}, expected ${label}`);
 if ((c.extra || {}).variant !== variant) out.push(`extra.variant is ${(c.extra || {}).variant}`);
 if ((c.extra || {}).apiBaseUrl !== url) out.push(`extra.apiBaseUrl is ${(c.extra || {}).apiBaseUrl}`);
 console.log(out.join('; '));
@@ -368,7 +376,7 @@ NODE
     [ "$REHEARSAL" = 1 ] || die "this commit's app config does not match: $preflight"
     warn "app config does not match (rehearsal, continuing): $preflight"
   else
-    echo "version, package, variant and API address match"
+    echo "version, package ($APP_PACKAGE), name ($APP_LABEL), variant and API address match"
   fi
 
   step "expo prebuild --platform android --clean (template $(basename "$TEMPLATE"))"
@@ -570,10 +578,11 @@ check_apk() {
     fail "zipalign -c -p $ZIP_ALIGN: $(grep -v '(OK' "$c/zipalign.txt" | head -n 2 | paste -sd ' ' -)"
   fi
 
-  # Badging: package, versions, minSdk, targetSdk, processors.
+  # Badging: package, launcher name, versions, minSdk, targetSdk, processors.
   aapt2 dump badging "$apk" > "$c/badging.txt"
   pkg_line=$(grep -m 1 '^package:' "$c/badging.txt" || true)
-  expect "package" "$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$pkg_line")" "com.smartfleet.$VARIANT"
+  expect "package" "$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$pkg_line")" "$APP_PACKAGE"
+  expect "launcher name" "$(sed -n "s/^application-label:'\(.*\)'$/\1/p" "$c/badging.txt" | head -n 1)" "$APP_LABEL"
   expect "versionCode" "$(sed -n "s/.* versionCode='\([^']*\)'.*/\1/p" <<< "$pkg_line")" "$EXPECT_CODE"
   expect "versionName" "$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<< "$pkg_line")" "$EXPECT_VERSION"
   expect "minSdk" "$(sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" "$c/badging.txt" | head -n 1)" "$MIN_SDK"
@@ -606,7 +615,10 @@ check_apk() {
   else
     fail "manifest has a Maps key although none was given"
   fi
-  grep -o 'android\.permission\.[A-Z_]*' "$c/manifest.txt" | sort -u > "$c/permissions.txt" || true
+  # The permissions the APK asks for (uses-permission; a guard on one of its own components, such as
+  # DUMP or BIND_JOB_SERVICE, is not one). Checked against the app config below.
+  aapt2 dump permissions "$apk" > "$c/permissions-dump.txt"
+  sed -n "s/^uses-permission\(-sdk-23\)\{0,1\}: name='\([^']*\)'.*/\2/p" "$c/permissions-dump.txt" | sort -u > "$c/permissions.txt"
 
   # Embedded app config: what the JS reads at run time (Constants.expoConfig: server address, variant).
   if unzip -p "$apk" assets/app.config > "$c/app.config.json" 2> /dev/null && [ -s "$c/app.config.json" ]; then
@@ -614,8 +626,8 @@ check_apk() {
     while IFS= read -r result; do
       case $result in PASS\ *) pass "${result#PASS }" ;; *) fail "${result#FAIL }" ;; esac
     done < <(node - "$c/app.config.json" "$EXPECT_API_URL" "$VARIANT" "$EXPECT_VERSION" "$maps_given" \
-      "${FORBIDDEN_IN_CONFIG[*]} ${FORBIDDEN_HOSTS[*]}" << 'NODE'
-const [file, url, variant, version, mapsGiven, forbidden] = process.argv.slice(2);
+      "${FORBIDDEN_IN_CONFIG[*]} ${FORBIDDEN_HOSTS[*]}" "$c/permissions.txt" << 'NODE'
+const [file, url, variant, version, mapsGiven, forbidden, permissionsFile] = process.argv.slice(2);
 const text = require('fs').readFileSync(file, 'utf8');
 const say = (ok, what) => console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`);
 let c;
@@ -631,6 +643,15 @@ if (variant === 'distributor') {
   const want = mapsGiven === '1';
   say(extra.mapsEnabled === want, `embedded extra.mapsEnabled: ${extra.mapsEnabled} (expected ${want})`);
 }
+// Permissions: none the config blocks (android.blockedPermissions) and every one it lists (android.permissions).
+const requested = new Set(require('fs').readFileSync(permissionsFile, 'utf8').split('\n').filter(Boolean));
+const full = (name) => (name.includes('.') ? name : `android.permission.${name}`);
+const blocked = ((c.android || {}).blockedPermissions || []).map(full);
+const stillAsked = blocked.filter((name) => requested.has(name));
+if (blocked.length === 0) say(false, 'embedded config blocks no permission (android.blockedPermissions is empty)');
+else say(stillAsked.length === 0, stillAsked.length > 0 ? `APK still asks for blocked ${stillAsked.join(', ')}` : `APK asks for none of the ${blocked.length} blocked permissions`);
+const missing = [...new Set(((c.android || {}).permissions || []).map(full))].filter((name) => !requested.has(name));
+say(missing.length === 0, missing.length > 0 ? `APK lacks ${missing.join(', ')} from android.permissions` : 'APK asks for every permission in android.permissions');
 NODE
     )
   else

@@ -88,6 +88,16 @@ describe("Phone apps: each app's own Android id and name", () => {
       expect(config.name).not.toMatch(/LPG Management/);
     }
   });
+
+  it('the APK build box expects the same id and name (build-apk.sh checks both before and after the build)', () => {
+    const script = fs.readFileSync(path.join(MOBILE, 'scripts', 'android', 'build-apk.sh'), 'utf8');
+    for (const variant of ['distributor', 'driver']) {
+      const config = loadConfig({ APP_VARIANT: variant });
+      expect(script).toContain(`  ${variant}) APP_PACKAGE=${config.android?.package} APP_LABEL='${config.name}' ;;`);
+    }
+    expect(script).toMatch(/expect "package" .* "\$APP_PACKAGE"/);
+    expect(script).toMatch(/expect "launcher name" .* "\$APP_LABEL"/);
+  });
 });
 
 describe('Phone apps: version 1.0.0 and a versionCode worked out from it', () => {

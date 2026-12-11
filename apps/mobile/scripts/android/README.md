@@ -2,6 +2,14 @@
 
 Builds the two phone apps (shop = `distributor`, `driver`) as signed release APKs, on this PC, inside Docker. **Android only.**
 
+| App | `--variant` | Android id (package) | Name on the phone | Served as |
+|---|---|---|---|---|
+| Shop | `distributor` | `com.smartfleetpk.shop` | Smart Fleet Shop | `shop.apk` |
+| Driver | `driver` | `com.smartfleetpk.driver` | Smart Fleet Driver | `driver.apk` |
+
+- The ids come from `apps/mobile/app.config.ts` and are the same for production, staging and rehearsal builds; only the signing key differs. A phone can have both apps.
+- **The ids never change.** Another id is another app: every phone would have to delete the app and install again. The pilot's `com.smartfleet.distributor` / `.driver` ("LPG Management") were dropped on 2026-12-11 because the old developer's key also signed them.
+
 ```
 committed code ──► step 1: build ──────► unsigned APK ──► step 2: sign ──────────► <variant>-<version>-<sha7>.apk
   (/repo, read-only)   network on            (hand-off)        no network               + .sha256 + .js.map + .build.txt
@@ -27,7 +35,7 @@ committed code ──► step 1: build ──────► unsigned APK ──
 | Production key | `D:\smart-fleet\keys\smartfleet-release.p12` (alias `smartfleet`) | **Never in the repo: the repo is public.** Never on C: (Storage Sense deletes old files there). The owner keeps the master copy and 2 offline backups. Lose it and every phone must uninstall and reinstall. |
 | Staging key | `D:\smart-fleet\keys\smartfleet-staging.p12` (alias `smartfleet`, like the release key) | A separate key, so a staging APK can never install over a client's app. |
 | Key passwords | typed in at build time (`read -s` in `run-build.sh`) | Never written to a file, never on a command line, never in step 1. A password saved in a file belongs in the owner's password manager, never in `D:\smart-fleet\keys` or any folder mounted into the box. |
-| Google Maps key (shop app) | typed in at build time | Never written to a file. It ends up in the APK's manifest; Google restricts it to our package and SHA-1. |
+| Google Maps key (shop app) | typed in at build time | Never written to a file. It ends up in the APK's manifest; in Google Cloud it is restricted to Android apps: `com.smartfleetpk.shop` with the release key's SHA-1, and with the staging key's SHA-1 for staging builds. |
 | Production results | `D:\smart-fleet\releases\<version>\` | The only APKs that are ever published (see "Which file is published"). Plus an offline copy. Existing files are never overwritten. |
 | Staging results | `D:\smart-fleet\releases\<version>\staging\` | The team's 2 test phones only. Never published. |
 | Rehearsal results | `D:\smart-fleet\releases\<version>\rehearsal\` | Never handed out. Delete them after the rehearsal. |
@@ -98,7 +106,7 @@ winpty docker run --rm -it --network none -v D:/smart-fleet/keys/smartfleet-rele
 ```
 
 - **SHA-256** is pinned in `build-apk.sh` (above), and goes to Google's developer registration later.
-- **SHA-1** goes into the Google Maps key restriction (package `com.smartfleet.distributor` + SHA-1).
+- **SHA-1** goes into the Google Maps key restriction: package `com.smartfleetpk.shop` + this SHA-1, one line per key (the driver app has no map).
 
 Rebuild the box after editing `build-apk.sh` or the `Dockerfile` (only the last layer changes, a few seconds). `run-build.sh` runs on the PC and needs no rebuild.
 
@@ -157,7 +165,7 @@ For example, the production driver app:
 | `driver-1.0.0-<sha7>.apk` | The signed APK (armeabi-v7a + arm64-v8a, so cheap 32-bit phones and new phones alike) |
 | `driver-1.0.0-<sha7>.apk.sha256` | Its SHA-256, in `sha256sum` format; check it after every copy |
 | `driver-1.0.0-<sha7>.js.map` | The JS source map, to read crash stack traces later. Keep it; don't publish it. |
-| `driver-1.0.0-<sha7>.build.txt` | The record: commit, server, signer, maps, both steps (time, memory, the unsigned APK's sha256), versions, every check, permissions |
+| `driver-1.0.0-<sha7>.build.txt` | The record: commit, server, signer, maps, both steps (time, memory, the unsigned APK's sha256), versions, every check, the permissions the APK asks for |
 
 ### Which file is published
 
@@ -178,14 +186,15 @@ Before building (the key check, then step 1):
 - the key in `SF_KEYSTORE_FILE` opens with the password and has the certificate given in `--expect-cert-sha256`;
 - step 1 has no key file and no password variable, and nothing mounted but `/repo`, `/handoff` and the caches;
 - the commit exists; `eas.json`'s profile sets the right `APP_VARIANT` and `EXPO_PUBLIC_ENV`, and an `https://` server address equal to `--expect-api-url` (a production build refuses a `staging` address, and the other way round);
-- the commit's app config has the expected version, package, variant and server address.
+- the commit's app config has the expected version, package and name (`com.smartfleetpk.shop`, "Smart Fleet Shop"; `com.smartfleetpk.driver`, "Smart Fleet Driver"), variant and server address.
 
 Step 2, before signing: the hand-off holds only step 1's three files, as plain files (a link there, say a `.js.map` pointing at `/keys/...`, would copy the key into the results); the APK from step 1 carries no signature (so never the debug key), and it is the APK step 1 recorded (same sha256). Then `zipalign -p 4` (every stored entry on a 4-byte boundary, the uncompressed native `.so` files on 4 KiB pages, as Android needs for minSdk 26) and `apksigner sign` (v2 and v3 signatures; minSdk 26 needs no v1).
 
 On the signed APK:
 - `apksigner verify --print-certs`: exactly one signer, with the expected SHA-256;
 - `zipalign -c -p 4`: still aligned after signing;
-- `aapt2 dump badging`: package `com.smartfleet.<variant>`, versionCode = major×10000 + minor×100 + patch (1.0.0 → 10000), versionName, minSdk 26, targetSdk 34, native code `arm64-v8a` and `armeabi-v7a`;
+- `aapt2 dump badging`: package `com.smartfleetpk.shop` or `com.smartfleetpk.driver`, launcher name "Smart Fleet Shop" or "Smart Fleet Driver", versionCode = major×10000 + minor×100 + patch (1.0.0 → 10000), versionName, minSdk 26, targetSdk 34, native code `arm64-v8a` and `armeabi-v7a`;
+- `aapt2 dump permissions`: none of the permissions the app config blocks (`android.blockedPermissions`: the microphone, "display over other apps", fingerprint; the driver app's photo and file access; the shop app's background location), and every one it lists (`android.permissions`);
 - manifest: over-the-air updates off; no `u.expo.dev` and no old Expo project id; the Maps key there only when one was given;
 - the embedded app config (`assets/app.config`, which the app reads at run time): the server address, variant and version; no `localhost`, `127.0.0.1`, `10.0.2.2` or `u.expo.dev`; for the shop app, `extra.mapsEnabled` true with a key and false without;
 - the JS bundle is Hermes bytecode; it and the embedded update manifest have no `u.expo.dev` or old project id; its source map exists. The server address is not in the JS bundle itself: the JS reads it from the embedded app config. The bundle does contain `http://localhost:3000/api/v1`, the unused fallback in `src/api/appInfo.ts`.
@@ -247,5 +256,5 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `a build box is already running` | Another build is running; build one app at a time (memory). |
 | `--profile ... is signed with the ... key` | Wrong key for the profile: production needs `smartfleet-release.p12`, staging `smartfleet-staging.p12`. |
 | `--rehearsal refuses the release and staging keys` | Make a throwaway key for the rehearsal (see Rehearsal). |
-| `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`). |
+| `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`), or its package or name isn't the app's own (see the table at the top). |
 | `NO GOOGLE MAPS KEY` banner | Not an error: the shop app is built without a map. Rebuild with the key to get the map. |
