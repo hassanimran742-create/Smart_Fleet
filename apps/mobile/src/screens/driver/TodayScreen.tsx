@@ -9,7 +9,7 @@ import type { ApiError } from '../../api/errors';
 import { POLL_MS, qk } from '../../api/keys';
 import { useOfficeContact } from '../../hooks/useAppConfig';
 import { useFocusedInterval } from '../../hooks/useFocusedInterval';
-import { backgroundSharingWanted } from '../../hooks/backgroundLocationPolicy';
+import { backgroundSharingRuns } from '../../hooks/backgroundLocationPolicy';
 import { useBackgroundLocation, useBackgroundSharing } from '../../hooks/driverLocationTask';
 import { useLiveLocation, useLiveLocationStatus, useLocationPaused } from '../../hooks/useLiveLocation';
 import type { DriverStackParams } from '../../navigation/DriverStack';
@@ -111,11 +111,17 @@ export function TodayScreen() {
   const refillSummary = refills.data ? refillSummaryOf(refills.data) : null;
   // Known once answered (or failed): "Nothing to do." never shows before the refills are known.
   const refillsKnown = refills.data !== undefined || refills.isError;
-  // [launch] While on duty with a trip in progress or a refill on the road, the location is shared with the
-  // app off screen too (Android's "Sharing your location" notification; hooks/driverLocationTask.ts).
-  const refillStages = refills.data ? openRefills.map(stageOf) : refills.isError ? [] : undefined;
-  const onTheRoad = backgroundSharingWanted(onDuty, home.data, refillStages);
-  useBackgroundLocation(onTheRoad);
+  // [launch] While on duty with a trip in progress or a refill on the road (each for 12 hours at most), the
+  // location is shared with the app off screen too (Android's "Sharing your location" notification;
+  // hooks/driverLocationTask.ts).
+  const refillRuns = refills.data
+    ? openRefills.map((refill) => ({ id: refill.id, stage: stageOf(refill), pickedUpAt: refill.pickedUpAt }))
+    : refills.isError
+      ? []
+      : undefined;
+  const roadRuns = backgroundSharingRuns(onDuty, home.data, refillRuns, Date.now());
+  useBackgroundLocation(roadRuns);
+  const onTheRoad = roadRuns !== null && roadRuns.length > 0;
   const pull = usePullToRefresh(home.refetch, refills.refetch, ...details.map((detail) => detail.refetch));
 
   const start = useStartTrip((trip) => openStepFromToday(navigation, trip, nextStep(trip)));
@@ -152,7 +158,7 @@ export function TodayScreen() {
       }
     >
       <View style={styles.stack}>
-        <DutyRow onDuty={onDuty} onTheRoad={onTheRoad === true} onChange={setOnDuty} />
+        <DutyRow onDuty={onDuty} onTheRoad={onTheRoad} onChange={setOnDuty} />
 
         <QueryBoundary
           query={home}

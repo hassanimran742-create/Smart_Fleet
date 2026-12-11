@@ -20,9 +20,12 @@ import { BACKGROUND_FIX_INTERVAL_MS, createSendPolicy, endsBackgroundSharing, ne
  *   permission the app already has ("While using the app"): a location service started while the app is on
  *   screen keeps it in the background (Android 10+). The driver is never asked for "Allow all the time".
  * - **When:** only while Today says so (`useBackgroundLocation`): on duty AND a trip in progress or a refill
- *   run on the road. It stops when that ends, when the driver goes off duty, on sign-out (the session store
- *   empties: a refused renewal ends the session too), and when a report is refused for good
- *   (`endsBackgroundSharing`: 401, 403, 404, the app must be updated). Never in the shop app.
+ *   run on the road, for at most 12 hours from the run's start. It stops when Today sees that end, when the
+ *   driver goes off duty, on sign-out (the session store empties: a refused renewal ends the session too), when
+ *   a report is refused for good (`endsBackgroundSharing`: 401, 403, 404, the app must be updated), and when a
+ *   report's answer says the driver is no longer on the road (`share: false`, API_CONTRACT §7.14): that is how
+ *   it learns, with the app off screen, that the shop received the refill or the trip was finished or aborted.
+ *   Such a stop holds until another run is on the road. Never in the shop app.
  * - **One sender:** while the service runs (`backgroundOwnsSending()`), every position goes from here over HTTP,
  *   on screen too, and useLiveLocation's socket sends none (it still says "online" and shows "Location
  *   paused"). Otherwise useLiveLocation sends, as before. The server relays HTTP reports to the office's live
@@ -176,8 +179,11 @@ async function report(locations: unknown): Promise<void> {
   }
   reporting = true;
   try {
-    await api.patch(`/drivers/${driverId}/location`, { lat: fix.lat, lng: fix.lng });
+    const { data } = await api.patch<{ share?: unknown } | null>(`/drivers/${driverId}/location`, { lat: fix.lat, lng: fix.lng });
     policy.sent(fix, Date.now());
+    // The work is over (the shop received the refill, the trip was finished or aborted, or the run is 12 hours
+    // old): stop, even with the app off screen. An older server sends no `share`: Today alone decides.
+    if (data?.share === false) void setBackgroundSharing(false);
   } catch (thrown) {
     // No signal or a server fault: the next position (15 s) tries again. A refusal for good stops the service.
     if (endsBackgroundSharing(toApiError(thrown))) void setBackgroundSharing(false);
@@ -213,13 +219,16 @@ if (IS_DRIVER_APP) {
 }
 
 /**
- * Today: shares in the background while `want` is true (`backgroundSharingWanted`: on duty and on the road
- * for work); null = not known yet, nothing changes. Leaving the screen doesn't stop it (see above).
+ * Today: shares in the background while `runs` has a run (`backgroundSharingRuns`: on duty and on the road
+ * for work); null = not known yet, nothing changes. It asks again only when the runs change, so a stop the
+ * server asked for (`share: false`) holds while Today's answers still show the same runs, and another run on
+ * the road (a new trip, the next refill) starts it again. Leaving the screen doesn't stop it (see above).
  */
-export function useBackgroundLocation(want: boolean | null): void {
+export function useBackgroundLocation(runs: readonly string[] | null): void {
   const signedIn = useAuthStore((s) => s.token !== null);
+  const key = runs === null ? null : runs.join(' ');
   useEffect(() => {
-    if (want === null || !IS_DRIVER_APP) return;
-    void setBackgroundSharing(want && signedIn);
-  }, [want, signedIn]);
+    if (key === null || !IS_DRIVER_APP) return;
+    void setBackgroundSharing(key !== '' && signedIn);
+  }, [key, signedIn]);
 }

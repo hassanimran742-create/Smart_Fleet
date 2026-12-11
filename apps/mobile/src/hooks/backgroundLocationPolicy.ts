@@ -14,6 +14,11 @@
  * older than 3 minutes). Never two within 10 seconds (the server keeps one per 5), never a position older than
  * a minute (the server stamps a report with its own time), and nothing at all while the phone gives none (phone
  * off, no location): the shop's card then hides, as it should.
+ *
+ * When it ends: Today stops it when its answers show the work is over, and each report's answer says whether
+ * the driver is still on the road (`share`), so the phone also learns it with the app off screen (the shop
+ * received the refill, the trip was finished or aborted). A run left open stops counting 12 hours after it
+ * started, on both sides.
  */
 import { LOCATION_HEARTBEAT_MS } from './locationHeartbeat';
 
@@ -31,6 +36,13 @@ export const BACKGROUND_MAX_FIX_AGE_MS = 60_000;
  * station, coming back. Not before the first pick-up, and not once back at the store.
  */
 export const DRIVING_REFILL_STAGES: readonly string[] = ['PICKED_UP', 'AT_STATION', 'COMING_BACK'];
+
+/**
+ * A run stops counting this long after it started, finished or not: a trip nobody finished, or a refill the shop
+ * never scanned in, never keeps the phone sharing overnight. The server uses the same limit for `share`
+ * (apps/api/src/modules/drivers/on-the-road.ts `RUN_SHARING_MAX_HOURS`).
+ */
+export const RUN_SHARING_MAX_MS = 12 * 60 * 60_000;
 
 /** One position from the phone: where, and when the phone took it (milliseconds since 1970). */
 export interface Fix {
@@ -103,24 +115,37 @@ export function createSendPolicy(): SendPolicy {
 }
 
 /**
- * Whether the driver app should share its location in the background (Today): only while the driver is on
- * duty AND on the road for work: a trip in progress (`GET /driver/home` `activeTrip`, from "Start trip" until
- * the trip is finished), or a refill run in a driving stage. Off duty, between trips and after the day's work,
- * nothing runs in the background: on screen, useLiveLocation still shares while on duty, as before.
+ * True while a run that started at `startedAt` (ISO) is under {@link RUN_SHARING_MAX_MS} old. A start the
+ * answer doesn't give (an older server) counts as recent: the server's `share` still ends it.
+ */
+export function runStillShared(startedAt: string | null | undefined, now: number): boolean {
+  const at = startedAt ? Date.parse(startedAt) : Number.NaN;
+  return !Number.isFinite(at) || now - at < RUN_SHARING_MAX_MS;
+}
+
+/**
+ * The runs the driver app shares its location for in the background (Today), as keys ("trip:<id>",
+ * "refill:<id>"): only while the driver is on duty AND on the road for work: a trip in progress (`GET
+ * /driver/home` `activeTrip`, from "Start trip" until the trip is finished), or a refill run in a driving
+ * stage, each until 12 hours after it started. Empty: off duty, between trips and after the day's work nothing
+ * runs in the background (on screen, useLiveLocation still shares while on duty, as before).
  *
  * `null` = not known yet (Today's answers haven't loaded): nothing is started or stopped meanwhile.
- * `refillStages` = the stages of the driver's open refills; undefined while not loaded (an error counts as none).
+ * `refills` = the driver's open refills (`stage`, `pickedUpAt`); undefined while not loaded (an error counts
+ * as none). `now` = the phone's clock, ms.
  */
-export function backgroundSharingWanted(
+export function backgroundSharingRuns(
   onDuty: boolean,
-  home: { activeTrip: unknown } | undefined,
-  refillStages: readonly string[] | undefined,
-): boolean | null {
-  if (!onDuty) return false;
+  home: { activeTrip: { id: string; startedAt?: string | null } | null } | undefined,
+  refills: ReadonlyArray<{ id: string; stage: string; pickedUpAt?: string | null }> | undefined,
+  now: number,
+): string[] | null {
+  if (!onDuty) return [];
   if (home === undefined) return null;
-  if (home.activeTrip) return true;
-  if (refillStages === undefined) return null;
-  return refillStages.some((stage) => DRIVING_REFILL_STAGES.includes(stage));
+  const trip = home.activeTrip && runStillShared(home.activeTrip.startedAt, now) ? [`trip:${home.activeTrip.id}`] : [];
+  if (refills === undefined) return trip.length > 0 ? trip : null;
+  const driving = refills.filter((refill) => DRIVING_REFILL_STAGES.includes(refill.stage) && runStillShared(refill.pickedUpAt, now));
+  return [...trip, ...driving.map((refill) => `refill:${refill.id}`)];
 }
 
 /**

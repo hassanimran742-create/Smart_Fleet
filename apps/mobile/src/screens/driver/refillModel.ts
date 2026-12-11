@@ -34,6 +34,7 @@ export type DriverRefill = Pick<FillingOrderDto, 'id' | 'status' | 'requestedCou
       | 'completedAt'
       | 'allowedActions'
       | 'shortCode'
+      | 'pickedUpAt'
     >
   > & {
     cylinderType?: { code?: string | null; name?: string | null } | null;

@@ -12,6 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import { RUN_SHARING_MAX_HOURS } from '../../../src/modules/drivers/on-the-road';
 
 const MOBILE_SRC = path.resolve(__dirname, '..', '..', '..', '..', 'mobile', 'src');
 const MOBILE = path.dirname(MOBILE_SRC);
@@ -94,10 +95,12 @@ const {
   BACKGROUND_FIX_INTERVAL_MS,
   BACKGROUND_MIN_GAP_MS,
   BACKGROUND_MAX_FIX_AGE_MS,
+  RUN_SHARING_MAX_MS,
   createSendPolicy,
   newestFix,
   distanceMeters,
-  backgroundSharingWanted,
+  backgroundSharingRuns,
+  runStillShared,
   endsBackgroundSharing,
 } = policyModule;
 
@@ -174,17 +177,43 @@ describe('DRV-077 the background sharing rules (backgroundLocationPolicy.ts)', (
   });
 
   it('DRV-077 it runs only on duty AND on the road: a trip in progress, or a refill picked up, at the station or coming back', () => {
-    const trip = { activeTrip: { id: 't1' } };
+    const now = Date.parse('2026-12-11T10:00:00.000Z');
+    const started = '2026-12-11T08:00:00.000Z';
+    const trip = { activeTrip: { id: 't1', startedAt: started } };
     const noTrip = { activeTrip: null };
-    expect(backgroundSharingWanted(false, trip, ['AT_STATION'])).toBe(false);
-    expect(backgroundSharingWanted(true, undefined, undefined)).toBeNull();
-    expect(backgroundSharingWanted(true, trip, undefined)).toBe(true);
-    expect(backgroundSharingWanted(true, noTrip, undefined)).toBeNull();
-    expect(backgroundSharingWanted(true, noTrip, [])).toBe(false);
-    for (const stage of ['PICKED_UP', 'AT_STATION', 'COMING_BACK']) expect(backgroundSharingWanted(true, noTrip, [stage])).toBe(true);
+    const refill = (stage: string, id = 'r1') => ({ id, stage, pickedUpAt: started });
+    expect(backgroundSharingRuns(false, trip, [refill('AT_STATION')], now)).toEqual([]);
+    expect(backgroundSharingRuns(true, undefined, undefined, now)).toBeNull();
+    expect(backgroundSharingRuns(true, trip, undefined, now)).toEqual(['trip:t1']);
+    expect(backgroundSharingRuns(true, noTrip, undefined, now)).toBeNull();
+    expect(backgroundSharingRuns(true, noTrip, [], now)).toEqual([]);
+    for (const stage of ['PICKED_UP', 'AT_STATION', 'COMING_BACK']) expect(backgroundSharingRuns(true, noTrip, [refill(stage)], now)).toEqual(['refill:r1']);
     for (const stage of ['NEEDS_DRIVER', 'DRIVER_ASSIGNED', 'PICKING_UP', 'BACK_AT_STORE', 'DONE', 'CANCELLED']) {
-      expect(backgroundSharingWanted(true, noTrip, [stage])).toBe(false);
+      expect(backgroundSharingRuns(true, noTrip, [refill(stage)], now)).toEqual([]);
     }
+    // Each run on the road has its own key, so a new one (the next trip, another refill) changes the answer.
+    expect(backgroundSharingRuns(true, trip, [refill('COMING_BACK', 'r1'), refill('BACK_AT_STORE', 'r2'), refill('PICKED_UP', 'r3')], now)).toEqual([
+      'trip:t1',
+      'refill:r1',
+      'refill:r3',
+    ]);
+  });
+
+  it('DRV-077 a run stops counting 12 hours after it started, finished or not (a trip nobody finished, a refill never scanned in)', () => {
+    const start = Date.parse('2026-12-11T08:00:00.000Z');
+    const iso = new Date(start).toISOString();
+    expect(RUN_SHARING_MAX_MS).toBe(12 * 60 * 60_000);
+    expect(runStillShared(iso, start + RUN_SHARING_MAX_MS - 1)).toBe(true);
+    expect(runStillShared(iso, start + RUN_SHARING_MAX_MS)).toBe(false);
+    // A start the answer doesn't give (an older server) counts as recent: the server's `share` still ends it.
+    expect(runStillShared(null, start)).toBe(true);
+    expect(runStillShared(undefined, start)).toBe(true);
+    expect(runStillShared('not a date', start)).toBe(true);
+    const late = start + 13 * 60 * 60_000;
+    expect(backgroundSharingRuns(true, { activeTrip: { id: 't1', startedAt: iso } }, [], late)).toEqual([]);
+    expect(backgroundSharingRuns(true, { activeTrip: null }, [{ id: 'r1', stage: 'COMING_BACK', pickedUpAt: iso }], late)).toEqual([]);
+    // The server keeps the same limit (`share`, DRV-079).
+    expect(RUN_SHARING_MAX_HOURS * 60 * 60_000).toBe(RUN_SHARING_MAX_MS);
   });
 
   it('DRV-077 a refusal for good ends it (session ended, not this driver, update needed); no signal or a server fault never does', () => {
@@ -369,6 +398,40 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     expect({ stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ stops: 1, owns: false });
   });
 
+  it('DRV-077 an answer with share: false (the work is over) stops it, also off screen; it starts again only for another run', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    // An older server sends no `share`: it goes on.
+    app.answer = { status: 200, body: { ok: true, zoneId: null } };
+    await deliver(HOME.lat);
+    // Still on the road.
+    app.answer = { status: 200, body: { ok: true, zoneId: null, share: true } };
+    clock += LOCATION_HEARTBEAT_MS;
+    await deliver(HOME.lat);
+    expect({ calls: app.calls.length, stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ calls: 2, stops: 0, owns: true });
+    // The shop scanned the refill in while the app is off screen: the next report's answer stops it.
+    mockNative.appState = 'background';
+    app.answer = { status: 200, body: { ok: true, zoneId: null, share: false } };
+    clock += LOCATION_HEARTBEAT_MS;
+    await deliver(HOME.lat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: app.calls.length, stops: mockNative.stops, registered: mockNative.registered, owns: app.task.backgroundOwnsSending() }).toEqual({
+      calls: 3,
+      stops: 1,
+      registered: false,
+      owns: false,
+    });
+    // A position Android still hands over goes nowhere; back on screen it doesn't start by itself.
+    clock += LOCATION_HEARTBEAT_MS;
+    await deliver(HOME.lat);
+    comeBack('active');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: app.calls.length, starts: mockNative.starts.length }).toEqual({ calls: 3, starts: 1 });
+    // Today shows another run on the road (useBackgroundLocation asks again): it starts.
+    await app.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({ starts: 2, owns: true });
+  });
+
   it('DRV-077 a refused renewal ends the session and stops it; so does signing out', async () => {
     const app = await load();
     await app.task.setBackgroundSharing(true);
@@ -457,11 +520,15 @@ describe('DRV-077 how the app wires it (read from the source)', () => {
   });
 
   it('DRV-077 Today starts it only on duty and on the road, and leaving Today never stops it', () => {
-    expect(today).toContain('const onTheRoad = backgroundSharingWanted(onDuty, home.data, refillStages);');
-    expect(today).toContain('useBackgroundLocation(onTheRoad);');
-    // The hook's effect returns nothing: an unmount (Android closing the screen) is not a stop.
+    expect(today).toContain('const roadRuns = backgroundSharingRuns(onDuty, home.data, refillRuns, Date.now());');
+    expect(today).toContain('useBackgroundLocation(roadRuns);');
+    // Each open refill with its stage and its first pickup (the 12-hour limit).
+    expect(today).toMatch(/openRefills\.map\(\(refill\) => \(\{ id: refill\.id, stage: stageOf\(refill\), pickedUpAt: refill\.pickedUpAt \}\)\)/);
+    // The hook's effect returns nothing: an unmount (Android closing the screen) is not a stop. It runs again
+    // only when the runs change, so a stop the server asked for holds until another run is on the road.
     const hook = task.slice(task.indexOf('export function useBackgroundLocation'));
-    expect(hook).toMatch(/useEffect\(\(\) => \{\n\s+if \(want === null \|\| !IS_DRIVER_APP\) return;\n\s+void setBackgroundSharing\(want && signedIn\);\n\s+\}, \[want, signedIn\]\);/);
+    expect(hook).toContain("const key = runs === null ? null : runs.join(' ');");
+    expect(hook).toMatch(/useEffect\(\(\) => \{\n\s+if \(key === null \|\| !IS_DRIVER_APP\) return;\n\s+void setBackgroundSharing\(key !== '' && signedIn\);\n\s+\}, \[key, signedIn\]\);/);
   });
 
   it('DRV-077 one sender: while it runs, useLiveLocation sends no watch report and no heartbeat; off screen its watch rests', () => {
