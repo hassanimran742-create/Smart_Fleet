@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { create } from 'zustand';
 import type {
@@ -114,6 +115,24 @@ export function isRefillOpen(refill: Pick<DriverRefill, 'status'>): boolean {
 export function stageOf(refill: DriverRefill): RefillStage {
   if (refill.stage) return refill.stage;
   return deriveRefillStage({ status: refill.status, counts: legacyRefillCounts(refill) });
+}
+
+/**
+ * [launch] Puts a refill the server just sent (the run screen's poll, "Leave store", "Leave station") into the
+ * refills list, when its status or stage changed. Today reads that list, under the run screen, to start and stop
+ * the location sharing with the app off screen (hooks/driverLocationTask.ts), and refreshes it only while it is
+ * on screen itself: so "Leave store" starts the sharing at once, while the app is still on screen, and the
+ * shop's receive stops it as soon as the run screen sees it. The list keeps its own time, so its next refetch
+ * comes as before; a refill it doesn't list is left to that refetch.
+ */
+export function putRefillInList(queryClient: QueryClient, refill: DriverRefill): void {
+  const listed = queryClient.getQueryData<DriverRefill[]>(REFILLS_QUERY_KEY)?.find((item) => item.id === refill.id);
+  if (!listed || (listed.status === refill.status && stageOf(listed) === stageOf(refill))) return;
+  queryClient.setQueryData<DriverRefill[]>(
+    REFILLS_QUERY_KEY,
+    (list) => list?.map((item) => (item.id === refill.id ? refill : item)),
+    { updatedAt: queryClient.getQueryState(REFILLS_QUERY_KEY)?.dataUpdatedAt },
+  );
 }
 
 export interface RefillCountsNow {

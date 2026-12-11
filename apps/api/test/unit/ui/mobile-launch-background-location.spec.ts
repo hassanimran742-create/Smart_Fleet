@@ -12,6 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import { QueryClient } from '@tanstack/react-query';
 import { RUN_SHARING_MAX_HOURS } from '../../../src/modules/drivers/on-the-road';
 
 const MOBILE_SRC = path.resolve(__dirname, '..', '..', '..', '..', 'mobile', 'src');
@@ -503,6 +504,82 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     await jest.advanceTimersByTimeAsync(3_000);
     await new Promise((resolve) => setImmediate(resolve));
     expect({ state: other.task.backgroundSharingState(), owns: other.task.backgroundOwnsSending() }).toEqual({ state: 'failed', owns: false });
+  });
+});
+
+describe("DRV-077 the refill run screen keeps Today's list up to date (refillModel.ts putRefillInList, RefillRunScreen.tsx)", () => {
+  type RefillModel = typeof import('../../../../mobile/src/screens/driver/refillModel');
+  type DriverRefill = import('../../../../mobile/src/screens/driver/refillModel').DriverRefill;
+  // Loaded on its own, as load() does: the app's modules it brings (the API client, expo-constants) stay out of
+  // the other tests' way.
+  let model!: RefillModel;
+  beforeAll(() => {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      model = require(path.join(MOBILE_SRC, 'screens', 'driver', 'refillModel.ts')) as RefillModel;
+    });
+  });
+  const now = Date.parse('2026-12-11T10:00:00.000Z');
+  const pickedUpAt = '2026-12-11T09:30:00.000Z';
+  const refill = (id: string, status: DriverRefill['status'], stage: DriverRefill['stage'], received = 0): DriverRefill => ({
+    id,
+    status,
+    stage,
+    requestedCount: 2,
+    counts: { requested: 2, picked: 2, filled: status === 'FILLED' ? 2 : 0, received },
+    createdAt: '2026-12-11T08:00:00.000Z',
+    pickedUpAt,
+  });
+  /** Today's runs on the road from the cached list, as TodayScreen.tsx builds them. */
+  const todayRuns = (client: QueryClient) =>
+    backgroundSharingRuns(
+      true,
+      { activeTrip: null },
+      model.openRefillsOf(client.getQueryData<DriverRefill[]>(model.REFILLS_QUERY_KEY) ?? []).map((r) => ({ id: r.id, stage: model.stageOf(r), pickedUpAt: r.pickedUpAt })),
+      now,
+    );
+
+  it('DRV-077 a refill whose step changed goes into the list at once, keeping the list\'s time; Today\'s runs follow', () => {
+    const client = new QueryClient();
+    const mine = refill('r1', 'ASSIGNED', 'PICKING_UP');
+    const other = refill('r22', 'ASSIGNED', 'DRIVER_ASSIGNED');
+    client.setQueryData(model.REFILLS_QUERY_KEY, [mine, other], { updatedAt: 1_000 });
+    expect(todayRuns(client)).toEqual([]);
+    // "Leave store" answered: the list has the new step at once (no refetch needed), its time unchanged.
+    const leaving = refill('r1', 'EMPTIES_PICKED', 'PICKED_UP');
+    model.putRefillInList(client, leaving);
+    expect(client.getQueryData(model.REFILLS_QUERY_KEY)).toEqual([leaving, other]);
+    expect(client.getQueryState(model.REFILLS_QUERY_KEY)?.dataUpdatedAt).toBe(1_000);
+    expect(todayRuns(client)).toEqual(['refill:r1']);
+    // At the station: a new step, in the list; then a poll after another fill scan, the same step: the list is
+    // left alone (the same array), its own poll brings the counts.
+    const atStation = { ...refill('r1', 'AT_STATION', 'AT_STATION'), counts: { requested: 2, picked: 2, filled: 1, received: 0 } };
+    model.putRefillInList(client, atStation);
+    expect(todayRuns(client)).toEqual(['refill:r1']);
+    const before = client.getQueryData(model.REFILLS_QUERY_KEY);
+    model.putRefillInList(client, { ...atStation, counts: { requested: 2, picked: 2, filled: 2, received: 0 } });
+    expect(client.getQueryData(model.REFILLS_QUERY_KEY)).toBe(before);
+    // The run screen's poll sees the shop's first receive scan: back at the store, Today's runs are empty.
+    model.putRefillInList(client, refill('r1', 'FILLED', 'BACK_AT_STORE', 1));
+    expect(todayRuns(client)).toEqual([]);
+    // Done: still out of the runs.
+    model.putRefillInList(client, refill('r1', 'COMPLETED', 'DONE', 2));
+    expect(todayRuns(client)).toEqual([]);
+    // A refill the list doesn't have, or no list yet: nothing changes (the list's own refetch brings it).
+    const kept = client.getQueryData(model.REFILLS_QUERY_KEY);
+    model.putRefillInList(client, refill('r333', 'EMPTIES_PICKED', 'PICKED_UP'));
+    expect(client.getQueryData(model.REFILLS_QUERY_KEY)).toBe(kept);
+    const empty = new QueryClient();
+    model.putRefillInList(empty, leaving);
+    expect(empty.getQueryData(model.REFILLS_QUERY_KEY)).toBeUndefined();
+  });
+
+  it('DRV-077 the run screen puts what it reads and what "Leave store" / "Leave station" answer into the list, before its refetch', () => {
+    const run = read('screens', 'driver', 'RefillRunScreen.tsx');
+    expect(run).toMatch(/const fresh = await fetchDriverRefill\(refillId\);\n(?:\s*\/\/[^\n]*\n)*\s+putRefillInList\(queryClient, fresh\);\n\s+return fresh;/);
+    expect(run).toMatch(
+      /setRefill\(\(\) => updated\);\n(?:\s*\/\/[^\n]*\n)*\s+putRefillInList\(queryClient, updated\);\n\s+\}\n\s+void queryClient\.invalidateQueries\(\{ queryKey: REFILLS_QUERY_KEY \}\);/,
+    );
   });
 });
 

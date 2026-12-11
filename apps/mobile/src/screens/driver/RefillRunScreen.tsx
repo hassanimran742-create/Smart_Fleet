@@ -23,6 +23,7 @@ import {
   countsOf,
   fetchDriverRefill,
   postRefillScan,
+  putRefillInList,
   refillQueryKey,
   refillRefusalCounts,
   refillStepOf,
@@ -67,7 +68,12 @@ export function RefillRunScreen() {
   const unloading = cached ? refillStepOf(cached, unfilled) === 'UNLOAD' : false;
   const refill = useQuery<DriverRefill, ApiError>({
     queryKey: refillQueryKey(refillId),
-    queryFn: () => fetchDriverRefill(refillId),
+    queryFn: async () => {
+      const fresh = await fetchDriverRefill(refillId);
+      // [launch] A new step goes into Today's list at once (the background location follows it).
+      putRefillInList(queryClient, fresh);
+      return fresh;
+    },
     enabled: refillId !== '',
     // Opened from the list: show its row at once, then refresh it.
     initialData: () =>
@@ -119,7 +125,12 @@ export function RefillRunScreen() {
   const advance = useMutation<DriverRefill, ApiError, RefillAdvanceTarget>({
     mutationFn: (to) => advanceRefill(refillId, to),
     onSuccess: (updated) => {
-      if (updated?.id) setRefill(() => updated);
+      if (updated?.id) {
+        setRefill(() => updated);
+        // [launch] "Leave store" starts the background location while the app is still on screen, before the
+        // driver pockets the phone: Today reads the list, and the refetch below takes a network round trip.
+        putRefillInList(queryClient, updated);
+      }
       void queryClient.invalidateQueries({ queryKey: REFILLS_QUERY_KEY });
     },
     onError: (error) => {
