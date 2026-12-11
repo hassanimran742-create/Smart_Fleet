@@ -116,12 +116,13 @@ describe('launch C10 the public site on the bare domain', () => {
     }
   });
 
-  it('C10 the download page: Step 1 deletes the old "LPG Management" app, which the new app does not replace; updates install over the new app', () => {
+  it('C10 the download page: Step 1 deletes the old "LPG Management" app if the phone has it (the new app does not replace it); updates install over the new app', () => {
     const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
     const step1 = app.slice(app.indexOf('<div class="first"'), app.indexOf('</div>', app.indexOf('<div class="first"')));
     // The 1.0.0 apps have new Android ids (com.smartfleetpk.shop / .driver): they install next to the pilot
-    // apps instead of over them, so every phone deletes the old one by its name.
-    expect(step1).toContain('<strong>Step 1: delete the old "LPG Management" app</strong>');
+    // apps instead of over them, so a phone that has the old one deletes it by its name. Every new shop and
+    // driver installs from this page too, and has nothing to delete: the heading says "if".
+    expect(step1).toContain('<strong>Step 1: if your phone has the old "LPG Management" app, delete it</strong>');
     expect(step1).toMatch(/The new app is a different app\. It does not replace "LPG Management" \(or "LPG Management Driver"\)/);
     expect(step1).toMatch(/install\s+"Smart Fleet Shop" or "Smart Fleet Driver"/);
     expect(step1).toMatch(/Already have Smart Fleet Shop or Smart Fleet Driver\? Don't delete it: a new version installs over it\./);
