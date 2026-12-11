@@ -11,6 +11,7 @@ import { AddCylindersScreen } from '../screens/distributor/cylinders/AddCylinder
 import { CylindersScreen } from '../screens/distributor/cylinders/CylindersScreen';
 import { DayEndPreviewScreen } from '../screens/distributor/dayend/DayEndPreviewScreen';
 import { DayEndScreen } from '../screens/distributor/dayend/DayEndScreen';
+import { DriversScreen } from '../screens/distributor/drivers/DriversScreen';
 import { EditCustomerScreen } from '../screens/distributor/EditCustomerScreen';
 import { HelpScreen } from '../screens/distributor/HelpScreen';
 import { DistributorHomeScreen } from '../screens/distributor/HomeScreen';
@@ -45,7 +46,7 @@ export interface TopupPrefill {
 }
 
 /**
- * The shop app's routes (UX_MOBILE S2–S12b, Inc 2 S13–S15b, Inc 3 S16–S20, b1208 S21–S22b; shop spec §4).
+ * The shop app's routes (UX_MOBILE S2–S12b, Inc 2 S13–S15b, Inc 3 S16–S20, b1208 S21–S22b, launch S23; shop spec §4).
  * Typed, so every `navigate` names a real screen with the right params. Home is first: it is the initial route.
  */
 export type DistributorStackParams = {
@@ -103,6 +104,8 @@ export type DistributorStackParams = {
   AddCylinders: undefined;
   /** b1208 S22b: scanning the batch's cylinders, each with its tare. */
   AddCylindersScan: { makerId: string; cylinderTypeId: string; testDate: string; state: 'FULL' | 'EMPTY' };
+  /** [launch] S23 Your drivers: the drivers out with the shop's cylinders, from Home's row (a map with the Maps key). */
+  Drivers: undefined;
 };
 
 const Stack = createNativeStackNavigator<DistributorStackParams>();
@@ -171,6 +174,7 @@ export function DistributorStack() {
         <Stack.Screen name="Cylinders" component={CylindersScreen} options={{ title: t('cylinders.title') }} />
         <Stack.Screen name="AddCylinders" component={AddCylindersScreen} options={{ title: t('cylinders.add') }} />
         <Stack.Screen name="AddCylindersScan" component={AddCylindersScanScreen} options={{ title: t('cylinders.add') }} />
+        <Stack.Screen name="Drivers" component={DriversScreen} options={{ title: t('home.drivers.title') }} />
       </Stack.Navigator>
       <SideMenu visible={menuOpen} onClose={() => setMenuOpen(false)} variant="distributor" />
     </>

@@ -31,6 +31,11 @@ export const shopKeys = {
   storeStock: ['store', 'stock'] as const,
   /** b1208 (change 8) `GET /cylinders/:code/history` of one of the shop's own cylinders (the Fix sheet). */
   cylinderHistory: (code: string) => ['cylinderHistory', code] as const,
+  /**
+   * [launch] `GET /distributor/drivers`: one key for Home's "Your drivers" row and S23. Under `qk.home`, so the
+   * `home` invalidations reach it (an order placed or cancelled, a top-up sent).
+   */
+  drivers: [...qk.home, 'drivers'] as const,
 } as const;
 
 /** Cylinder sizes change only when the office adds one. */

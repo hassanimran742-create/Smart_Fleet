@@ -11,6 +11,7 @@ import type {
   DayEndDayDto,
   DayEndListItem,
   DayEndUploadResult,
+  DistributorDriversDto,
   DistributorDto,
   DistributorHomeDto,
   FillingOrderDto,
@@ -56,6 +57,23 @@ export async function fetchHome(): Promise<DistributorHomeDto> {
 /** `GET /distributors/me`: the shop's own details for Profile (S12). */
 export async function fetchDistributorMe(): Promise<DistributorDto> {
   return (await api.get<DistributorDto>('/distributors/me')).data;
+}
+
+/**
+ * [launch] `GET /distributor/drivers`: the shop's store and the drivers out with its cylinders now, each with this
+ * shop's orders and refills on his van, and his position only while the server shows it (S23, Home's row).
+ */
+export async function fetchShopDrivers(): Promise<DistributorDriversDto> {
+  const { data } = await api.get<DistributorDriversDto>('/distributor/drivers');
+  const drivers = Array.isArray(data.drivers) ? data.drivers : [];
+  return {
+    store: data.store,
+    drivers: drivers.map((driver) => ({
+      ...driver,
+      orders: Array.isArray(driver.orders) ? driver.orders : [],
+      refills: Array.isArray(driver.refills) ? driver.refills : [],
+    })),
+  };
 }
 
 // ---- Wallet and top-ups -----------------------------------------------------------------------

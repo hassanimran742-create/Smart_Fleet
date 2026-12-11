@@ -1,6 +1,7 @@
 /**
- * `home.*` copy: the shop app's Home screen and tiles (UX_MOBILE §4 S2; shop spec §D), its side menu
- * (§E), and the Profile and Help screens (S12; §V, §W). Owned by the mobile-distributor lane.
+ * `home.*` copy: the shop app's Home screen and tiles (UX_MOBILE §4 S2; shop spec §D), the screens its
+ * status rows open (S15; [launch] S23), its side menu (§E), and the Profile and Help screens (S12; §V, §W).
+ * Owned by the mobile-distributor lane.
  *
  * Keys follow `area.screen.element` and the object stays `as const`, so a missing key or a wrong
  * {{param}} fails the typecheck. Every counted string has a `_plural` form (v3 suffix, G16-04).
@@ -74,6 +75,45 @@ export const home = {
       LINK_EXPIRED: '{{shortCode}} · No answer, link expired',
     },
     empty: 'No customer problems.',
+  },
+
+  /**
+   * [launch] "Your drivers" (UX_MOBILE §7.3 S23; API_CONTRACT §7.3): the drivers out with the shop's cylinders.
+   * Home's row names them in bold brand text, only while there is one; S23 lists each one with the shop's
+   * orders and refills on his van and, in an APK with the Maps key, a map above the list. The stage words are
+   * the chips' (`stages.order`, `stages.refill`); a stage this build doesn't know reads `stages.unknown`.
+   */
+  drivers: {
+    title: 'Your drivers',
+    /** Home's line: "Kashif", "Kashif and Imran", "Kashif and 2 more". */
+    lineOne: '{{name}}',
+    lineTwo: '{{first}} and {{second}}',
+    lineMore: '{{name}} and {{count}} more',
+    lineMore_plural: '{{name}} and {{count}} more',
+    /** One of the shop's orders on his van. Any stage but "On the way" uses `orderStage` with the chip's word. */
+    order: '{{shortCode}} · On the way to {{customer}}',
+    orderStage: '{{shortCode}} · {{customer}} · {{stage}}',
+    /** One of the shop's refills on his van, with the chip's word ("At the station"). */
+    refill: 'Refill {{shortCode}} · {{stage}}',
+    /** Under a row while his location shows: to the order's delivery spot, or to the shop's store for a refill. */
+    kmFrom: 'About {{count}} km from {{name}}',
+    kmFrom_plural: 'About {{count}} km from {{name}}',
+    nearFrom: 'Under 1 km from {{name}}',
+    kmFromStore: 'About {{count}} km from your store',
+    kmFromStore_plural: 'About {{count}} km from your store',
+    nearStore: 'Under 1 km from your store',
+    /** How old his location is. One line for a phone gone quiet and a location the server holds back. */
+    updatedNow: 'Updated just now',
+    updatedMin: 'Updated {{count}} min ago',
+    updatedMin_plural: 'Updated {{count}} min ago',
+    noLocation: 'No location right now',
+    empty: 'No driver has your cylinders now.',
+    /** The map (Maps-key build only): the store's pin, what screen readers hear for the map, and its buttons. */
+    storePin: 'Your store',
+    mapA11y: 'Map of your drivers and your store',
+    showAll: 'Show all',
+    showOnMap: 'Show {{name}} on the map',
+    call: 'Call {{name}}',
   },
 
   noStore: "Your store isn't set up yet.",

@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type {
   CaseDto,
+  DistributorDriversDto,
   DistributorHomeDto,
   OrderDto,
   Page,
@@ -37,9 +38,11 @@ import {
 } from '../../ui';
 import type { DayEndTarget } from './dayend/dayEndModel';
 import { useDayEndDue } from './dayend/useDayEndDue';
+import { homeDriversLine } from './drivers/driversModel';
 import { cylindersComing } from './receive/receiveModel';
-import { fetchHome, fetchMyCases, fetchMyTopups, fetchStoreIncoming } from './shared/api';
+import { fetchHome, fetchMyCases, fetchMyTopups, fetchShopDrivers, fetchStoreIncoming } from './shared/api';
 import { isPositivePaisa } from './shared/format';
+import { shopKeys } from './shared/keys';
 import { useShopNavigation } from './shared/navigation';
 import { OrderRow } from './shared/OrderRow';
 import { useClients, useOrderPages } from './shared/queries';
@@ -65,6 +68,9 @@ const ACTIVE_ROWS = 3;
  * `features.confirmations` ("Customer had none" needs no confirmation); one problem opens its order, more
  * open S15. The wallet card's row reads "Screenshot needed" while a top-up waits for its screenshot, and
  * opens the oldest one (change 9). A fifth tile, Cylinders (change 8); Refills takes the `fuel` icon.
+ *
+ * [launch] "Your drivers" sits between the problems and Receive, only while a driver is out with the shop's
+ * cylinders (`/distributor/drivers`): it names them in bold brand text ("Kashif and Imran") and opens S23.
  */
 export function DistributorHomeScreen() {
   const { t } = useTranslation();
@@ -95,6 +101,17 @@ export function DistributorHomeScreen() {
   // [Inc 3] The day that waits for the shop: sent back or reopened, or an earlier day never sent (ux-01).
   const dayEndOn = config.features.dayEnd;
   const dayEnd = useDayEndDue(Date.now());
+  // [launch] The drivers out with the shop's cylinders (S23; one key with S23), asked on every visit and pull. It
+  // polls every 30 s while Home is in front, and only while something is under way: an active order, a van coming
+  // back (a refill on the road has the shop's cylinders on it) or a driver in the last answer.
+  const vansComing = scanFlowOn ? incoming.data?.vans.length ?? 0 : 0;
+  const driversPoll = useFocusedInterval(POLL_MS.ordersList);
+  const drivers = useQuery<DistributorDriversDto, ApiError>({
+    queryKey: shopKeys.drivers,
+    queryFn: fetchShopDrivers,
+    refetchInterval: (query) =>
+      activeCount > 0 || vansComing > 0 || (query.state.data?.drivers.length ?? 0) > 0 ? driversPoll : false,
+  });
 
   const refetchHome = home.refetch;
   const refetchActive = active.refetch;
@@ -102,6 +119,7 @@ export function DistributorHomeScreen() {
   const refetchCases = cases.refetch;
   const refetchIncoming = incoming.refetch;
   const refetchDayEnd = dayEnd.refetch;
+  const refetchDrivers = drivers.refetch;
   const refetchAll = useCallback(
     () =>
       Promise.all([
@@ -109,6 +127,7 @@ export function DistributorHomeScreen() {
         activeCount > 0 ? refetchActive() : undefined,
         quiet ? refetchClients() : undefined,
         refetchCases(),
+        refetchDrivers(),
         scanFlowOn ? refetchIncoming() : undefined,
         dayEndOn ? refetchDayEnd() : undefined,
       ]),
@@ -117,6 +136,7 @@ export function DistributorHomeScreen() {
       refetchActive,
       refetchClients,
       refetchCases,
+      refetchDrivers,
       refetchIncoming,
       refetchDayEnd,
       activeCount,
@@ -135,6 +155,9 @@ export function DistributorHomeScreen() {
   }, [navigation, businessName, t]);
 
   const openCases = cases.data?.items ?? [];
+  // [launch] Only while a driver is listed (saved data counts); a failed /distributor/drivers with nothing saved,
+  // or an older server without the route, hides the row.
+  const driversLine = homeDriversLine(t, drivers.data?.drivers ?? []);
   // A failed /store/incoming with nothing saved hides its row; the wallet card's strip says the rest.
   const vans = scanFlowOn ? incoming.data?.vans : undefined;
   const coming = vans ? cylindersComing(vans) : 0;
@@ -197,6 +220,16 @@ export function DistributorHomeScreen() {
                 ? navigation.navigate('OrderDetail', { orderId: openCases[0].order.id })
                 : navigation.navigate('Cases')
             }
+          />
+        ) : null}
+        {driversLine ? (
+          <StatusRow
+            icon="truck"
+            title={t('home.drivers.title')}
+            subtitle={driversLine}
+            subtitleStrong
+            onPress={() => navigation.navigate('Drivers')}
+            testID="home.drivers"
           />
         ) : null}
         {vans ? (
@@ -445,7 +478,8 @@ function GetStarted({
 /**
  * A status row above the tiles (Inc 2/3 spec §2.1; the `HubTile` row): an icon in its circle, a bold
  * title, one grey line and a chevron. The customer problems row is red (`danger`, the `error` icon);
- * Receive and Day-end use the default card, with Receive's live count in bold brand text.
+ * Receive and Day-end use the default card, with Receive's live count in bold brand text. [launch] Your
+ * drivers (the `truck` icon) names the drivers in bold brand text.
  */
 function StatusRow({
   icon,

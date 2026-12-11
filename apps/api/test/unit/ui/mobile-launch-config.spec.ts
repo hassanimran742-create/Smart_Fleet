@@ -370,7 +370,12 @@ describe('Phone apps: the shop app without a Maps key shows a card, never the cr
     expect(appMap).toMatch(/Constants\.expoConfig\?\.extra\?\.mapsEnabled === true/);
     expect(appMap).toMatch(/\(MAPS_ENABLED \? RealMapView : StubMapView\)/);
     expect(appMap).toMatch(/\(MAPS_ENABLED \? RealMarker : StubMarker\)/);
-    for (const screen of ['screens/distributor/shared/LocationPicker.tsx', 'screens/distributor/OrderDetailScreen.tsx']) {
+    for (const screen of [
+      'screens/distributor/shared/LocationPicker.tsx',
+      'screens/distributor/OrderDetailScreen.tsx',
+      // [launch] S23 Your drivers: its map renders only under MAPS_ENABLED (mobile-launch-shop-drivers, ORD-025).
+      'screens/distributor/drivers/DriversScreen.tsx',
+    ]) {
       expect(fs.readFileSync(path.join(MOBILE_SRC, screen), 'utf8')).toMatch(/^import MapView, \{[^}]*\bMarker\b[^}]*\} from '(\.\.\/)+components\/AppMap';$/m);
     }
     // The order's tracking card (and its polling) shows only with the real map.
