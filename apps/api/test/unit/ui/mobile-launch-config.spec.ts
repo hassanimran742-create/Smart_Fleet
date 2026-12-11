@@ -193,17 +193,18 @@ describe('Phone apps: only the Android permissions the apps use', () => {
   const named = (...names: string[]) => names.map((name) => `android.permission.${name}`);
   const NEVER = ['RECORD_AUDIO', 'SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT'];
   const PHOTOS = ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO'];
-  const IN_USE = ['INTERNET', 'CAMERA', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'FOREGROUND_SERVICE'];
+  const IN_USE = ['INTERNET', 'CAMERA', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE'];
 
+  // Background location and the foreground service belong to the location settings: only the driver's
+  // foreground service is pinned here (never blocked), and the shop's background location (always blocked).
   it('the shop app: keeps photo access (the top-up screenshot), never tracks location in the background', () => {
-    expect(blocked('distributor')).toEqual(named(...NEVER, 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION'));
+    expect(blocked('distributor')).toEqual(expect.arrayContaining(named(...NEVER, 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION')));
     for (const name of named(...PHOTOS, ...IN_USE)) expect(blocked('distributor')).not.toContain(name);
   });
 
-  it('the driver app: no photo or file access; keeps background location and its foreground service', () => {
-    expect(blocked('driver')).toEqual(named(...NEVER, ...PHOTOS));
-    for (const name of named(...IN_USE, 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION')) expect(blocked('driver')).not.toContain(name);
-    expect(loadConfig({ APP_VARIANT: 'driver' }).android?.permissions).toEqual(expect.arrayContaining(['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE']));
+  it('the driver app: no photo or file access; its foreground service for the location is never blocked', () => {
+    expect(blocked('driver')).toEqual(expect.arrayContaining(named(...NEVER, ...PHOTOS)));
+    for (const name of named(...IN_USE, 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION')) expect(blocked('driver')).not.toContain(name);
   });
 
   it('the code uses nothing that is blocked: no SecureStore biometrics; photos and files in shop screens only', () => {

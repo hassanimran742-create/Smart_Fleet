@@ -64,9 +64,10 @@ const androidApp = isDriver
  * requestMediaLibraryPermissionsAsync, which wants READ/WRITE_EXTERNAL_STORAGE up to Android 12 and
  * READ_MEDIA_IMAGES/VIDEO from Android 13, and Android refuses one the manifest lacks. The shop app never
  * tracks location in the background. The driver app picks no photo or file, so it has no storage or media
- * access; it keeps background location and its foreground service (the location while on duty).
+ * access. Its foreground service for the location while on duty (FOREGROUND_SERVICE,
+ * FOREGROUND_SERVICE_LOCATION) is never blocked here; the location settings decide the rest.
  * Kept in both: internet, camera, location, notifications, vibration (the scan feedback) and what
- * Google Play services, Firebase and WorkManager need. A permission used later comes off this list.
+ * Google Play services, Firebase and WorkManager declare. A permission used later comes off this list.
  */
 const blockedAndroidPermissions = [
   'RECORD_AUDIO',
