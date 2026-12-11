@@ -94,6 +94,9 @@ export class UpdateThrottle {
  *   through this API ends its user's session (`SessionCheckService.forget`), and otherwise by a check
  *   every 30 seconds; each gets `error { code }` first (AUTH_TOKEN_INVALID or AUTH_SESSION_REVOKED).
  * - Positions and online changes are broadcast to `office` only.
+ * - [launch] A position the driver app reports over HTTP (`PATCH /drivers/:id/location`, its sharing
+ *   while it is off screen, which has no socket) is relayed to `office` too, at most once per 5 seconds
+ *   per driver (relayLocation).
  */
 @WebSocketGateway({
   namespace: '/drivers',
@@ -105,6 +108,8 @@ export class DriversGateway implements OnGatewayInit, OnGatewayConnection, OnGat
   private readonly logger = new Logger(DriversGateway.name);
   private readonly locationThrottle = new UpdateThrottle(DRIVER_UPDATE_INTERVAL_MS);
   private readonly onlineThrottle = new UpdateThrottle(DRIVER_UPDATE_INTERVAL_MS);
+  /** Its own window: an HTTP report never takes the socket's slot, and the other way round. */
+  private readonly relayThrottle = new UpdateThrottle(DRIVER_UPDATE_INTERVAL_MS);
   private readonly pendingOnline = new Map<string, PendingOnline>();
   private officeRecheck: NodeJS.Timeout | null = null;
   private stopListening: (() => void) | null = null;
@@ -191,6 +196,30 @@ export class DriversGateway implements OnGatewayInit, OnGatewayConnection, OnGat
       return { ok: true };
     } catch (error) {
       return { ok: false, code: this.codeOf(error) };
+    }
+  }
+
+  /**
+   * [launch] Tells the office's live map about a position the driver's phone reported over HTTP
+   * (`PATCH /drivers/:id/location`, already stored), as `driver:location` does for the socket. The
+   * driver app reports that way while it is off screen (behind Google Maps, a call, the screen off), so
+   * the office's dot keeps moving. At most once per 5 seconds per driver: a report inside the window
+   * stays stored but isn't relayed. Never fails the caller: a problem here is only logged.
+   */
+  async relayLocation(driverId: string, lat: number, lng: number): Promise<void> {
+    if (!(this.server as Namespace | undefined)) return;
+    if (this.relayThrottle.take(driverId) > 0) return;
+    try {
+      const name = await this.drivers.nameOf(driverId);
+      this.server.to(OFFICE_ROOM).emit('driver:location', {
+        driverId,
+        ...(name ? { name } : {}),
+        lat,
+        lng,
+        at: new Date().toISOString(),
+      });
+    } catch (error) {
+      this.logger.warn(`drivers socket: relaying an HTTP position failed (${(error as Error)?.message ?? String(error)})`);
     }
   }
 

@@ -18,6 +18,7 @@ import type { UserActor } from '../../common/auth/actor';
 import { AuthContext, CurrentActor, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ExactRoles, Roles } from '../../common/decorators/roles.decorator';
 import { ZodBody } from '../../common/pipes/zod-body.pipe';
+import { DriversGateway } from './drivers.gateway';
 import { DriversService } from './drivers.service';
 
 /**
@@ -27,7 +28,10 @@ import { DriversService } from './drivers.service';
  */
 @Controller('drivers')
 export class DriversController {
-  constructor(private readonly drivers: DriversService) {}
+  constructor(
+    private readonly drivers: DriversService,
+    private readonly gateway: DriversGateway,
+  ) {}
 
   @ExactRoles(UserRole.SUPER_ADMIN)
   @Get()
@@ -48,14 +52,17 @@ export class DriversController {
     return this.drivers.create(actor, body);
   }
 
+  /** [launch] Stored, then relayed to the office's live map (DriversGateway.relayLocation). */
   @ExactRoles(UserRole.DRIVER)
   @Patch(':id/location')
-  updateLocation(
+  async updateLocation(
     @CurrentUser() user: AuthContext,
     @Param('id') id: string,
     @Body(new ZodBody(driverLocationSchema)) body: DriverLocationInput,
   ) {
-    return this.drivers.updateLocation(user, id, body.lat, body.lng);
+    const stored = await this.drivers.updateLocation(user, id, body.lat, body.lng);
+    await this.gateway.relayLocation(id, body.lat, body.lng);
+    return stored;
   }
 
   @ExactRoles(UserRole.DRIVER)

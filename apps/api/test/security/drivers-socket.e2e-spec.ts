@@ -1,5 +1,6 @@
 /**
- * The `/drivers` socket (API_CONTRACT §7.14): SEC-015 and SEC-016.
+ * The `/drivers` socket (API_CONTRACT §7.14): SEC-015, SEC-016 and [launch] DRV-078 (a position reported
+ * over HTTP, as the driver app does while it is off screen, reaches the office's live map).
  */
 import type { INestApplication } from '@nestjs/common';
 import { createTestApp } from '../helpers/app';
@@ -145,6 +146,43 @@ describeDb('drivers socket', () => {
       ok: true,
       zoneId: std.zones.North.id,
     });
+  });
+
+  it('DRV-078 a position reported over HTTP (the app off screen) reaches the office map, at most once per 5 seconds', async () => {
+    const office = connect(signAccessToken(std.SA1.actor));
+    const dr2 = connect(signAccessToken(std.DR2.actor));
+    await Promise.all([office.next('drivers:snapshot'), dr2.next('connect')]);
+    const heard = () => office.events.filter((e) => e.event === 'driver:location').map((e) => e.payload);
+    const report = (point: Point) => http(app).patch(`/api/v1/drivers/${std.DR1.id}/location`).set(authHeader(std.DR1.actor)).send(point);
+
+    // Step 1: stored and relayed, with the driver's name and the time.
+    expect((await report({ lat: 31.5204, lng: 74.3587 }).expect(200)).body).toMatchObject({ ok: true });
+    const first = (await office.next('driver:location')) as Record<string, unknown>;
+    expect(first).toMatchObject({ driverId: std.DR1.id, name: 'Kashif', lat: 31.5204, lng: 74.3587 });
+    expect(Math.abs(Date.parse(String(first.at)) - Date.now())).toBeLessThan(10_000);
+    // Step 2: a second report inside the 5 seconds is stored, but the office isn't told again.
+    await report({ lat: 31.521, lng: 74.359 }).expect(200);
+    expect(await locationOf(std.DR1.id)).toEqual({ lat: 31.521, lng: 74.359 });
+    await pause(300);
+    expect(heard()).toHaveLength(1);
+    // Step 3: after the window, the next report is relayed.
+    advanceClock(6_000);
+    await report({ lat: 31.522, lng: 74.36 }).expect(200);
+    await pause(300);
+    expect(heard()).toHaveLength(2);
+    expect(heard()[1]).toMatchObject({ driverId: std.DR1.id, lat: 31.522, lng: 74.36 });
+    // Step 4: the socket keeps its own window, so the app's socket report right after still goes through.
+    const dr1 = connect(signAccessToken(std.DR1.actor));
+    await dr1.next('connect');
+    expect(await emitWithAck(dr1.socket, 'location:update', { lat: 31.523, lng: 74.361 })).toEqual({ ok: true });
+    await pause(300);
+    expect(heard()).toHaveLength(3);
+    // Step 5: another driver's id (whose relay window is open) is 404 and nothing is relayed; drivers never
+    // hear positions.
+    await http(app).patch(`/api/v1/drivers/${std.DR2.id}/location`).set(authHeader(std.DR1.actor)).send({ lat: 31.5, lng: 74.3 }).expect(404);
+    await pause(300);
+    expect(heard()).toHaveLength(3);
+    expect([dr1, dr2].every((client) => !client.events.some((e) => e.event === 'driver:location'))).toBe(true);
   });
 
   it('SEC-016 an online:set that arrives too soon is applied when the 5-second window ends', async () => {
