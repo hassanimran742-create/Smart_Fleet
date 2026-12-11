@@ -1,5 +1,5 @@
 import { ExpoConfig } from '@expo/config-types';
-import { withGradleProperties, type ConfigPlugin } from 'expo/config-plugins';
+import { AndroidConfig, withAndroidManifest, withGradleProperties, type ConfigPlugin } from 'expo/config-plugins';
 
 const variant = (process.env.APP_VARIANT ?? 'distributor') as 'distributor' | 'driver';
 const googleMapsKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim() ?? '';
@@ -59,24 +59,30 @@ const androidApp = isDriver
  * - RECORD_AUDIO: the QR scanner never records sound, but expo-camera's manifest asks for the microphone;
  * - SYSTEM_ALERT_WINDOW ("Display over other apps"): the template's, for the development menu only;
  * - USE_BIOMETRIC, USE_FINGERPRINT: androidx.biometric, through expo-secure-store; the app never uses
- *   SecureStore's requireAuthentication (a sign-in kept behind the fingerprint).
+ *   SecureStore's requireAuthentication (a sign-in kept behind the fingerprint);
+ * - ACCESS_BACKGROUND_LOCATION ("Allow all the time"): neither app asks for it. The driver app's location
+ *   service starts on screen, so "While using the app" is enough for it.
  * The shop app keeps photo access for the top-up screenshot: src/api/upload.ts asks with expo-image-picker's
  * requestMediaLibraryPermissionsAsync, which wants READ/WRITE_EXTERNAL_STORAGE up to Android 12 and
- * READ_MEDIA_IMAGES/VIDEO from Android 13, and Android refuses one the manifest lacks. The shop app never
- * tracks location in the background. The driver app picks no photo or file, so it has no storage or media
- * access. Its foreground service for the location while on duty (FOREGROUND_SERVICE,
- * FOREGROUND_SERVICE_LOCATION) is never blocked here; the location settings decide the rest.
- * Kept in both: internet, camera, location, notifications, vibration (the scan feedback) and what
- * Google Play services, Firebase and WorkManager declare. A permission used later comes off this list.
+ * READ_MEDIA_IMAGES/VIDEO from Android 13, and Android refuses one the manifest lacks. It runs no foreground
+ * service (withLocationService below), so it also blocks FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION.
+ * Its FOREGROUND_SERVICE comes from WorkManager, which react-native-maps uses for its tile cache: plain
+ * background work, never a foreground service, and the app shows no tile layer.
+ * The driver app picks no photo or file, so it has no storage or media access. Its foreground service for
+ * the location during a trip (FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION) is never blocked.
+ * Kept in both: internet, camera, location while the app is in use, notifications, vibration (the scan
+ * feedback) and the rest of what Google Play services, Firebase and WorkManager declare. A permission used
+ * later comes off this list.
  */
 const blockedAndroidPermissions = [
   'RECORD_AUDIO',
   'SYSTEM_ALERT_WINDOW',
   'USE_BIOMETRIC',
   'USE_FINGERPRINT',
+  'ACCESS_BACKGROUND_LOCATION',
   ...(isDriver
     ? ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO']
-    : ['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION']),
+    : ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION']),
 ].map((name) => `android.permission.${name}`);
 
 const config: ExpoConfig = {
@@ -133,8 +139,14 @@ const config: ExpoConfig = {
       'CAMERA',
       'ACCESS_COARSE_LOCATION',
       'ACCESS_FINE_LOCATION',
-      ...(isDriver ? ['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE'] : []),
+      // [launch] The driver app shares its location during a trip with the app off screen, through
+      // expo-location's foreground service of type "location" (src/hooks/driverLocationTask.ts); Android 14
+      // needs FOREGROUND_SERVICE_LOCATION for it. "While using the app" is enough for a service started on
+      // screen, so "Allow all the time" (ACCESS_BACKGROUND_LOCATION) is never asked for: it is blocked below.
+      ...(isDriver ? ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION'] : []),
     ],
+    // See blockedAndroidPermissions above. Neither app asks for "Allow all the time", and the shop app runs
+    // no foreground service (withLocationService below).
     blockedPermissions: blockedAndroidPermissions,
     // No Android backup of the app's data: the saved sign-in (SecureStore) can't be read after a restore
     // to another phone anyway, and nothing else on the phone is worth restoring. Expo's default is true.
@@ -162,7 +174,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     ['expo-camera', { recordAudioAndroid: false }],
-    'expo-location',
+    // [launch] The driver app's foreground service permissions (the shop app gets none); never background location.
+    ['expo-location', { isAndroidForegroundServiceEnabled: isDriver, isAndroidBackgroundLocationEnabled: false }],
     'expo-notifications',
     'expo-updates',
     ['expo-secure-store', { faceIDPermission: 'Used to unlock saved credentials.' }],
@@ -187,6 +200,30 @@ function withAndroidVersionCode(expo: ExpoConfig): ExpoConfig {
   return { ...expo, android: { ...expo.android, versionCode: androidVersionCode(expo.version ?? '') } };
 }
 
+/** expo-location's service, which its own library manifest declares in both apps. */
+const LOCATION_SERVICE = 'expo.modules.location.services.LocationTaskService';
+
+type ManifestService = NonNullable<AndroidConfig.Manifest.ManifestApplication['service']>[number];
+
+/**
+ * [launch] expo-location's foreground service in the app's own manifest. The driver app declares it as its
+ * library does, with `foregroundServiceType="location"` (Android 14 refuses a location service without it;
+ * if the library ever declares it differently, the manifest merge fails instead of quietly changing it).
+ * The shop app removes it (`tools:node="remove"`), so its APK has no foreground service at all.
+ */
+const withLocationService: ConfigPlugin<boolean> = (expo, driver) =>
+  withAndroidManifest(expo, (mod) => {
+    const manifest = AndroidConfig.Manifest.ensureToolsAvailable(mod.modResults);
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+    const attributes = driver
+      ? { 'android:name': LOCATION_SERVICE, 'android:exported': 'false', 'android:foregroundServiceType': 'location' }
+      : { 'android:name': LOCATION_SERVICE, 'tools:node': 'remove' };
+    const others = (application.service ?? []).filter((service) => service.$['android:name'] !== LOCATION_SERVICE);
+    application.service = [...others, { $: attributes } as unknown as ManifestService];
+    mod.modResults = manifest;
+    return mod;
+  });
+
 /**
  * The oldest Android the APKs install on: 26, Android 8.0 (Expo's default is 23). Below 7.1.1 a phone
  * doesn't trust our server's Let's Encrypt certificate, and below 7.0 it loses Google Play services, so
@@ -203,4 +240,4 @@ const withAndroidMinSdk: ConfigPlugin<number> = (expo, minSdk) =>
     return mod;
   });
 
-export default withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK);
+export default withLocationService(withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK), isDriver);

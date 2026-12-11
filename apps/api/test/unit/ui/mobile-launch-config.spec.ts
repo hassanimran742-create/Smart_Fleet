@@ -152,8 +152,16 @@ describe('Phone apps: Android production settings', () => {
   it.each(['distributor', 'driver'])('the %s APK: no Android backup, and no microphone permission', (variant) => {
     const config = loadConfig({ APP_VARIANT: variant });
     expect(config.android?.allowBackup).toBe(false);
-    // expo-camera's own manifest asks for RECORD_AUDIO; the QR scanner never records sound.
-    expect(config.android?.blockedPermissions).toContain('android.permission.RECORD_AUDIO');
+    // expo-camera's own manifest asks for RECORD_AUDIO; the QR scanner never records sound. [launch] Neither
+    // app may ask for "Allow all the time"; the shop app runs no foreground service (DRV-077, below).
+    // The other blocked permissions: "only the Android permissions the apps use", below.
+    expect(config.android?.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.RECORD_AUDIO',
+        'android.permission.ACCESS_BACKGROUND_LOCATION',
+        ...(variant === 'driver' ? [] : ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_LOCATION']),
+      ]),
+    );
     expect(config.plugins).toContainEqual(['expo-camera', { recordAudioAndroid: false }]);
     expect(config.android?.permissions).not.toContain('RECORD_AUDIO');
   });
@@ -176,6 +184,68 @@ describe('Phone apps: Android production settings', () => {
       { type: 'property', key: 'hermesEnabled', value: 'true' },
       { type: 'property', key: 'android.minSdkVersion', value: '26' },
     ]);
+  });
+});
+
+/**
+ * [launch] DRV-077: the driver app shares its location during a trip with the app off screen, through
+ * expo-location's foreground service (src/hooks/driverLocationTask.ts). Android 14 starts a location service only
+ * with `foregroundServiceType="location"` and FOREGROUND_SERVICE_LOCATION; "While using the app" is enough for it.
+ * The shop app gets none of it. The APK's merged manifest is checked with aapt2 after a build (DRV-076).
+ */
+describe('DRV-077 Phone apps: the driver app has the location foreground service, the shop app none', () => {
+  type ManifestService = { $: Record<string, string> };
+  type Manifest = { manifest: { $: Record<string, string>; application: Array<{ $: Record<string, string>; service?: ManifestService[] }> } };
+  type ManifestMod = (props: unknown) => Promise<{ modResults: Manifest }>;
+
+  /** Runs app.config.ts's manifest change as prebuild does, on a manifest that may already name the service. */
+  async function manifestOf(variant: string, services: ManifestService[] = []): Promise<Manifest> {
+    const config = loadConfig({ APP_VARIANT: variant });
+    const mod = (config as { mods?: { android?: { manifest?: ManifestMod } } }).mods?.android?.manifest;
+    if (!mod) throw new Error('app.config.ts changes no AndroidManifest.xml');
+    const result = await mod({
+      modRequest: { platform: 'android', modName: 'manifest', projectRoot: '.', platformProjectRoot: 'android', introspect: true },
+      modResults: {
+        manifest: {
+          $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+          application: [{ $: { 'android:name': '.MainApplication' }, service: services }],
+        },
+      },
+    });
+    return result.modResults;
+  }
+  const SERVICE = 'expo.modules.location.services.LocationTaskService';
+
+  it('DRV-077 the driver app: FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION, never background location', () => {
+    const config = loadConfig({ APP_VARIANT: 'driver' });
+    expect(config.android?.permissions).toEqual(expect.arrayContaining(['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION']));
+    expect(config.android?.permissions).not.toContain('ACCESS_BACKGROUND_LOCATION');
+    expect(config.plugins).toContainEqual(['expo-location', { isAndroidForegroundServiceEnabled: true, isAndroidBackgroundLocationEnabled: false }]);
+    expect(config.plugins).toContain('expo-task-manager');
+  });
+
+  it('DRV-077 the shop app: no foreground service permission and no task manager plugin', () => {
+    const config = loadConfig({ APP_VARIANT: 'distributor' });
+    expect(config.android?.permissions).toEqual(['CAMERA', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION']);
+    expect(config.plugins).toContainEqual(['expo-location', { isAndroidForegroundServiceEnabled: false, isAndroidBackgroundLocationEnabled: false }]);
+    expect(config.plugins).not.toContain('expo-task-manager');
+  });
+
+  it('DRV-077 the driver manifest declares the service with foregroundServiceType "location", as expo-location does', async () => {
+    const manifest = await manifestOf('driver', [{ $: { 'android:name': SERVICE } }, { $: { 'android:name': 'some.other.Service' } }]);
+    expect(manifest.manifest.application[0].service).toEqual([
+      { $: { 'android:name': 'some.other.Service' } },
+      { $: { 'android:name': SERVICE, 'android:exported': 'false', 'android:foregroundServiceType': 'location' } },
+    ]);
+    // The library's own manifest says the same, so the manifest merge never has to choose.
+    const library = fs.readFileSync(path.join(path.dirname(require.resolve('expo-location/package.json', { paths: [MOBILE] })), 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    expect(library.replace(/\s+/g, ' ')).toContain('<service android:name=".services.LocationTaskService" android:exported="false" android:foregroundServiceType="location" />');
+  });
+
+  it('DRV-077 the shop manifest removes the service the library brings', async () => {
+    const manifest = await manifestOf('distributor');
+    expect(manifest.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+    expect(manifest.manifest.application[0].service).toEqual([{ $: { 'android:name': SERVICE, 'tools:node': 'remove' } }]);
   });
 });
 
