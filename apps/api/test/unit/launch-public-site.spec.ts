@@ -95,6 +95,11 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(app).toContain('href="/app/driver.apk"');
     expect(app).toMatch(/Android 8 or newer/);
     expect(app).toMatch(/Allow from this source/);
+    // It names the version app.config.ts builds, and what to do if Chrome warns about the file.
+    const built = /\bversion:\s*'(\d+\.\d+\.\d+)'/.exec(read('apps', 'mobile', 'app.config.ts'))?.[1];
+    expect(built).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(app).toContain(`For Android phones (Android 8 or newer). Version ${built}.`);
+    expect(app).toContain('If Chrome says the file might be harmful, download it anyway.');
     for (const [name, html, scripts] of [
       ['index.html', home, 0],
       ['app/index.html', app, 1],

@@ -10,7 +10,9 @@
  * This value matters only if over-the-air updates are turned on again: an update keeps the installed
  * APK's version, so the JS names its own release here (review23 contract-compat-02). Bump it with every
  * over-the-air release (1.0.1, 1.0.2 …), then raise `app.minVersion.*` to it once it is published.
+ * It also moves with every new APK, because it may never be below the APK's own version (REV23
+ * contract-compat-02): 1.1.0 is the APK with the shop's "Your drivers" screen.
  *
  * This file imports nothing, so the API's unit tests can read it.
  */
-export const JS_RELEASE_VERSION = '1.0.0';
+export const JS_RELEASE_VERSION = '1.1.0';

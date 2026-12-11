@@ -33,6 +33,8 @@ export interface MapViewProps {
   onPress?: (event: MapCoordinateEvent) => void;
   /** Ignored (the real map's Google Maps buttons). */
   toolbarEnabled?: boolean;
+  /** Ignored (the real map's zoom buttons). */
+  zoomControlEnabled?: boolean;
   children?: ReactNode;
 }
 

@@ -115,7 +115,7 @@ Rebuild the box after editing `build-apk.sh` or the `Dockerfile` (only the last 
 ```bash
 cd /d/smart-fleet/Smart_Fleet
 SHA=$(git rev-parse HEAD)            # the commit to build; check `git status` is clean and pushed
-VERSION=1.0.0                        # must equal `version` in apps/mobile/app.config.ts
+VERSION=1.1.0                        # must equal `version` in apps/mobile/app.config.ts
 apps/mobile/scripts/android/run-build.sh --profile production --variant both --sha $SHA --version $VERSION
 ```
 

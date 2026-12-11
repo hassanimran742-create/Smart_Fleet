@@ -92,7 +92,7 @@ const config: ExpoConfig = {
   // The APK's version (Android versionName; runtimeVersion follows it, and android.versionCode is
   // worked out from it below). Each new APK raises it: MINOR for a release (1.1.0, 1.2.0 …), PATCH for a
   // rebuild of the same code. 1.0.0 is the first production APK, above every pilot JS (0.1.0 to 0.1.2).
-  version: '1.0.0',
+  version: '1.1.0',
   orientation: 'portrait',
   // Over-the-air updates are off: every change ships as a new APK. There is no Expo account, project id
   // or update URL here on purpose: whoever controls the update URL can run their own JS inside these

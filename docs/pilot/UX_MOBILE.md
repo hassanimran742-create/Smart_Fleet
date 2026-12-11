@@ -647,7 +647,7 @@ Active orders
 - **Step 2 of 2, "Delivery location"**
   - Search (`leadingIcon="search"`, placeholder "Search area or street"); results show as rows under it. It searches only on a tap of "Search" (inside the box, from 3 letters) or the keyboard's search key, never while typing, and at most once a second (OSM Nominatim's usage policy; `shared/places.ts`). New text clears the last results. [launch] Right under the listed places, a small grey "© OpenStreetMap contributors" (`customers.location.osmCredit`): the places come from OpenStreetMap, whose Nominatim policy asks for the credit (TEST_CASES CUS-020).
   - [launch] An APK built without the Google Maps key shows a card in place of the map ("No map in this app", `components/AppMap.tsx`): the pin comes from the search or "Use my location", the order's tracking card is hidden, and "Your drivers" (S23) shows its list without a map.
-  - The 240 dp map opens on the shop's store; a tap drops the pin, which can be dragged. A secondary "Use my location" (`navigate`) sits over its bottom-end corner and asks for permission on that tap only.
+  - The 240 dp map opens on the shop's store; a tap drops the pin, which can be dragged. A secondary "Use my location" (`navigate`) sits over its bottom-end corner and asks for permission on that tap only. [launch review] The map has no zoom buttons (Android draws them along that edge, under the button): pinch or double-tap to zoom.
   - **One line under the map**, refreshed by `GET /pricing/quote?lat&lng` (400 ms debounce):
 
     | State | Line |

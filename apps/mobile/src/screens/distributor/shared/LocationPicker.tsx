@@ -227,6 +227,7 @@ export function LocationPicker({ pin, onPinChange, center, costState }: Location
             style={StyleSheet.absoluteFill}
             initialRegion={initialRegion}
             toolbarEnabled={false}
+            zoomControlEnabled={false}
             onPress={(event: MapPressEvent) => {
               const { latitude, longitude } = event.nativeEvent.coordinate;
               onPinChange(roundPin({ lat: latitude, lng: longitude }));

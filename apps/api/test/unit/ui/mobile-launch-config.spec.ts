@@ -100,12 +100,12 @@ describe("Phone apps: each app's own Android id and name", () => {
   });
 });
 
-describe('Phone apps: version 1.0.0 and a versionCode worked out from it', () => {
-  it.each(['distributor', 'driver'])('the %s APK is 1.0.0 with versionCode 10000 (major*10000 + minor*100 + patch)', (variant) => {
+describe('Phone apps: version 1.1.0 and a versionCode worked out from it', () => {
+  it.each(['distributor', 'driver'])('the %s APK is 1.1.0 with versionCode 10100 (major*10000 + minor*100 + patch)', (variant) => {
     const config = loadConfig({ APP_VARIANT: variant });
-    expect(config.version).toBe('1.0.0');
+    expect(config.version).toBe('1.1.0');
     expect(config.runtimeVersion).toEqual({ policy: 'appVersion' });
-    expect(config.android?.versionCode).toBe(10000);
+    expect(config.android?.versionCode).toBe(10100);
   });
 });
 
@@ -480,6 +480,18 @@ describe('CUS-020 Phone apps: the place search credits OpenStreetMap under its r
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { customers } = require(path.join(MOBILE_SRC, 'i18n', 'en', 'customers.ts')) as typeof import('../../../../mobile/src/i18n/en/customers');
     expect(customers.location.osmCredit).toBe('© OpenStreetMap contributors');
+  });
+});
+
+describe('Phone apps: the delivery-spot map has no zoom buttons under "Use my location"', () => {
+  it('the picker\'s map turns off the Google Maps buttons and the zoom buttons; pinch and double-tap still zoom', () => {
+    const picker = fs.readFileSync(path.join(MOBILE_SRC, 'screens', 'distributor', 'shared', 'LocationPicker.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    // "Use my location" spans the map's bottom edge, where Android draws the zoom buttons unless told not to.
+    expect(picker).toMatch(/locate: \{ position: 'absolute', bottom: space\.sm, end: space\.sm, start: space\.sm \}/);
+    const props = /<MapView\n\s+ref=\{mapRef\}([\s\S]*?)\n\s+onPress=/.exec(picker)?.[1] ?? '';
+    expect(props).toMatch(/\n\s+toolbarEnabled=\{false\}/);
+    expect(props).toMatch(/\n\s+zoomControlEnabled=\{false\}/);
+    expect(picker).not.toMatch(/\bzoomEnabled=\{false\}/);
   });
 });
 

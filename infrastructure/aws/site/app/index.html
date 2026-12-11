@@ -33,7 +33,7 @@
 <main>
   <div class="logo">Smart Fleet</div>
   <h1>Get the Smart Fleet app</h1>
-  <p class="muted">For Android phones (Android 8 or newer). Version 1.0.0.</p>
+  <p class="muted">For Android phones (Android 8 or newer). Version 1.1.0.</p>
 
   <div class="first" role="note">
     <strong>Step 1: if your phone has the old "LPG Management" app, delete it</strong>
@@ -48,6 +48,7 @@
     <a class="app" id="shop-app" href="/app/shop.apk" download>Smart Fleet Shop<span>For distributors and shops</span></a>
     <a class="app" id="driver-app" href="/app/driver.apk" download>Smart Fleet Driver<span>For delivery drivers</span></a>
   </div>
+  <p class="muted">If Chrome says the file might be harmful, download it anyway.</p>
   <!-- The app's update screen opens this page with ?app=shop or ?app=driver: that app's button goes first.
        One line on purpose: the Caddyfile allows exactly this script by its sha256, and a line break would change it. -->
   <script>(function(){var a=new URLSearchParams(location.search).get('app'),b=document.getElementById(a==='driver'?'driver-app':a==='shop'?'shop-app':'');if(b&&b.parentNode.firstElementChild!==b)b.parentNode.insertBefore(b,b.parentNode.firstElementChild);})();</script>
