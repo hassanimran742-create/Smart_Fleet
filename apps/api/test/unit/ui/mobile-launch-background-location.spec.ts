@@ -16,6 +16,9 @@ import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'ax
 const MOBILE_SRC = path.resolve(__dirname, '..', '..', '..', '..', 'mobile', 'src');
 const MOBILE = path.dirname(MOBILE_SRC);
 
+// The first load compiles the app's API client, i18n and stores (ts-jest): allow for a slow machine.
+jest.setTimeout(60_000);
+
 /** What the stand-in native modules saw and will answer (shared with the jest.mock factories). */
 const mockNative = {
   variant: 'driver',
