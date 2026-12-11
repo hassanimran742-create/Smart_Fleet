@@ -2423,7 +2423,7 @@ Expect:
 
 Spec: UX_MOBILE §7.0 (the 1.0.0 APKs); apps/mobile/app.config.ts
 
-Note: Launch fixes, 2026-12-11. expo-image-picker brings the CanHub cropper, whose manifest declares its crop screen exported="true" with no permission, so any app on the phone could open it inside ours. The apps never crop (expo-image-picker opens it only with allowsEditing, which the apps never pass), so app.config.ts removes it from both manifests (tools:node="remove"). The config side is also unit-tested (mobile-launch-config.spec.ts, "SEC-041 …").
+Note: Launch, 2026-12-11. expo-image-picker brings the CanHub cropper, whose manifest declares its crop screen exported="true" with no permission, so any app on the phone could open it inside ours. The apps never crop (expo-image-picker opens it only with allowsEditing, which the apps never pass), so app.config.ts removes it from both manifests (tools:node="remove"). The config side is also unit-tested (mobile-launch-config.spec.ts, "SEC-041 …").
 
 ## WAL · Wallet and history
 
@@ -5557,18 +5557,18 @@ Steps:
 2. In "Search area or street" type 'Model Town' and tap Search. Read under the list of places.
 3. Type another letter; then search 'zzzqqq'.
 4. Search 'Gulberg' and tap one of the places.
-5. Start a new order for Sana, tap "Change" on the address, then "New address", and search 'Model Town'.
+5. Start a new order for Sana with 1 × 11.8 kg and go to "Check and place". Tap "Change" on the address, then "New address", and search 'Model Town'.
 
 Expect:
 
 - Step 2: right under the list of places, a small grey line "© OpenStreetMap contributors".
-- Step 3: typing clears the list and the line with it. With no places found, only the "No places found." line shows, without the credit.
+- Step 3: typing clears the list and the line with it. With no places found, only "No places found. Tap the map instead." shows, without the credit (an APK without the map says "No places found. Try other words, or tap “Use my location” at the spot.").
 - Step 4: the list and the line go, and the map moves to the place.
 - Step 5: the same line under the list.
 
 Spec: UX_MOBILE S8 (Delivery location)
 
-Note: Launch fixes, 2026-12-11. The places come from OpenStreetMap's public Nominatim service, whose usage policy asks for this credit wherever its results show. A unit test checks that the line sits right under the listed places (mobile-launch-config.spec.ts, "CUS-020 …").
+Note: Launch, 2026-12-11. The places come from OpenStreetMap's public Nominatim service, whose usage policy asks for this credit wherever its results show. A unit test checks that the line sits right under the listed places (mobile-launch-config.spec.ts, "CUS-020 …").
 
 ## ORD · Order lifecycle
 
@@ -9387,12 +9387,12 @@ Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-3 
 
 **P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office), DISTRIBUTOR (DA)
 
-Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8.1 or 9) if any; an Android 8.0 phone runs DRV-080 instead. On each: the app's location is "While using the app" and "Precise", and the app's battery setting is the phone's default until step 7. Notifications: at least once, run it on an Android 13 or newer phone from a fresh install, without allowing the app's notifications in Settings first: the app asks at step 2 (Android 12 and older allow them at install). Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m. For steps 14 to 16: two refills of DA's assigned to Kashif (R1 and R2, two empty cylinders each, in DA's store), the filling station to drive to, and someone at DA's store with the shop app to scan them in.
+Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8.1 or 9) if any; an Android 8.0 phone runs DRV-080 instead. On each: the app's location is "While using the app" and "Precise", and the app's battery setting is the phone's default until step 7. Notifications: at least once, run it on an Android 13 or newer phone from a fresh install, without allowing the app's notifications in Settings first: when Kashif signs in, Today asks for the location and then about notifications: tap "Allow" (Android 12 and older allow them at install; step 17 taps "Don't allow"). Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m. For steps 14 to 16: two refills of DA's assigned to Kashif (R1 and R2, two empty cylinders each, in DA's store), the filling station to drive to, and someone at DA's store with the shop app to scan them in. More PLANNED trips for Kashif, assigned by the office before those steps: one for step 11 and two for step 17.
 
 Steps:
 
 1. On Today, before starting the trip, pull down the notifications.
-2. Tap "Start trip". If Android asks to allow Smart Fleet Driver to send notifications, tap "Allow". Then pull down the notifications.
+2. Tap "Start trip", then pull down the notifications.
 3. On the delivery stop, tap Directions (Google Maps opens) and move 300 m with Google Maps on screen. Watch the office's Live map and DA's card.
 4. Turn the screen off with the power button, on battery (not charging). Keep moving for 10 minutes, then stand still in one place for 5 minutes with the screen still off.
 5. Take a phone call, or open WhatsApp, for a minute while moving.
@@ -9407,12 +9407,12 @@ Steps:
 14. Refill R1: pick up its two empties, tap "Leave store" and at once press the power button. Drive towards the filling station for 2 minutes, then turn the screen on.
 15. Fill R1 at the station, tap "Leave station" and drive back to DA's store with the screen off (the app in the background). DA scans one of R1's cylinders in. Wait 2 minutes, then pull down the notifications and open the app.
 16. Run R2 the same way, but at DA's store keep the app open on R2's Unload step while DA scans its first cylinder in.
-17. On the Android 13 or newer phone: uninstall the app, install it again, sign in as Kashif and go on duty (location "While using the app" again). Start a trip and tap "Don't allow" when Android asks about notifications. Pull down the notifications, then walk 300 m with the screen off for 2 minutes. Finish the trip and start another one without closing the app.
+17. On the Android 13 or newer phone: uninstall the app, install it again and sign in as Kashif. When Android asks, allow the location ("While using the app"), then tap "Don't allow" for notifications. Start a trip and at once press the power button; walk 300 m for 2 minutes, then turn the screen on and pull down the notifications. Finish the trip and start another one. Then Settings → Apps → Smart Fleet Driver → Force stop, open the app, tap "Allow" when Android asks about notifications, and pull down the notifications.
 
 Expect:
 
 - Step 1: no "Sharing your location" notification: nothing runs in the background without a trip.
-- Step 2: on Android 13 or newer, while the app's notifications are not allowed yet, Android first asks "Allow Smart Fleet Driver to send you notifications?"; Android 12 and older ask nothing. Then, within a few seconds, a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Nothing else is asked, never "Allow all the time".
+- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Android asks nothing here (the notification question came at sign-in), never "Allow all the time".
 - Step 3: Kashif's dot on the office's map moves along the way, about every 15 to 30 seconds, while Google Maps is on screen. DA's card shows him moving.
 - Step 4: the dot keeps moving for the first minutes with the screen off. After a few minutes Android's Doze may hold the reports: the dot then jumps every 5 to 15 minutes, each time to the right place, and DA's card may hide in between. Note what you see, with the brand and Android version.
 - Step 5: the dot keeps moving during the call or WhatsApp.
@@ -9427,11 +9427,11 @@ Expect:
 - Step 14: the notification is there when the screen comes on, and Kashif's dot moved during the 2 minutes: the first leg is shared even when the phone goes in the pocket right after "Leave store".
 - Step 15: the notification goes within about a minute of DA's scan (the next report's answer says the work is over; this needs the "Unrestricted" battery setting of step 7, else it may take as long as Doze holds the reports), and the dot stops. It doesn't come back when the app is opened.
 - Step 16: the notification goes within about 5 seconds of DA's scan, when the screen shows the first cylinder unloaded.
-- Step 17: no notification, but Kashif's dot keeps moving with the screen off: "Don't allow" hides only the notification, never the sharing. The next trip asks nothing: the app asks at most once each time it starts.
+- Step 17: right after sign-in, on Today, Android asks for the location and then whether Smart Fleet Driver may send notifications, before any trip. After "Don't allow": no notification, but Kashif's dot moved during the 2 minutes: "Don't allow" hides only the notification, never the sharing. "Start trip" asks nothing, both times. After Force stop the app asks once more on Today; after "Allow", "Sharing your location" shows within a few seconds.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.6 (GET /orders/:id/tracking), §7.14 (positions over HTTP)
 
-Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits. Steps 14 to 16 (review of the fix, 2026-12-11): a refill's first leg is shared even when the phone goes in the pocket at once, and the sharing ends when the shop scans the refill in, with the app off screen or on its Unload step. Steps 2 and 17 (launch fixes, 2026-12-11): on Android 13 and newer the notification shows only once the app's notifications are allowed, and nothing asked for them, so it never showed there unless they were allowed in Settings first; the app now asks when the first trip or refill starts. Android 8.0: DRV-080.
+Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits. Steps 14 to 16 (review of the fix, 2026-12-11): a refill's first leg is shared even when the phone goes in the pocket at once, and the sharing ends when the shop scans the refill in, with the app off screen or on its Unload step. Steps 2 and 17 (launch fixes, 2026-12-11): on Android 13 and newer the notification shows only once the app's notifications are allowed, and nothing asked for them, so it never showed there unless they were allowed in Settings first. Today now asks right after the location question, before any trip, so a trip or refill never waits for the answer. Android 8.0: DRV-080.
 
 ### DRV-077 · The background sharing starts only on duty and on the road, sends through the API with the app's session, and stops by itself
 
@@ -9449,7 +9449,7 @@ Steps:
 6. Start it without the permission, with the phone's location off, with the app off screen; then come back on screen. Make Android refuse the start once, then twice.
 7. Load app.config.ts for the driver and the shop app and run its manifest change.
 8. Put refills the server sent into Today's cached refills list as the refill run screen does: "Leave store" answered, a new step at the station, a poll with the same step, the shop's first receive, done, a refill the list doesn't have, and no list at all.
-9. On Android 13 with notifications not allowed, start it and answer "Don't allow"; stop it and start it again; then start it in a fresh start of the app and answer "Allow". Start it with notifications allowed, with Android no longer letting the app ask, on Android 12L and 9, and with the permission check failing. Then answer the question after the app went off screen; answer it on screen; and end the run while it is up.
+9. On Android 14 with notifications not allowed, start it while a notification question stays unanswered; stop it and start it again. Ask the notification question as Today does, on Android 13: answer "Don't allow", start it, ask again; then ask in a fresh start of the app and answer "Allow". Ask with notifications allowed, with Android no longer letting the app ask, on Android 12L and 9, in the shop app, and with the permission check failing. Start it while Today's question is up (the app paused); then come back on screen and answer, in Android's order. Read useLiveLocation's start and the background start.
 10. Start it on Android 8.0; wait 10 s, come back on screen and ask again; then stop it. Start it on Android 8.1.
 
 Expect:
@@ -9462,12 +9462,12 @@ Expect:
 - Step 6: it waits and starts when the app is back on screen with the permission and location; one refusal is tried again after 3 s; two leave Today's duty row saying "Keep this app open while driving." Meanwhile useLiveLocation's socket sends no position while the service runs, and its watch rests off screen. No screen asks for "Allow all the time".
 - Step 7: the driver app has FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION and declares expo-location's LocationTaskService with foregroundServiceType location (as the library does); the shop app blocks both permissions and removes the service; both block ACCESS_BACKGROUND_LOCATION.
 - Step 8: a new step goes into the list at once with the list's time kept, and Today's runs follow ("Leave store" adds the refill, the first receive and done take it out); a poll with the same step leaves the list alone; a refill the list doesn't have, or no list, changes nothing. The run screen does this for its poll and for the "Leave store" and "Leave station" answers, before the list's refetch.
-- Step 9: the first start of an app run asks once, before the service starts, and "Don't allow" still starts it; the next start in the same run asks nothing; a fresh start asks again. No question when allowed, when Android no longer lets the app ask, below Android 13 (not even a check) or when the check fails: it starts every time. Answered off screen, it waits and starts when the app is back on screen; answered on screen, it starts at once; a run that ended while the question was up starts nothing.
+- Step 9: starting never asks and never waits: it starts at once, and the unanswered question holds up no stop or start. Today's question comes once per app run, and "Don't allow" still starts it; a fresh start asks again. No question when allowed, when Android no longer lets the app ask, below Android 13 (not even a check) or in the shop app; a failing check never throws. While the question is up a start waits, as off screen, and the app back on screen starts it, before the answer comes (one start). useLiveLocation asks right after the location question, the socket and the watch, without waiting for the answer; the background start has no question in it.
 - Step 10: on Android 8.0 nothing starts, nothing is asked and nothing is retried: only the screen shares, and on the road Today's duty row says "Keep this app open while driving."; stopping it stops nothing. Android 8.1 starts it as before.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.14 (positions over HTTP) · Test file: `apps/api/test/unit/ui/mobile-launch-background-location.spec.ts, apps/api/test/unit/ui/mobile-launch-config.spec.ts, apps/api/test/unit/ui/mobile-launch-location-heartbeat.spec.ts`
 
-Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build. Review of the fix (2026-12-11): the server's share answer, the 12-hour limit and the run screen's list (steps 2, 4 and 8). Launch fixes (2026-12-11): the notification question on Android 13+ and the Android 8.0 fallback (steps 9 and 10).
+Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build. Review of the fix (2026-12-11): the server's share answer, the 12-hour limit and the run screen's list (steps 2, 4 and 8). Launch fixes (2026-12-11): the notification question on Android 13+ and the Android 8.0 fallback (steps 9 and 10). Their review moved the question from the first start to Today, right after the location question: the first trip or refill of an app run waited for the answer, and shared nothing while it was up.
 
 ### DRV-078 · A position reported over HTTP (the driver app off screen) reaches the office's live map, at most once per 5 seconds
 
@@ -9525,11 +9525,11 @@ Note: Launch, 2026-12-11. Review of the location fix: only Today could stop the 
 
 **P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office)
 
-Before: A staging build of the driver APK with this change on an Android 8.0 phone (for example a Galaxy S7), or on an Android 8.0 (API 26) emulator if no driver has one. The app's location is "While using the app". Kashif is signed in and on duty, with a PLANNED trip for order X1. The office has the Live map open on the staging website. Someone walks the phone at least 300 m (on the emulator: a route in its location controls).
+Before: A staging build of the driver APK with this change on a real Android 8.0 phone (for example a Galaxy S7). If no driver has one, mark the case N/A: an emulator can't stand in (the APKs carry ARM code only). The app's location is "While using the app". Kashif is signed in and on duty, with a PLANNED trip for order X1. The office has the Live map open on the staging website. Someone walks the phone at least 300 m.
 
 Steps:
 
-1. Tap "Start trip". Read the line under "On duty" on Today, then pull down the notifications.
+1. Tap "Start trip" (it opens the trip's Load step), then go back to Today and read the line under "On duty". Pull down the notifications.
 2. With the app on screen, move 300 m. Watch Kashif's dot on the office's Live map.
 3. Turn the screen off for 2 minutes while moving, then turn it on and open the app.
 4. Use the phone for a minute: pull down the notifications, open Settings, come back to the app.
@@ -9545,7 +9545,7 @@ Expect:
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.14 (the socket)
 
-Note: Launch fixes, 2026-12-11. The location notification uses the app's launcher icon (an adaptive icon) as its small icon, and on Android 8.0 (fixed in 8.1) that is a reported cause of a System UI crash that repeats while the notification shows. So on Android 8.0 the app never starts the location service: a driver with such a phone keeps the app open while driving (the office says so at install, DEPLOY_RUNBOOK). Android 8.1 and newer share off screen as in DRV-076. An emulator shows the app's part; only a real phone shows that its System UI stays up.
+Note: Launch, 2026-12-11. The location notification uses the app's launcher icon (an adaptive icon) as its small icon, and on Android 8.0 (fixed in 8.1) that is a reported cause of a System UI crash that repeats while the notification shows. So on Android 8.0 the app never starts the location service: a driver with such a phone keeps the app open while driving (the office says so at install, DEPLOY_RUNBOOK). Android 8.1 and newer share off screen as in DRV-076. Only a real phone shows that its System UI stays up.
 
 ## HLD · One-holder rule
 
