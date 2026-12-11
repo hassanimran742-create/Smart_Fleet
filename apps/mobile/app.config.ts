@@ -53,6 +53,31 @@ const androidApp = isDriver
   ? { name: 'Smart Fleet Driver', package: 'com.smartfleetpk.driver' }
   : { name: 'Smart Fleet Shop', package: 'com.smartfleetpk.shop' };
 
+/**
+ * Permissions the prebuild template or a library's manifest adds but the app never uses, removed from
+ * the APK's merged manifest (prebuild writes each as `tools:node="remove"`):
+ * - RECORD_AUDIO: the QR scanner never records sound, but expo-camera's manifest asks for the microphone;
+ * - SYSTEM_ALERT_WINDOW ("Display over other apps"): the template's, for the development menu only;
+ * - USE_BIOMETRIC, USE_FINGERPRINT: androidx.biometric, through expo-secure-store; the app never uses
+ *   SecureStore's requireAuthentication (a sign-in kept behind the fingerprint).
+ * The shop app keeps photo access for the top-up screenshot: src/api/upload.ts asks with expo-image-picker's
+ * requestMediaLibraryPermissionsAsync, which wants READ/WRITE_EXTERNAL_STORAGE up to Android 12 and
+ * READ_MEDIA_IMAGES/VIDEO from Android 13, and Android refuses one the manifest lacks. The shop app never
+ * tracks location in the background. The driver app picks no photo or file, so it has no storage or media
+ * access; it keeps background location and its foreground service (the location while on duty).
+ * Kept in both: internet, camera, location, notifications, vibration (the scan feedback) and what
+ * Google Play services, Firebase and WorkManager need. A permission used later comes off this list.
+ */
+const blockedAndroidPermissions = [
+  'RECORD_AUDIO',
+  'SYSTEM_ALERT_WINDOW',
+  'USE_BIOMETRIC',
+  'USE_FINGERPRINT',
+  ...(isDriver
+    ? ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO']
+    : ['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION']),
+].map((name) => `android.permission.${name}`);
+
 const config: ExpoConfig = {
   name: androidApp.name,
   slug: isDriver ? 'smartfleet-driver' : 'smartfleet-distributor',
@@ -109,8 +134,7 @@ const config: ExpoConfig = {
       'ACCESS_FINE_LOCATION',
       ...(isDriver ? ['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE'] : []),
     ],
-    // The QR scanner never records sound, but expo-camera's own manifest asks for the microphone.
-    blockedPermissions: ['android.permission.RECORD_AUDIO'],
+    blockedPermissions: blockedAndroidPermissions,
     // No Android backup of the app's data: the saved sign-in (SecureStore) can't be read after a restore
     // to another phone anyway, and nothing else on the phone is worth restoring. Expo's default is true.
     allowBackup: false,

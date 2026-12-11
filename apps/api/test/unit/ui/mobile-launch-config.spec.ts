@@ -143,7 +143,7 @@ describe('Phone apps: Android production settings', () => {
     const config = loadConfig({ APP_VARIANT: variant });
     expect(config.android?.allowBackup).toBe(false);
     // expo-camera's own manifest asks for RECORD_AUDIO; the QR scanner never records sound.
-    expect(config.android?.blockedPermissions).toEqual(['android.permission.RECORD_AUDIO']);
+    expect(config.android?.blockedPermissions).toContain('android.permission.RECORD_AUDIO');
     expect(config.plugins).toContainEqual(['expo-camera', { recordAudioAndroid: false }]);
     expect(config.android?.permissions).not.toContain('RECORD_AUDIO');
   });
@@ -177,6 +177,38 @@ function sourceFiles(dir: string): string[] {
     return /\.tsx?$/.test(entry.name) ? [path.relative(MOBILE_SRC, full).split(path.sep).join('/')] : [];
   });
 }
+
+describe('Phone apps: only the Android permissions the apps use', () => {
+  const blocked = (variant: string) => loadConfig({ APP_VARIANT: variant }).android?.blockedPermissions ?? [];
+  const named = (...names: string[]) => names.map((name) => `android.permission.${name}`);
+  const NEVER = ['RECORD_AUDIO', 'SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT'];
+  const PHOTOS = ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO'];
+  const IN_USE = ['INTERNET', 'CAMERA', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'FOREGROUND_SERVICE'];
+
+  it('the shop app: keeps photo access (the top-up screenshot), never tracks location in the background', () => {
+    expect(blocked('distributor')).toEqual(named(...NEVER, 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION'));
+    for (const name of named(...PHOTOS, ...IN_USE)) expect(blocked('distributor')).not.toContain(name);
+  });
+
+  it('the driver app: no photo or file access; keeps background location and its foreground service', () => {
+    expect(blocked('driver')).toEqual(named(...NEVER, ...PHOTOS));
+    for (const name of named(...IN_USE, 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION')) expect(blocked('driver')).not.toContain(name);
+    expect(loadConfig({ APP_VARIANT: 'driver' }).android?.permissions).toEqual(expect.arrayContaining(['ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE']));
+  });
+
+  it('the code uses nothing that is blocked: no SecureStore biometrics; photos and files in shop screens only', () => {
+    const files = sourceFiles(MOBILE_SRC).filter((file) => !/(^|\/)__tests__\//.test(file));
+    const using = (pattern: RegExp) => files.filter((file) => pattern.test(fs.readFileSync(path.join(MOBILE_SRC, file), 'utf8')));
+    expect(using(/requireAuthentication|canUseBiometricAuthentication/)).toEqual([]);
+    // The photo picker asks for the storage and media permissions; only the shop's top-up screens use it.
+    expect(using(/from 'expo-image-picker'|require\('expo-image-picker'\)/)).toEqual(['api/upload.ts']);
+    const uploaders = using(/from '(\.\.?\/)+(api\/)?upload'/);
+    expect(uploaders.length).toBeGreaterThan(0);
+    for (const file of uploaders) expect(file).toMatch(/^screens\/distributor\//);
+    expect(using(/from 'expo-file-system'|require\('expo-file-system'\)/)).toEqual(['screens/distributor/dayend/sheetFiles.ts']);
+    expect(fs.readFileSync(path.join(MOBILE_SRC, 'api', 'upload.ts'), 'utf8')).toMatch(/ImagePicker\.requestMediaLibraryPermissionsAsync\(\)/);
+  });
+});
 
 describe('Phone apps: the shop app without a Maps key shows a card, never the crashing map', () => {
   const shop: BuildEnv = { APP_VARIANT: 'distributor' };
