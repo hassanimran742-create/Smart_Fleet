@@ -175,11 +175,12 @@ export class AuthService {
    * `app.minVersion.<its app>`; every 1.0.0 build sends it on every call (apps/mobile/src/api/client.ts
    * `appHeaders`). Without a readable one it is the old pilot app (no `X-App-*` headers) or a client we
    * don't know, refused whatever the minimum: an unchanged old app never gets a session. The refusal is
-   * 426 APP_RESTART_TO_UPDATE, "Delete this app and install the new one", which the old app shows as it
-   * is. The office's roles are never asked: the website sends no version. The update gate
-   * (AppVersionInterceptor) has already answered a call whose `X-App-Variant` names a phone app below its
-   * minimum (APP_UPDATE_REQUIRED, the new apps' update screen); this check covers the calls it can't
-   * place, because a sign-in has no role until its password is checked.
+   * 426 APP_RESTART_TO_UPDATE, "Delete this app and install Smart Fleet Shop or Driver from
+   * smartfleetpk.com/app.", which the old app shows as it is. The office's roles are never asked: the
+   * website sends no version. The update gate (AppVersionInterceptor) has already answered a call whose
+   * `X-App-Variant` names a phone app below its minimum (APP_UPDATE_REQUIRED, the new apps' update
+   * screen); this check covers the calls it can't place, because a sign-in has no role until its password
+   * is checked.
    */
   private async assertCurrentApp(role: string): Promise<void> {
     const app = gatedVariant(undefined, role);

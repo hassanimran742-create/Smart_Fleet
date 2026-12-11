@@ -113,13 +113,13 @@ describe('REV23 contract-compat-02 the gate tells the 0.1.0 JS apart from the ov
 
   it('REV23 contract-compat-02 the 0.1.0 JS is told to install the new app, in words its screens show; later builds get their update gate', async () => {
     expect(ERROR_HTTP.APP_RESTART_TO_UPDATE).toBe(426);
-    expect(ERROR_MESSAGE_EN.APP_RESTART_TO_UPDATE).toBe('Delete this app and install the new one from smartfleetpk.com/app.');
+    expect(ERROR_MESSAGE_EN.APP_RESTART_TO_UPDATE).toBe('Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.');
     const gate = new AppVersionInterceptor(new Reflector(), settingsWith({ driver: '9.0.0', distributor: '9.0.0' }), appSeen);
     const refusal = (await run(gate, httpContext(oldJs)).catch((e: unknown) => e)) as AppError;
     expect({ status: refusal.getStatus(), code: refusal.code, message: refusal.message }).toEqual({
       status: 426,
       code: 'APP_RESTART_TO_UPDATE',
-      message: 'Delete this app and install the new one from smartfleetpk.com/app.',
+      message: 'Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.',
     });
     await expect(run(gate, httpContext(otaJs))).rejects.toMatchObject({ code: 'APP_UPDATE_REQUIRED' });
     // Only a call with neither header is the 0.1.0 JS.

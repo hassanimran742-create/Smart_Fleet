@@ -194,7 +194,7 @@ describeDb('REVIEW23 contract-compat: the 0.1.0 apps on the Inc 2/3 server', () 
     await w.withCustomer(11, 'C1');
     const { trip, h } = await oldDriverRun({ give: [1], back: [11] });
     const api = http(app);
-    const restart = { status: 426, code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install the new one from smartfleetpk.com/app.' };
+    const restart = { status: 426, code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.' };
     const answer = (res: { status: number; body: { code?: string; message?: string } }) => ({ status: res.status, code: res.body.code, message: res.body.message });
 
     // "✓ Finish" (ActiveTripScreen.tsx:55): the van holds the take-back, which only the Inc 2/3 shop app can
@@ -238,7 +238,7 @@ describeDb('REVIEW23 contract-compat: the 0.1.0 apps on the Inc 2/3 server', () 
     expect({ status: old.status, code: old.body.code, message: old.body.message }).toEqual({
       status: 426,
       code: 'APP_RESTART_TO_UPDATE',
-      message: 'Delete this app and install the new one from smartfleetpk.com/app.',
+      message: 'Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.',
     });
     expect(await w.db.fillingOrder.count()).toBe(0);
     // The same phone after the restart, on the over-the-air JS: the refill is made.
@@ -278,7 +278,7 @@ describeDb('REVIEW23 contract-compat: the 0.1.0 apps on the Inc 2/3 server', () 
     // REV23 contract-compat-02: the 0.1.0 screens show the answer's message: delete the app, install the new one.
     expect({ code: retired.body.code, message: retired.body.message }).toEqual({
       code: 'APP_RESTART_TO_UPDATE',
-      message: 'Delete this app and install the new one from smartfleetpk.com/app.',
+      message: 'Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.',
     });
   });
 });

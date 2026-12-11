@@ -22,7 +22,7 @@ jest.setTimeout(TEST_TIMEOUT_MS);
 const OTP_WORDS = /OTP|one-time code/i;
 
 /** What the old pilot apps show (APP_RESTART_TO_UPDATE) and what the new apps' update screen opens on (APP_UPDATE_REQUIRED). */
-const DELETE_THIS_APP = { statusCode: 426, code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install the new one from smartfleetpk.com/app.' };
+const DELETE_THIS_APP = { statusCode: 426, code: 'APP_RESTART_TO_UPDATE', message: 'Delete this app and install Smart Fleet Shop or Driver from smartfleetpk.com/app.' };
 const UPDATE_THE_APP = { statusCode: 426, code: 'APP_UPDATE_REQUIRED', message: 'Please update the app to continue.' };
 
 describeDb('auth: sign-in', () => {
