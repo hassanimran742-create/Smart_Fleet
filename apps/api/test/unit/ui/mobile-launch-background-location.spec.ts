@@ -247,6 +247,8 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     auth: AuthModule;
     calls: Array<{ method: string; url: string; data: unknown; headers: Record<string, string | undefined> }>;
     answer: { status: number; body: unknown };
+    /** While set, the server answers only once it settles (a slow network). */
+    gate: Promise<void> | null;
   }
 
   let clock = 1_000_000;
@@ -277,7 +279,7 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
 
   /** A fresh start of the app's JS (module state and all), signed in as a driver unless told otherwise. */
   async function load(signedIn = true): Promise<Loaded> {
-    let loaded: Omit<Loaded, 'calls' | 'answer'> | undefined;
+    let loaded: Omit<Loaded, 'calls' | 'answer' | 'gate'> | undefined;
     jest.isolateModules(() => {
       loaded = {
         task: require(path.join(MOBILE_SRC, 'hooks', 'driverLocationTask.ts')) as TaskModule,
@@ -286,11 +288,12 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
       };
     });
     if (!loaded) throw new Error('not loaded');
-    const result: Loaded = { ...loaded, calls: [], answer: { status: 200, body: { ok: true, zoneId: null } } };
+    const result: Loaded = { ...loaded, calls: [], answer: { status: 200, body: { ok: true, zoneId: null } }, gate: null };
     const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
       const headers: Record<string, string | undefined> = {};
       for (const name of ['Authorization', 'X-App-Version', 'X-App-Variant', 'X-Request-Id']) headers[name] = config.headers.get(name) as string | undefined;
       result.calls.push({ method: config.method ?? '', url: config.url ?? '', data: config.data ? JSON.parse(String(config.data)) : null, headers });
+      if (result.gate) await result.gate;
       const response = { status: result.answer.status, statusText: '', data: result.answer.body, headers: {}, config, request: {} } as AxiosResponse;
       if (result.answer.status === 0) throw new AxiosError('Network Error', 'ERR_NETWORK', config);
       if (result.answer.status >= 400) throw new AxiosError(`status ${result.answer.status}`, 'ERR_BAD_RESPONSE', config, {}, response);
@@ -431,6 +434,30 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     // Today shows another run on the road (useBackgroundLocation asks again): it starts.
     await app.task.setBackgroundSharing(true);
     expect({ starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({ starts: 2, owns: true });
+  });
+
+  it('DRV-077 a share: false answer to a report sent before Today asked again (the next trip started meanwhile) does not stop it', async () => {
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    // A report goes out on a slow network; the server answers it from before the next trip started.
+    let release: () => void = () => undefined;
+    app.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    app.answer = { status: 200, body: { ok: true, zoneId: null, share: false } };
+    const late = deliver(HOME.lat);
+    // Meanwhile the driver starts the next trip: Today asks again.
+    await app.task.setBackgroundSharing(true);
+    release();
+    await late;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: app.calls.length, stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ calls: 1, stops: 0, owns: true });
+    // The next report decides: answered false again, it stops.
+    app.gate = null;
+    clock += LOCATION_HEARTBEAT_MS;
+    await deliver(HOME.lat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: app.calls.length, stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ calls: 2, stops: 1, owns: false });
   });
 
   it('DRV-077 a refused renewal ends the session and stops it; so does signing out', async () => {

@@ -161,9 +161,16 @@ async function apply(): Promise<void> {
   else await stopUpdates();
 }
 
+/**
+ * Today's asks to share, counted: a `share: false` answer to a report sent before the latest ask (a new run on
+ * the road meanwhile) doesn't stop it.
+ */
+let asks = 0;
+
 /** Turns the background sharing on or off (Today, sign-out, a refused report). */
 export function setBackgroundSharing(next: boolean): Promise<void> {
   wanted = next && IS_DRIVER_APP;
+  if (wanted) asks += 1;
   if (wanted && useBackgroundStore.getState().sharing === 'failed') startRetried = false;
   return reconcile();
 }
@@ -178,12 +185,14 @@ async function report(locations: unknown): Promise<void> {
     return;
   }
   reporting = true;
+  const asked = asks;
   try {
     const { data } = await api.patch<{ share?: unknown } | null>(`/drivers/${driverId}/location`, { lat: fix.lat, lng: fix.lng });
     policy.sent(fix, Date.now());
     // The work is over (the shop received the refill, the trip was finished or aborted, or the run is 12 hours
-    // old): stop, even with the app off screen. An older server sends no `share`: Today alone decides.
-    if (data?.share === false) void setBackgroundSharing(false);
+    // old): stop, even with the app off screen. Not when Today asked again while this report was out (the next
+    // trip started meanwhile): the next report decides. An older server sends no `share`: Today alone decides.
+    if (data?.share === false && asked === asks) void setBackgroundSharing(false);
   } catch (thrown) {
     // No signal or a server fault: the next position (15 s) tries again. A refusal for good stops the service.
     if (endsBackgroundSharing(toApiError(thrown))) void setBackgroundSharing(false);
