@@ -363,12 +363,19 @@ describe('ORD-025 no map code without the Maps key, and the position never leave
     expect(buttons).toHaveLength(1);
     expect(underMapsKey(buttons[0])).toBe(true);
     expect(conditionsAround(buttons[0])[0]).toBe('MAPS_ENABLED && located');
+    // [launch review] "While his dot shows" is the clock-aware dot (it hides at 3 minutes between polls and offline),
+    // not the server's position: a button kept after the dot went would do nothing.
+    expect(constValue(functionNamed(screen, 'DriverBlock'), 'located').getText()).toBe('dotOf(driver, fetchedAt, now) !== null');
     expect(attr(buttons[0], 'label')).toBe("t('home.drivers.showOnMap', { name: driver.name })");
   });
 
-  it('ORD-025 no Google Maps buttons, a pin tap never moves the map, and no hand-off to another app', () => {
+  it('ORD-025 no Google Maps buttons, no zoom buttons, a pin tap never moves the map, and no hand-off to another app', () => {
     const [map] = jsx(screen, 'MapView');
     expect(attr(map, 'toolbarEnabled')).toBe('false');
+    // [launch review] Google reports a zoom-button move as its own, not the person's, so the camera would undo it; and
+    // "Show all" sits in the buttons' corner. Pinch and double-tap still zoom, and count as the person's.
+    expect(attr(map, 'zoomControlEnabled')).toBe('false');
+    expect(attr(map, 'zoomEnabled')).toBeUndefined();
     expect(attr(map, 'moveOnMarkerPress')).toBe('false');
     expect(attr(map, 'onPanDrag')).toBe("() => onModeChange('free')");
     expect(attr(map, 'onRegionChangeComplete')).toMatch(/details\?\.isGesture\) onModeChange\('free'\)/);
@@ -378,6 +385,52 @@ describe('ORD-025 no map code without the Maps key, and the position never leave
     // The store's pin is orange, the drivers' blue (green stays the order card's delivery spot).
     const pins = jsx(screen, 'Marker').map((marker) => attr(marker, 'pinColor'));
     expect(pins).toEqual(['colors.warning', 'colors.brand']);
+  });
+
+  it('ORD-025 the camera moves only once the map is ready: a fit that changed before then still moves it, once', () => {
+    // [launch review] The native map drops a camera move until it is ready. The map's own effect, run with the
+    // screen's values: nothing is sent, nor marked as sent, before onMapReady.
+    const map = functionNamed(screen, 'DriversMap');
+    expect(constValue(map, 'aimed').getText()).toBe('useRef<string | null>(key)');
+    expect(findAll(map, ts.isVariableDeclaration).some((d) => d.name.getText() === '[ready, setReady]' && d.initializer?.getText() === 'useState(false)')).toBe(true);
+    expect(attr(jsx(map, 'MapView')[0], 'onMapReady')).toBe('() => setReady(true)');
+    const [effect] = findAll(map, ts.isCallExpression).filter((call) => call.expression.getText() === 'useEffect');
+    expect(effect.arguments[1].getText()).toBe('[key, target, reduceMotion, ready]');
+    const run = new Function(
+      'target',
+      'key',
+      'ready',
+      'reduceMotion',
+      'aimed',
+      'mapRef',
+      'CAMERA_MS',
+      `return (${effect.arguments[0].getText()})();`,
+    ) as (target: unknown, key: string | null, ready: boolean, reduceMotion: boolean, aimed: { current: string | null }, mapRef: unknown, ms: number) => void;
+    const sent: Array<[unknown, number]> = [];
+    const mapRef = { current: { animateToRegion: (region: unknown, ms: number) => sent.push([region, ms]) } };
+    const fit = (key: string) => ({ key, region: { key } });
+    const opened = fit('all|31.5200,74.3500,0.0300,0.0300');
+    const aimed = { current: opened.key as string | null };
+    const render = (target: { key: string; region: unknown } | null, ready: boolean) =>
+      run(target?.region ?? null, target?.key ?? null, ready, false, aimed, mapRef, 500);
+
+    render(opened, false); // the first render: the map opens on this fit by itself
+    const fresh = fit('all|31.5550,74.3500,0.1050,0.0300');
+    render(fresh, false); // a fresh answer before the map is ready
+    expect(sent).toEqual([]);
+    expect(aimed.current).toBe(opened.key);
+    render(fresh, true); // onMapReady
+    expect(sent).toEqual([[fresh.region, 500]]);
+    render(fresh, true); // the same fit again: no second move
+    expect(sent).toHaveLength(1);
+    render(null, true); // the person moved the map ('free')
+    expect(aimed.current).toBeNull();
+    render(fresh, true); // "Show all": the fit again
+    expect(sent).toEqual([[fresh.region, 500], [fresh.region, 500]]);
+    // A map that opened on the newest fit and is then ready doesn't move.
+    const calm = { current: fresh.key as string | null };
+    run(fresh.region, fresh.key, true, false, calm, mapRef, 500);
+    expect(sent).toHaveLength(2);
   });
 
   it('ORD-025 every driver has a call button; his rows open the order or the refill; the header is one element', () => {
@@ -455,11 +508,14 @@ describe('ORD-025 wiring: Home\'s row and its polling, S23\'s polling and states
     expect(homeText).toMatch(/useRefetchOnReturn\(refetchAll\)/);
   });
 
-  it('ORD-025 S23 asks every 20 s while in front, runs a clock, and holds its own list under a fixed map', () => {
+  it('ORD-025 S23 asks on open and every 20 s while in front, runs a clock, and holds its own list under a fixed map', () => {
     const screen = parse('screens/distributor/drivers/DriversScreen.tsx');
     const options = queryOptions(screen, 'shopKeys.drivers');
     expect(option(options, 'queryFn')?.getText()).toBe('fetchShopDrivers');
     expect(option(options, 'refetchInterval')?.getText()).toBe('poll');
+    // [launch review] It shares Home's key, and the app counts an answer as fresh for 30 s: without this it would open
+    // on Home's answer and ask only at the first poll, 20 s later.
+    expect(option(options, 'refetchOnMount')?.getText()).toBe("'always'");
     expect(constValue(screen, 'poll').getText()).toBe('useFocusedInterval(POLL_MS.orderOnTheWay)');
     expect(constValue(screen, 'now').getText()).toBe('useNow(CLOCK_MS)');
     expect(constValue(screen, 'CLOCK_MS').getText()).toBe('15_000');

@@ -57,8 +57,9 @@ const CAMERA_MS = 500;
  * the drivers out with the shop's cylinders now. Drivers belong to no shop, so the server lists a driver only while
  * he carries this shop's orders (from "Done loading" until delivered, not delivered or cancelled) or refills (from
  * "Leave store" until the store receives one back), with only this shop's rows, and sends his position only while
- * it is fresh and he does no other shop's work. One current point per driver, never a history; the answer stays in
- * memory only, and nothing hands it to another app.
+ * it is fresh and he does no other shop's work (nor did in the last 2 minutes). One current point per driver, never
+ * a history; the answer stays in memory only (the server sends it `no-store`, so the phone's HTTP cache doesn't
+ * write it to disk), and nothing hands it to another app.
  *
  * With the Maps key a 240 dp map sits fixed above the list (never inside it, so its drags never fight scrolling or
  * pull-to-refresh): a blue pin per driver whose location shows and the orange store pin, fitted to them until the
@@ -77,6 +78,9 @@ export function DriversScreen() {
     queryKey: shopKeys.drivers,
     queryFn: fetchShopDrivers,
     refetchInterval: poll,
+    // Opened to see where the drivers are now: always ask on open, even when Home's answer (the same key) is under
+    // 30 s old, instead of showing it until the first poll 20 s later.
+    refetchOnMount: 'always',
   });
   const pull = usePullRefresh(drivers.refetch);
   useRefetchOnReturn(drivers.refetch);
@@ -202,7 +206,10 @@ function DriverBlock({
  * The map, in an APK with the Maps key only (the screen renders it under `MAPS_ENABLED`, and only while someone is
  * listed). The camera fits the store and every dot, or follows one driver, and moves only when that target changed
  * (to about 11 m); once the person drags or zooms the map nothing moves by itself until "Show all". A pin tap opens
- * its callout and doesn't move the map; no Google Maps buttons, so the position never goes to another app.
+ * its callout and doesn't move the map; no Google Maps buttons, so the position never goes to another app. No zoom
+ * buttons either: Google doesn't report their moves as the person's, so the camera would undo them, and "Show all"
+ * sits in their corner; pinch and double-tap zoom, which do count as the person's. The camera is sent only once the
+ * map is ready: before that the native map drops it.
  */
 function DriversMap({
   view,
@@ -226,16 +233,20 @@ function DriversMap({
   const [initialRegion] = useState(() => target ?? fitAll(view, fetchedAt, now));
   /** Where the camera was last sent; null once the person moved the map, so the next fit always moves it. */
   const aimed = useRef<string | null>(key);
+  /** The native map drops a camera move until it is ready (it then shows `initialRegion`), so none is sent before. */
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!target || !key) {
       aimed.current = null;
       return;
     }
+    // Not marked as sent: once the map is ready, a fit that changed meanwhile still moves it.
+    if (!ready) return;
     if (key === aimed.current) return;
     aimed.current = key;
     mapRef.current?.animateToRegion(target, reduceMotion ? 0 : CAMERA_MS);
-  }, [key, target, reduceMotion]);
+  }, [key, target, reduceMotion, ready]);
 
   return (
     <View style={styles.map}>
@@ -245,7 +256,9 @@ function DriversMap({
           style={StyleSheet.absoluteFill}
           initialRegion={initialRegion}
           toolbarEnabled={false}
+          zoomControlEnabled={false}
           moveOnMarkerPress={false}
+          onMapReady={() => setReady(true)}
           onPanDrag={() => onModeChange('free')}
           onRegionChangeComplete={(_region, details) => {
             // Google Maps tells a drag or a pinch from the camera's own moves.
