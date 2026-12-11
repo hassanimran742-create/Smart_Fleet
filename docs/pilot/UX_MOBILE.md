@@ -877,8 +877,9 @@ Designed to the rulebook on 2026-10-23 (the driver spec's R-SP and R2–R10, and
   - `expo-av` (scan-ok, scan-error and step-complete sounds, each under 10 KB);
   - `@react-native-community/netinfo`;
   - `expo-document-picker` and `expo-sharing` (the day-end sheet);
-  - FCM config for the driver "New trip" push (expo-notifications is already a dependency);
-  - optionally `@sentry/react-native`, and the app name "Smart Fleet" replacing "LPG Management" (app.config.ts:5).
+  - FCM config for the driver "New trip" push (expo-notifications is already a dependency); the Firebase Android app is registered for the driver app's id, `com.smartfleetpk.driver`;
+  - optionally `@sentry/react-native`.
+  - [launch] Done in the 1.0.0 APKs: the names "Smart Fleet Shop" and "Smart Fleet Driver" replace "LPG Management", with new Android ids `com.smartfleetpk.shop` and `com.smartfleetpk.driver` (app.config.ts).
 - **Rollout:** an install day for every pilot phone. Then the office raises `app.minVersion.*`.
 - **Fallback:** JS detects the sound module and falls back to vibration only.
 - **Until it ships** (the Inc 2/3 screens, 2026-10-25, update over the air onto 0.1.0): vibration only, no push token (registration fails quietly, R8), and the day-end sheet goes through the folder fallback of §8.3. No new native module was added.

@@ -826,8 +826,10 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    Caddy only after Step 21's DNS check (runbook).
 6. **The phones**: the 1.0.0 Android apps call `https://api.<domain>/api/v1` (`apps/mobile/eas.json`; if the
    domain isn't the example one, change it before the build). They take no over-the-air updates. Before Caddy
-   starts, set the lowest app versions to 1.0.0, so the old pilot apps are refused. Each phone deletes the old
-   app and installs the APK from `https://<domain>/app/` (the runbook, "The public site and the APKs").
+   starts, set the lowest app versions to 1.0.0, so the old pilot apps are refused. The new apps are Smart Fleet
+   Shop (`com.smartfleetpk.shop`) and Smart Fleet Driver (`com.smartfleetpk.driver`): new Android ids, so they
+   install next to the old "LPG Management" apps, never over them. Each phone deletes the old app and installs
+   the new one from `https://<domain>/app/` (the runbook, "The public site and the APKs").
 7. **The public site**: `https://<domain>/` is a one-page company page (what Smart Fleet does, the contact
    address `hello@<domain>`), which also serves as the company website an AWS Activate credit application asks
    for; `https://<domain>/app/` is the download page. Both come from `infrastructure/aws/site/` with each live
