@@ -521,7 +521,7 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the shop spec, with the lead's DECIDED a
 | [         Add money          ]         |
 +----------------------------------------+
 [Get started]                                 new shop only
-(Inc 2/3 status rows: customer problems, Receive from driver, Day-end sheet)
+(status rows: customer problems, Your drivers [launch], Receive from driver, Day-end sheet)
 [My orders (3)]   [Customers]
 [History]         [Refills]
 Active orders
@@ -529,7 +529,7 @@ Active orders
   (up to 3 rows, then "+2 more")
 [            New order            ]   <- footer, lg
 ```
-- **Data:** `GET /distributor/home` and `GET /users/me`; `GET /orders?tab=active` (the first page, shared with My orders, polled every 30 s while Home is focused and only while `orders.active` > 0); `GET /clients` only for a new shop (no active orders and none delivered today).
+- **Data:** `GET /distributor/home` and `GET /users/me`; `GET /orders?tab=active` (the first page, shared with My orders, polled every 30 s while Home is focused and only while `orders.active` > 0); `GET /clients` only for a new shop (no active orders and none delivered today). [launch] `GET /distributor/drivers` (one key with S23, §7.3), on every visit and pull, and every 30 s while Home is focused only while an order is active, a van is coming back or the last answer listed a driver.
 - **Wallet card** (`Card tone="brand"`, same look)
   - Loading shows skeleton bars, never "Rs 0". On error: "Couldn't load your balance." with an inverse "Try again".
   - **Low balance:** when `lowBalance` is true (the balance is below `wallet.lowBalancePaisa`, not equal to it; Rs 0 turns the warning off), the warning chip "Low balance" (`warn` icon) beside the amount. It replaces the old low-balance card and its second "Add money".
@@ -539,7 +539,7 @@ Active orders
 - **Get started** (a new shop only, while it has no customers): a card with three rows, "Add money" (a tick once money is in or being checked), "Add a customer" and "Place an order". It replaces the "Today: 0 active orders" tile and the low-balance sentence.
 - **Tiles** (a 2-column grid, each at least 96 dp, no second line): "My orders" (`order`, with a brand count badge while orders are active), "Customers" (`customers`), "History" (`wallet`), "Refills" (`cylinder`).
 - **Active orders:** up to 3 rows (S10's row), newest first, then "+{{count}} more" opening My orders.
-- **Inc 2/3 status rows** sit above the tiles, in this order: customer problems, Receive from driver, Day-end sheet (§7.3, §8.3). In Inc 1 the problems row keeps its current look until Inc 2 builds it.
+- **Inc 2/3 status rows** sit above the tiles, in this order: customer problems, [launch] Your drivers, Receive from driver, Day-end sheet (§7.3, §8.3). In Inc 1 the problems row keeps its current look until Inc 2 builds it.
 - **Store not set or account not active:** the footer becomes the line "Your store isn't set up yet." (or "Your shop account isn't active.") above a primary "Call office"; with no office number known, the line and a disabled "New order".
 - **Removed:** the "History ›" link in the card, the low-balance card, the "Today" tile, the grey line on every tile, and the greeting line in the content.
 - **Copy**
@@ -646,7 +646,7 @@ Active orders
   - `CLIENT_PHONE_EXISTS` (from the save) comes back here with "{{name}} already has this number." and a secondary "Use {{name}}".
 - **Step 2 of 2, "Delivery location"**
   - Search (`leadingIcon="search"`, placeholder "Search area or street"); results show as rows under it. It searches only on a tap of "Search" (inside the box, from 3 letters) or the keyboard's search key, never while typing, and at most once a second (OSM Nominatim's usage policy; `shared/places.ts`). New text clears the last results. [launch] Right under the listed places, a small grey "© OpenStreetMap contributors" (`customers.location.osmCredit`): the places come from OpenStreetMap, whose Nominatim policy asks for the credit (TEST_CASES CUS-020).
-  - [launch] An APK built without the Google Maps key shows a card in place of the map ("No map in this app", `components/AppMap.tsx`): the pin comes from the search or "Use my location", and the order's tracking card is hidden.
+  - [launch] An APK built without the Google Maps key shows a card in place of the map ("No map in this app", `components/AppMap.tsx`): the pin comes from the search or "Use my location", the order's tracking card is hidden, and "Your drivers" (S23) shows its list without a map.
   - The 240 dp map opens on the shop's store; a tap drops the pin, which can be dragged. A secondary "Use my location" (`navigate`) sits over its bottom-end corner and asks for permission on that tap only.
   - **One line under the map**, refreshed by `GET /pricing/quote?lat&lng` (400 ms debounce):
 
@@ -744,7 +744,7 @@ The live socket is removed.
   - **Active orders:** the Timeline "Placed · {{fee}} paid" → "Driver assigned" → "Loading" → "On the way" → "Delivered", each with its time.
   - **Finished orders** show one status line instead: Delivered "Today, 11:02 am"; Cancelled "Today, 10:30 am · Customer cancelled"; Not delivered (red) "Today, 11:40 am · Customer not home" (`orders.detail.statusLine` "{{when}} · {{reason}}"). A ghost **"All steps"** opens the Timeline in place; a cancelled order's Timeline ends with the neutral `stopped` marker.
   - **One facts card:** the customer "Sana · 0300 1234567" with a 48 dp call button (screen readers "Call {{name}}") and the address (no zone); while active with a trip, the driver "Kashif · Van LEA-101"; the cylinders "Deliver 2 × 11.8 kg · take back 2"; and the cost: "Delivery cost" with the fee chip (one amount, no parts), or, for a cancelled order whose cost was kept, "No refund. Delivery had started.".
-  - While ON_THE_WAY and a driver position exists: "Where the driver is", a small map (polls `/orders/:id/tracking` every 20 seconds).
+  - While ON_THE_WAY and a driver position exists: "Where the driver is", a small map (polls `/orders/:id/tracking` every 20 seconds). [launch] The position follows the shop's drivers rule (§7.3 S23; API_CONTRACT §7.6): none from before loading, and none while the driver also works for another shop, so the card and "Your drivers" always agree.
   - **Cancel** (only while `cancel.allowed`): a full-width **`dangerOutline`** button at the end of the content, never in the footer: "Cancel order" while a refund is due, "Cancel · no refund" when `noRefundReason = DELIVERY_STARTED`.
   - **Footer:** "Call driver" while a driver is assigned and the order is active; otherwise no footer (the screen only shows; the header arrow leaves). From Inc 2 a delivered order's footer belongs to the customer-answer card (§7.3).
 - **Cancel sheet** (ConfirmSheet, §2.2 #19), its words from `order.cancel`:
@@ -1074,9 +1074,10 @@ interface ScanPanelProps {
 ### 7.3 Shop app screens (Inc 2)
 - **Home rows** (above the tiles, S2), in this order, each a row with an icon, a bold title, one grey line and a chevron:
   - **customer problems** (open problems in `GET /alerts/mine`; [b1208] `?type=CASES`, every kind, always asked, no longer behind `features.confirmations`): the `error` icon, danger tone, "{{count}} customer problem(s)" and "The office will look into it". One problem opens its order; more open S15;
+  - [launch] **Your drivers** (`GET /distributor/drivers`, S23 below): `truck`, "Your drivers" and their names in bold brand text ("Kashif", "Kashif and Imran", "Kashif and 2 more"); shown only while a driver is listed (saved data counts); it opens S23;
   - **Receive from driver** (`features.scanFlow`): `store`, "Receive from driver" and "{{count}} coming back" in bold brand text, or "Nothing coming back"; it polls with `store.incoming` (15 s) while Home is focused;
   - **Day-end sheet** (Inc 3, §8.3).
-  A failed `/alerts/mine` or `/store/incoming` hides its row.
+  A failed `/alerts/mine`, [launch] `/distributor/drivers` or `/store/incoming` hides its row (with nothing saved).
 - **S13 Receive from driver** (`distributor/ReceiveListScreen.tsx`, `ReceiveScanScreen.tsx`; `GET /store/incoming` every 15 seconds, `POST /store/scans`)
   - **List:** header "Receive from driver". One row per van coming back: `van`, "{{driver}} · {{plate}}", "{{done}} of {{total}} received", and a "Refill" chip (brand, `cylinder`) when a cylinder came back from a refill; a fully received van shows "All received" until the next poll. With exactly one van, the list is skipped and the scan opens. Empty: "Nothing coming back right now.". Offline: the banner, the saved rows stamped "Saved {{time}}".
   - **Scan:** the header "{{driver}} · {{plate}}"; the driver's step order (§7.1): the CountBar "1 of 2" + "received", the camera (RECEIVE) with the hint "Scan each cylinder from the van.", SizeLines (only with 2 or more sizes), "Type number" when on, and the footer **"Done"** (always enabled: leaving never loses a saved scan). Recorded "✓ {{shortCode}} · {{size}} received" (plus " · {{driver}}'s van" when it came from another van); "Already in your store" (grey); refusals in red (`SCAN_NOT_ON_A_VAN`, `SCAN_WRONG_OWNER`, `SCAN_CYLINDER_UNKNOWN`); "Not saved: {{count}}" with one Retry; complete "All {{total}} received", or "All {{total}} back · Refill done" for a refill-only van. Unlabelled returns aren't on the list or scanned (they have no holder); their counts show on the order.
@@ -1089,7 +1090,7 @@ interface ScanPanelProps {
 - **No cylinder-history screen** in the pilot: plain-word history is on the office website (UX_ADMIN §3.5). `GET /cylinders/:code/history` stays open to the owning distributor for later.
 
 **As built (Inc 2/3 screens, 2026-10-25)**
-- **Home rows:** the problems row is red ("2 customer problems" / "The office will look into it"); "Receive from driver" with "{{count}} coming back" polls every 15 s, and with one van it opens that van's scan; "Day-end sheet" naming the day that waits (§8.3). Each shows only while its feature is on. "Coming back" counts only what will come back: `GET /store/incoming` leaves out cylinders out for delivery (API_CONTRACT §9.13), so a van loading or out on its run isn't listed until something on it is coming back.
+- **Home rows:** the problems row is red ("2 customer problems" / "The office will look into it"); [launch] "Your drivers" with their names, only while a driver is listed (a failed `/distributor/drivers` with nothing saved, or an older server without the route, hides it); "Receive from driver" with "{{count}} coming back" polls every 15 s, and with one van it opens that van's scan; "Day-end sheet" naming the day that waits (§8.3). Each shows only while its feature is on. "Coming back" counts only what will come back: `GET /store/incoming` leaves out cylinders out for delivery (API_CONTRACT §9.13), so a van loading or out on its run isn't listed until something on it is coming back.
 - **S13** is `screens/distributor/receive/ReceiveListScreen.tsx` and `ReceiveScanScreen.tsx` (routes ReceiveList and ReceiveScan). The list's words are `receive.*`; the scan's are the shared `scan.*` (step RECEIVE): "AG-C0011 · 11.8 kg received", the grey "Already in your store", "All 2 received", "All 3 back · Refill done". The list never jumps to a scan by itself, so Back from a scan doesn't bounce.
 - **S14** (`OrderDetailScreen.tsx`, `shared/visit.ts`): Delivered per size and Taken back by number come from `OrderDto.visit` (API_CONTRACT §9.13): "Empty · AG-C0021", "Empty · No label · 1 × 15 kg", and "{{count}} expected" when the total differs. The cost line reads "Delivery cost Rs 250 · paid when the order was placed". The answer card is `screens/distributor/confirm/CustomerAnswer.tsx` (`useCustomerAnswer`: the card, the footer button and the sheets; [b1208] the footer and the sheets are gone, the card is view-only); see CUSTOMER_PAGE §10. The answer chip shows in the card on the detail, and under the stage chip on the order rows.
 - **S15** (`CasesScreen.tsx`): the customer's name first, then "AG-0001 · “Only 2 came”", the time on the right, the answer chip below.
@@ -1132,6 +1133,51 @@ interface ScanPanelProps {
   - **S10 My orders and Home** (OWN-4, owner rule 7): when another person gave the answer (`OrderConfirmationSummary.byOther`, `cardModel.answeredByOther`), a grey "Other person" chip (`stages.byOther`, the neutral tone) follows the answer chip, and screen readers hear it too. The office's board and the driver's rows show the same chip.
   - **Another person nobody saved** (no name; the server credits an answer from a number that is no longer the customer's to such a person, SRV-5): the S14 card reads "Confirmed by other person: 0300 1234567" (`confirm.by.OTHER_UNNAMED`), never an empty name; the S15 row says "Other person" (`stages.byOther`) in place of "Other person: Ali".
   - **S13 Receive** shares the scan panel's fixes (§7.1): the leave question counts the scan being sent, and "Which maker?" no longer asks twice.
+
+**[launch] S23 Your drivers** (`screens/distributor/drivers/DriversScreen.tsx`, route `Drivers`, with the pure `drivers/driversModel.ts` and `hooks/useNow.ts`; `GET /distributor/drivers`, API_CONTRACT §7.3; DECISIONS ADR-29). The owner, 2026-12-11: "The shop app should see the drivers on map like live location where shop's drivers are." Drivers belong to no shop (the office gives each order to any driver), so a shop sees a driver only while he carries its cylinders: its order from "Done loading" until it is delivered, not delivered or cancelled, and its refill from "Leave store" until the store receives a cylinder back (12 hours at most; a refill 2 hours after its last fill). His position shows only when his phone reported it in the last 3 minutes, after this shop's work on his van began, and while he does no other shop's work; otherwise he stays listed with "No location right now". Never another shop's work, never a history.
+```
+[<- Your drivers                                ]
++-----------------------------------------------+
+|   (blue pin)            (blue pin)            |   240 dp, fitted to the store and the pins
+|            (orange pin)                       |
+|                                  [ Show all ] |   only after a drag, a zoom or a map button
++-----------------------------------------------+
+Kashif                              (map) (call)
+Updated just now
+    AG-0142 · On the way to Sana              >
+    About 2 km from Sana
+    AG-0143 · On the way to Bilal             >
+    About 5 km from Bilal
+-----------------------------------------------
+Imran                                     (call)
+No location right now
+    Refill AG-R007 · At the station           >
+```
+- **Layout:** `Screen scroll={false}`. In an APK with the Google Maps key, the 240 dp map card is fixed at the top (never inside the list, so its drags never fight scrolling or pull-to-refresh), then the list with its own pull-to-refresh. Without the key (SF_NO_MAP=1, like the 1.0.x APKs) the same list, with no map card and no map button, and no map code runs (`MAPS_ENABLED`, `components/AppMap.tsx`). About two drivers stay in view under the map at 360 × 640 dp.
+- **A driver** (one block; a divider between blocks): his name in bold and, under it in grey, how fresh his location is: "Updated just now" under a minute, then "Updated 2 min ago", or "No location right now". At the end, the 48 dp round buttons "Show Kashif on the map" (`map`; map build only, while his pin shows: the map follows him) and "Call Kashif" (`call`, the dialler). Screen readers hear the header as one element, "Kashif, Updated 1 min ago", and each button apart. The header itself isn't pressable, so no row is a dead tap.
+- **His rows**, indented under him, orders first, then refills, in the server's order: "AG-0142 · On the way to Sana" or "Refill AG-R007 · At the station", with a chevron; under each, while his location shows, "About 2 km from Sana" (to the order's delivery spot) or "About 5 km from your store" (a refill), and "Under 1 km from …" below 1000 m. A tap opens the order (S11) or the refill (S18). The stage words are the chips'; another order stage would read "AG-0142 · Sana · Loading", and a stage this build doesn't know "… · Updating…", so a server that lists more stages one day reads right in this APK.
+- **The map** (Maps-key build only): a blue pin per driver whose location shows (a tap opens a callout with his name and first row, and doesn't move the map) and the orange "Your store" pin (green stays the order card's delivery spot). The camera fits the store and every pin and follows them as they move; once the person drags or zooms, nothing moves by itself until **Show all** (secondary, over the map's bottom-end corner) brings the fit back. A driver's map button zooms on him (the order card's zoom) and follows him until his pin goes. No Google Maps buttons and no "open in Google Maps": the position never goes to another app. The map is one element for screen readers, "Map of your drivers and your store"; the list carries every fact. It shows whenever someone is listed, even with no pin (then only the store's).
+- **Data:** `GET /distributor/drivers` every 20 s while S23 is focused and the app active (the order card's rate), and on return and pull; one key with Home's row. A clock (`useNow`, every 15 s, only while focused) ages "Updated n min ago" between polls and hides a pin and its distance lines once the age plus the time since the answer reaches 3 minutes, also offline. The answer stays in memory only (cleared at sign-out).
+- **States:** first load: a skeleton of the map's height (map build) and two skeleton rows; nobody listed (`drivers: []`): no map, EmptyState `truck` "No driver has your cylinders now.", no button; saved data whose refresh failed: the one "No connection" banner when offline and "Saved 4:12 pm" over the list; nothing saved: "Nothing saved yet." offline, or the error with Try again; an older server (404): Home hides the row, so S23 can't be reached.
+- **No footer:** the screen only shows (as S15). About 12 fixed words with one driver and one order.
+- **Copy** (`home.drivers.*`; a screen reached from a Home row keeps its keys under `home`, as `home.cases`)
+
+  | Key | Text |
+  |---|---|
+  | `home.drivers.title` | Your drivers |
+  | `.lineOne` / `.lineTwo` / `.lineMore` (`_plural`) | {{name}} / {{first}} and {{second}} / {{name}} and {{count}} more (Home's line) |
+  | `.order` | {{shortCode}} · On the way to {{customer}} |
+  | `.orderStage` | {{shortCode}} · {{customer}} · {{stage}} (any other order stage, with the chip's word) |
+  | `.refill` | Refill {{shortCode}} · {{stage}} |
+  | `.kmFrom` (`_plural`) / `.nearFrom` | About {{count}} km from {{name}} / Under 1 km from {{name}} |
+  | `.kmFromStore` (`_plural`) / `.nearStore` | About {{count}} km from your store / Under 1 km from your store |
+  | `.updatedNow` / `.updatedMin` (`_plural`) / `.noLocation` | Updated just now / Updated {{count}} min ago / No location right now |
+  | `.empty` | No driver has your cylinders now. |
+  | `.storePin` / `.mapA11y` / `.showAll` | Your store / Map of your drivers and your store / Show all |
+  | `.showOnMap` / `.call` | Show {{name}} on the map / Call {{name}} |
+
+- **Not in this build:** names drawn on the pins (custom marker views must be checked on a phone); a map without the Google key (an OpenStreetMap map needs a WebView the APK doesn't have, and OpenStreetMap's tile servers forbid distributed apps without permission).
+- **Tests:** `apps/api/test/unit/ui/mobile-launch-shop-drivers.spec.ts` (ORD-025, UXQ-038); the server's rule is SEC-042, ORD-024 and REF-035 (`apps/api/test/orders/shop-drivers.e2e-spec.ts`). The map's phone steps are in ORD-025.
 
 ### 7.4 Inc 2 acceptance
 - A scan never pops up a box. Every outcome gives a tick or a refusal strip, with sound and vibration. "X of Y" always matches the server.
@@ -1263,6 +1309,7 @@ The header "Refill" with Call office; the title is the step, with "{{count}} × 
 | driver/FuelRefill, Transfers, TransferDetail, Notifications, Reconcile | hidden for the pilot | 1 |
 | (none) | [b1208] driver/customerOk/CustomerOkScreen (route `CustomerOk {tripId, stopId}`; + `customerOkModel.ts`, `confirmApi.ts`, `RecipientRow.tsx`, `RecipientSheet.tsx`, `SomeoneElseSheet.tsx`, `recipientRows.ts`); driver/`DeliverRow.tsx` (the Trip screen's delivery row), `visitModel.ts`, `visitStore.ts`; ui/scan/PickMakerSheet (QrReader is the foundation's) [U1] | b1208 |
 | (none) | [b1208] distributor/cylinders/CylindersScreen (route `Cylinders`), AddCylindersScreen (`AddCylinders`), AddCylindersScanScreen (`AddCylindersScan`), CylinderFixSheet, + `addCylindersModel.ts`, `lastBatch.ts`, `parts.tsx`; ui/MonthPickerSheet + `monthPickerModel.ts`; topup/useTopupScreenshot, `proofModel.ts`; cases/caseRows.ts; confirm/cardModel.ts (replaces the deleted `confirmModel.ts`), answeredBy.ts, AnsweredByLine.tsx; shared/customerModel.ts; `confirm/newLinkStore.ts` deleted [U2] | b1208 |
+| (none) | [launch] distributor/drivers/DriversScreen (route `Drivers`, S23, + `driversModel.ts`); hooks/useNow.ts | launch |
 
 **Shared shop files** (`screens/distributor/shared/`): `CustomerList.tsx` (Customers and New order step 1), `AddressPickerSheet.tsx` (on PickerSheet), `CallButton.tsx`, `queries.ts` (`useOrderPages`, `useClients`, `useCylinderTypes`: one cache shape for `qk.orders.list`, shared by Home, My orders, Recent and "Same as last time"). `shared/InfoRow.tsx` and the FilterChips re-export are removed: ChoiceChips lives in `ui/`.
 
@@ -1317,6 +1364,12 @@ The header "Refill" with Call office; the title is the step, with "{{count}} × 
 | S21 | `GET /store/stock` |
 | S22, S22b, Fix sheet | `GET /cylinder-makers`, `GET /cylinder-types`, `POST /cylinders/register` (one cylinder per call), `PATCH /cylinders/:id/stamps` (an old label's stamps, and Fix), `GET /cylinders/:code/history` (the Fix sheet's prefill from the strip, and an old label's size) |
 
+**[launch] Launch, 2026-12-11**
+| Screen | Calls |
+|---|---|
+| S2 | as before, plus `GET /distributor/drivers` (Home's "Your drivers" row) |
+| S23 | `GET /distributor/drivers` (every 20 s while focused) |
+
 ## Appendix C. Query keys (`api/keys.ts`, foundation) and invalidation
 **Keys and polling**
 | Key | Note |
@@ -1347,6 +1400,7 @@ The header "Refill" with Call office; the title is the step, with "{{count}} × 
 | `qk.dayEndList` | `GET /day-end`, read by Home and S19 (the day that waits); refreshed after a download, an upload or a send (review23 ux-01) |
 | `['driver','confirmation', orderId]` [b1208] | Customer's OK: polls every 5 s while PENDING and focused (`POLL_MS.customerOk = 5_000`); refreshed after a send, a pick or "Finish without answer" |
 | `shopKeys.cylinderMakers`, `shopKeys.storeStock`, `shopKeys.clientContacts(id)`, `shopKeys.cylinderHistory(code)` [b1208] | Add cylinders' makers (the usual 30-second freshness, so they refetch when the app comes back from "Call office"); S21's stock (refetched when the screen shows again; a register or stamps call invalidates it); S15b's other people (`clientContacts` sits under `qk.clients`, so saving a customer reaches it); the Fix sheet's prefill and an old label's size |
+| `shopKeys.drivers` [launch] | `[...qk.home, 'drivers']`, `GET /distributor/drivers`, one key for Home's "Your drivers" row and S23. Home polls it every 30 s while focused and only while an order is active, a van is coming back or the last answer listed a driver; S23 every 20 s while focused. Under `qk.home`, so the `home` invalidations (an order placed or cancelled, a top-up sent) reach it |
 
 [b1208] `qk.cases.mine` reads `GET /alerts/mine?type=CASES`; a screenshot added sets `topups.byId` and invalidates `topups.mine`.
 

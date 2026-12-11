@@ -5,7 +5,7 @@ Each entry has a **status**:
 - **Default**: our choice while the owner hasn't decided. Most defaults are runtime settings, so they can change without code; the others are code rules the owner can still veto (CHANGELOG.md lists the latest ones under "Defaults the owner may change").
 - **Design**: an engineering rule that follows from the decisions.
 
-Setting keys are defined once in API_CONTRACT §6. Sources: the owner decisions of 2026-10-19 to 2026-10-21, the client clarification of 2026-10-21, the flat delivery cost of 2026-10-26 and the owner's batch of 2026-12-08 (changes 1–9; ADR-24 to ADR-28 and the rewritten ADR-12 and ADR-15). The reconciliation of 2026-10-22, after the test-case review, is listed gap by gap in [CHANGELOG.md](CHANGELOG.md), and so is the batch.
+Setting keys are defined once in API_CONTRACT §6. Sources: the owner decisions of 2026-10-19 to 2026-10-21, the client clarification of 2026-10-21, the flat delivery cost of 2026-10-26, the owner's batch of 2026-12-08 (changes 1–9; ADR-24 to ADR-28 and the rewritten ADR-12 and ADR-15) and the launch decisions of 2026-12-11 (ADR-29). The reconciliation of 2026-10-22, after the test-case review, is listed gap by gap in [CHANGELOG.md](CHANGELOG.md), and so is the batch.
 
 ---
 
@@ -281,6 +281,21 @@ The owner: "Each cylinder is identified by maker + serial. Only the stamps above
   - the expense receipt: attach, replace or remove it from the expense's edit (already so);
   - the driver photo: Edit driver (already so; its link is now signed again on every read, so it never stops showing; [b1208 review] SEC-1: only a picture uploaded by that person or by the office is signed, any other stored value reads as no photo, and a driver's own new photo must be his own upload);
   - the day-end filled sheet: any time while the day is open, again after a send-back or reopen (already so).
+
+---
+
+## Launch, 2026-12-11
+
+The owner's decisions while the 1.0.0 launch was being prepared. None of them moves money.
+
+### ADR-29 · What a shop sees of the drivers · Decided (owner, 2026-12-11: a live map of its drivers); the window and the hiding rules · Default
+The owner: "The shop app should see the drivers on map like live location where shop's drivers are." Drivers belong to no shop: the office gives each order to any driver (ADR-12), and the data has no driver-to-shop link. So:
+- **Who:** a shop sees a driver only while he carries its cylinders: its order from "Done loading" (the store stop departs) until it is delivered, not delivered or cancelled, and its refill from "Leave store" until the store's first receive. 12 hours at most, and a refill 2 hours after its last fill (a refill ends only at the shop's own receive scan). Not from the assignment: until "Done loading" a cancel refunds in full (ADR-07), so any shop could watch any driver between jobs for free.
+- **Where he is:** his position only when his phone reported it in the last 3 minutes, after that work began, and while he does no other shop's work (another shop's trip under way with an open order, or its refill picked up and not yet back). Otherwise the shop reads "No location right now", the same words as a phone gone quiet, so it learns neither where he went nor for whom.
+- **Never:** a history or a trail, another shop's orders, refills, customers or store, or anything else about the driver (no van, zone or duty). Computed on every request; nothing is stored.
+- **The shop's order card follows the same rule**, so "Your drivers" and the card never disagree. This replaces the card's old accepted risk (the shop also saw its driver while he served another shop at the same time).
+- **Where it shows:** the shop app's Home row "Your drivers" and S23 (UX_MOBILE §7.3): a map with the Google Maps key, the list alone without it; the server's `GET /distributor/drivers` (API_CONTRACT §7.3, §7.6). The office keeps its own live map of every driver.
+- **Owner questions, built with these defaults until answered:** (1) "Does each driver work for one shop only?" Built: no; linking drivers to shops is a bigger change (data, office website, app) for a later batch. (2) "Should a shop see the driver as soon as the office gives him its order?" Built: no, from "Done loading"; a yes is a small server change, and the app already has words for every stage. (3) "Should drivers be told, in their app, that shops see them during that shop's delivery or refill?" Built: no change, in line with "No need for privacy note"; a yes is one line in the driver app and a new driver APK.
 
 ---
 

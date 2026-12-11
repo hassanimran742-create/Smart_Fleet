@@ -9,7 +9,8 @@ import { colors, Icon, ltr, radius, space, Text } from '../ui';
  * without the Google Maps key crashes on MapView). It has the same names (default `MapView`, `Marker`,
  * `animateToRegion`) and takes the props the screens pass, so AppMap.tsx hands it to the screens in
  * place of the real map when the build has no key. Only the delivery-spot picker shows it: the order's
- * tracking card is hidden without a map.
+ * tracking card and the drivers map ([launch] S23 Your drivers, which then shows its list alone) are hidden
+ * without a map.
  */
 
 export interface Region {
