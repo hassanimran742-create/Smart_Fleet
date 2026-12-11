@@ -249,6 +249,60 @@ describe('DRV-077 Phone apps: the driver app has the location foreground service
   });
 });
 
+/**
+ * [launch] SEC-041: expo-image-picker brings the CanHub cropper's crop screen, which the cropper library declares
+ * exported="true" with no permission: any app on the phone could open it. The apps never crop, so both manifests
+ * remove it (app.config.ts withoutCropActivity). The built APKs are checked with aapt2 (SEC-041's steps).
+ */
+describe('SEC-041 Phone apps: no image crop screen in either app', () => {
+  type ManifestActivity = { $: Record<string, string> };
+  type Manifest = { manifest: { $: Record<string, string>; application: Array<{ $: Record<string, string>; activity?: ManifestActivity[] }> } };
+  type ManifestMod = (props: unknown) => Promise<{ modResults: Manifest }>;
+  const CROP = 'com.canhub.cropper.CropImageActivity';
+  const PICKER = path.dirname(require.resolve('expo-image-picker/package.json', { paths: [MOBILE] }));
+
+  /** Runs app.config.ts's manifest changes as prebuild does, on a manifest that may already name activities. */
+  async function manifestOf(variant: string, activities: ManifestActivity[]): Promise<Manifest> {
+    const config = loadConfig({ APP_VARIANT: variant });
+    const mod = (config as { mods?: { android?: { manifest?: ManifestMod } } }).mods?.android?.manifest;
+    if (!mod) throw new Error('app.config.ts changes no AndroidManifest.xml');
+    const result = await mod({
+      modRequest: { platform: 'android', modName: 'manifest', projectRoot: '.', platformProjectRoot: 'android', introspect: true },
+      modResults: {
+        manifest: {
+          $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+          application: [{ $: { 'android:name': '.MainApplication' }, activity: activities }],
+        },
+      },
+    });
+    return result.modResults;
+  }
+
+  it.each(['distributor', 'driver'])("SEC-041 the %s manifest removes the crop screen and keeps the app's own screens", async (variant) => {
+    const manifest = await manifestOf(variant, [{ $: { 'android:name': '.MainActivity', 'android:exported': 'true' } }, { $: { 'android:name': CROP } }]);
+    expect(manifest.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+    expect(manifest.manifest.application[0].activity).toEqual([
+      { $: { 'android:name': '.MainActivity', 'android:exported': 'true' } },
+      { $: { 'android:name': CROP, 'tools:node': 'remove' } },
+    ]);
+  });
+
+  it('SEC-041 the image picker declares it, and opens it only for allowsEditing, which no app screen passes', () => {
+    const library = fs.readFileSync(path.join(PICKER, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    expect(library).toContain(`android:name="${CROP}"`);
+    // expo-image-picker 15 (ImagePickerModule.kt launchContract): the crop screen follows a pick only with allowsEditing,
+    // which is false unless the app passes it (ImagePickerOptions.kt).
+    const kotlin = path.join(PICKER, 'android', 'src', 'main', 'java', 'expo', 'modules', 'imagepicker');
+    const launch = fs.readFileSync(path.join(kotlin, 'ImagePickerModule.kt'), 'utf8').replace(/\r\n/g, '\n');
+    expect(launch).toMatch(/\n\s+options\.allowsEditing &&\n[^{]*\) \{\n\s+result = launchPicker \{\n\s+cropImageLauncher\.launch\(/);
+    expect(launch.match(/cropImageLauncher\.launch\(/g)).toHaveLength(1);
+    expect(fs.readFileSync(path.join(kotlin, 'ImagePickerOptions.kt'), 'utf8')).toMatch(/var allowsEditing: Boolean = false/);
+    // A screen that ever crops brings the crop screen back first (app.config.ts), or the phone has no screen to open.
+    const croppers = sourceFiles(MOBILE_SRC).filter((file) => /allowsEditing/.test(fs.readFileSync(path.join(MOBILE_SRC, file), 'utf8')));
+    expect(croppers).toEqual([]);
+  });
+});
+
 /** Every .ts/.tsx file under `dir`, relative to apps/mobile/src with forward slashes. */
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

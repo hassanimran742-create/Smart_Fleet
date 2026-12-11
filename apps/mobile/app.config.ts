@@ -224,6 +224,26 @@ const withLocationService: ConfigPlugin<boolean> = (expo, driver) =>
     return mod;
   });
 
+/** expo-image-picker's crop screen (the CanHub cropper), which the libraries' manifests declare in both apps. */
+const CROP_ACTIVITY = 'com.canhub.cropper.CropImageActivity';
+
+type ManifestActivity = NonNullable<AndroidConfig.Manifest.ManifestApplication['activity']>[number];
+
+/**
+ * [launch] The crop screen, removed from both apps' manifests (`tools:node="remove"`). The cropper library
+ * declares it `exported="true"` with no permission, so any app on the phone could open it, and the apps never
+ * crop: expo-image-picker opens it only for `allowsEditing: true`, which src/api/upload.ts never passes.
+ */
+const withoutCropActivity: ConfigPlugin = (expo) =>
+  withAndroidManifest(expo, (mod) => {
+    const manifest = AndroidConfig.Manifest.ensureToolsAvailable(mod.modResults);
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+    const others = (application.activity ?? []).filter((activity) => activity.$['android:name'] !== CROP_ACTIVITY);
+    application.activity = [...others, { $: { 'android:name': CROP_ACTIVITY, 'tools:node': 'remove' } } as unknown as ManifestActivity];
+    mod.modResults = manifest;
+    return mod;
+  });
+
 /**
  * The oldest Android the APKs install on: 26, Android 8.0 (Expo's default is 23). Below 7.1.1 a phone
  * doesn't trust our server's Let's Encrypt certificate, and below 7.0 it loses Google Play services, so
@@ -240,4 +260,4 @@ const withAndroidMinSdk: ConfigPlugin<number> = (expo, minSdk) =>
     return mod;
   });
 
-export default withLocationService(withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK), isDriver);
+export default withoutCropActivity(withLocationService(withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK), isDriver));
