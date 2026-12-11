@@ -575,92 +575,89 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     expect({ state: other.task.backgroundSharingState(), owns: other.task.backgroundOwnsSending() }).toEqual({ state: 'failed', owns: false });
   });
 
-  it('DRV-077 Android 13+: the first start asks for the notification permission, once per app run; "Don\'t allow" still shares', async () => {
+  it('DRV-077 starting never asks and never waits: Android 13+ without notifications, a question never answered, it starts at once', async () => {
+    mockNative.androidVersion = 34;
+    mockNative.notificationsGranted = false;
+    mockNative.notificationDialog = new Promise<void>(() => undefined); // never answered
+    const app = await load();
+    // "Start trip" or "Leave store", and the phone goes in the pocket: the service already runs.
+    await app.task.setBackgroundSharing(true);
+    expect({ checks: mockNative.notificationChecks, asks: mockNative.notificationAsks, starts: mockNative.starts.length, state: app.task.backgroundSharingState() }).toEqual({
+      checks: 0,
+      asks: 0,
+      starts: 1,
+      state: 'on',
+    });
+    // Today's question, left unanswered, holds nothing up: the next stop and start go through.
+    void app.task.askNotificationsOnce();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockNative.notificationAsks).toBe(1);
+    await app.task.setBackgroundSharing(false);
+    await app.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts.length, stops: mockNative.stops, owns: app.task.backgroundOwnsSending() }).toEqual({ starts: 2, stops: 1, owns: true });
+  });
+
+  it('DRV-077 Android 13+: Today asks for notifications once per app run; "Don\'t allow" still shares; the next app run asks again', async () => {
     mockNative.androidVersion = 33;
     mockNative.notificationsGranted = false;
     mockNative.notificationsAnswer = false; // the driver taps "Don't allow"
     const app = await load();
+    // Today, right after the location question.
+    await app.task.askNotificationsOnce();
+    expect({ checks: mockNative.notificationChecks, asks: mockNative.notificationAsks, granted: mockNative.notificationsGranted }).toEqual({ checks: 1, asks: 1, granted: false });
     await app.task.setBackgroundSharing(true);
-    expect({ checks: mockNative.notificationChecks, asks: mockNative.notificationAsks, starts: mockNative.starts.length }).toEqual({ checks: 1, asks: 1, starts: 1 });
-    expect(app.task.backgroundOwnsSending()).toBe(true);
-    // The next run on the road, in the same app run: no second question.
-    await app.task.setBackgroundSharing(false);
-    await app.task.setBackgroundSharing(true);
-    expect({ checks: mockNative.notificationChecks, asks: mockNative.notificationAsks, starts: mockNative.starts.length }).toEqual({ checks: 1, asks: 1, starts: 2 });
+    expect({ starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({ starts: 1, owns: true });
+    // Today asks again in the same app run (On duty again, back from Settings): no second question.
+    await app.task.askNotificationsOnce();
+    expect({ checks: mockNative.notificationChecks, asks: mockNative.notificationAsks }).toEqual({ checks: 1, asks: 1 });
     // The next app run asks again, while Android still lets the app ask; "Allow" this time.
     mockNative.registered = false;
     mockNative.notificationsAnswer = true;
     const next = await load();
-    await next.task.setBackgroundSharing(true);
-    expect({ asks: mockNative.notificationAsks, granted: mockNative.notificationsGranted, owns: next.task.backgroundOwnsSending() }).toEqual({ asks: 2, granted: true, owns: true });
+    await next.task.askNotificationsOnce();
+    expect({ asks: mockNative.notificationAsks, granted: mockNative.notificationsGranted }).toEqual({ asks: 2, granted: true });
   });
 
-  it('DRV-077 no question when notifications are allowed, when Android no longer lets the app ask, or below Android 13; a failing check still shares', async () => {
-    const cases: Array<{ androidVersion: number; granted: boolean; canAskAgain: boolean; broken?: boolean; checks: number }> = [
-      { androidVersion: 34, granted: true, canAskAgain: true, checks: 1 },
-      { androidVersion: 34, granted: false, canAskAgain: false, checks: 1 },
-      { androidVersion: 32, granted: false, canAskAgain: true, checks: 0 },
-      { androidVersion: 28, granted: false, canAskAgain: true, checks: 0 },
-      { androidVersion: 33, granted: false, canAskAgain: true, broken: true, checks: 1 },
+  it('DRV-077 no question when notifications are allowed, when Android no longer lets the app ask, below Android 13 (not even a check) or in the shop app; a failing check never throws', async () => {
+    const cases: Array<{ variant: string; androidVersion: number; granted: boolean; canAskAgain: boolean; broken?: boolean; checks: number }> = [
+      { variant: 'driver', androidVersion: 34, granted: true, canAskAgain: true, checks: 1 },
+      { variant: 'driver', androidVersion: 34, granted: false, canAskAgain: false, checks: 1 },
+      { variant: 'driver', androidVersion: 32, granted: false, canAskAgain: true, checks: 0 },
+      { variant: 'driver', androidVersion: 28, granted: false, canAskAgain: true, checks: 0 },
+      { variant: 'driver', androidVersion: 33, granted: false, canAskAgain: true, broken: true, checks: 1 },
+      { variant: 'distributor', androidVersion: 34, granted: false, canAskAgain: true, checks: 0 },
     ];
     for (const phone of cases) {
-      Object.assign(mockNative, { registered: false, starts: [], notificationChecks: 0, notificationAsks: 0 });
-      Object.assign(mockNative, { androidVersion: phone.androidVersion, notificationsGranted: phone.granted, notificationsCanAskAgain: phone.canAskAgain });
-      mockNative.notificationsBroken = phone.broken === true;
+      Object.assign(mockNative, { variant: phone.variant, androidVersion: phone.androidVersion, notificationChecks: 0, notificationAsks: 0 });
+      Object.assign(mockNative, { notificationsGranted: phone.granted, notificationsCanAskAgain: phone.canAskAgain, notificationsBroken: phone.broken === true });
       const app = await load();
-      await app.task.setBackgroundSharing(true);
-      expect({ phone, checks: mockNative.notificationChecks, asks: mockNative.notificationAsks, starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({
-        phone,
-        checks: phone.checks,
-        asks: 0,
-        starts: 1,
-        owns: true,
-      });
+      await expect(app.task.askNotificationsOnce()).resolves.toBeUndefined();
+      expect({ phone, checks: mockNative.notificationChecks, asks: mockNative.notificationAsks }).toEqual({ phone, checks: phone.checks, asks: 0 });
     }
   });
 
-  it('DRV-077 the notification dialog pauses the app: answered after the driver left the app, it waits and starts on the next "active"', async () => {
+  it("DRV-077 Today's question pauses the app like any dialog: a start meanwhile waits, and the 'active' Android sends before the answer starts it", async () => {
+    mockNative.androidVersion = 34;
     mockNative.notificationsGranted = false;
     let answer: () => void = () => undefined;
     mockNative.notificationDialog = new Promise<void>((resolve) => {
       answer = resolve;
     });
     const app = await load();
-    const asking = app.task.setBackgroundSharing(true);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect({ asks: mockNative.notificationAsks, starts: mockNative.starts.length }).toEqual({ asks: 1, starts: 0 });
-    // The dialog takes the screen; the driver presses Home, then answers it later from the app.
+    // The app opens during a trip: Today asks, and the dialog takes the screen (React Native says 'background').
+    const asking = app.task.askNotificationsOnce();
     comeBack('background');
-    answer();
-    await asking;
-    expect({ starts: mockNative.starts.length, state: app.task.backgroundSharingState() }).toEqual({ starts: 0, state: 'waiting' });
+    // Today's answers come in meanwhile, a trip in progress: off screen, the start waits.
+    await app.task.setBackgroundSharing(true);
+    expect({ asks: mockNative.notificationAsks, starts: mockNative.starts.length, state: app.task.backgroundSharingState() }).toEqual({ asks: 1, starts: 0, state: 'waiting' });
+    // The driver taps a choice: React Native sends 'active' first, then the answer.
     comeBack('active');
     await new Promise((resolve) => setImmediate(resolve));
-    expect({ asks: mockNative.notificationAsks, starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({ asks: 1, starts: 1, owns: true });
-
-    // Answered with the app on screen: it starts at once.
-    mockNative.registered = false;
-    mockNative.starts = [];
-    mockNative.notificationsGranted = false;
-    mockNative.notificationDialog = null;
-    const onScreen = await load();
-    await onScreen.task.setBackgroundSharing(true);
-    expect({ starts: mockNative.starts.length, owns: onScreen.task.backgroundOwnsSending() }).toEqual({ starts: 1, owns: true });
-
-    // The run ended while the dialog was up (Today asked to stop): nothing starts.
-    mockNative.registered = false;
-    mockNative.starts = [];
-    mockNative.notificationsGranted = false;
-    mockNative.notificationDialog = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    const ended = await load();
-    const started = ended.task.setBackgroundSharing(true);
-    await new Promise((resolve) => setImmediate(resolve));
-    const stopped = ended.task.setBackgroundSharing(false);
+    expect({ starts: mockNative.starts.length, state: app.task.backgroundSharingState() }).toEqual({ starts: 1, state: 'on' });
     answer();
-    await Promise.all([started, stopped]);
-    expect({ starts: mockNative.starts.length, state: ended.task.backgroundSharingState() }).toEqual({ starts: 0, state: 'off' });
+    await asking;
+    await app.task.setBackgroundSharing(true);
+    expect({ asks: mockNative.notificationAsks, starts: mockNative.starts.length, owns: app.task.backgroundOwnsSending() }).toEqual({ asks: 1, starts: 1, owns: true });
   });
 
   it('DRV-077 Android 8.0 never starts the service: only the screen shares, Today says "Keep this app open while driving.", nothing is retried', async () => {
@@ -802,6 +799,19 @@ describe('DRV-077 how the app wires it (read from the source)', () => {
     expect(today).toContain(
       "else if (onDuty && onTheRoad && (background === 'failed' || background === 'screenOnly')) problem = t('driver.location.backgroundFailed');",
     );
+  });
+
+  it('DRV-077 Today asks about notifications right after the location question, without waiting for the answer; starting the sharing never asks', () => {
+    expect(live).toContain("import { askNotificationsOnce, backgroundOwnsSending } from './driverLocationTask';");
+    // useLiveLocation's start: the location question, the socket and the watch, then the question, not awaited.
+    expect(live).toMatch(
+      /permission = await Location\.requestForegroundPermissionsAsync\(\);[\s\S]*?store\.setState\(\{ permission: 'granted' \}\);\n\s+if \(!socket\) socket = openSocket\(\);\n\s+await watchPosition\(\);\n(?:\s*\/\/[^\n]*\n)*\s+if \(!stopped\) void askNotificationsOnce\(\);\n\s+\} finally \{/,
+    );
+    expect(live.match(/askNotificationsOnce\(/g)).toHaveLength(1);
+    // The background start has no question in it.
+    const start = task.slice(task.indexOf('async function startUpdates'), task.indexOf('async function apply'));
+    expect(start).toContain('await Location.startLocationUpdatesAsync(DRIVER_LOCATION_TASK, {');
+    expect(start).not.toMatch(/askNotificationsOnce\(|expo-notifications|requestPermissionsAsync/);
   });
 
   it('DRV-077 one sender: while it runs, useLiveLocation sends no watch report and no heartbeat; off screen its watch rests', () => {

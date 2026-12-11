@@ -7,7 +7,7 @@ import { API_BASE_URL } from '../api/appInfo';
 import { renewSession } from '../api/client';
 import { useAppStatusStore } from '../store/appStatus';
 import { useAuthStore } from '../store/auth';
-import { backgroundOwnsSending } from './driverLocationTask';
+import { askNotificationsOnce, backgroundOwnsSending } from './driverLocationTask';
 import { createLocationHeartbeat, HEARTBEAT_TICK_MS } from './locationHeartbeat';
 
 /** How often the phone sends its position while on duty (the server keeps one per 5 seconds). */
@@ -130,6 +130,9 @@ function bearer(token: string | null): string | null {
  * Off screen the watch rests: expo-location pauses it there already (LocationModule.onHostPause), and the
  * hook removes it too, so it can never keep the GPS on through the background sharing's service; that one
  * asks for less (Balanced). It starts again when the app is back on screen.
+ *
+ * [launch] Right after the location question it asks about notifications (Android 13+, once per app run), for
+ * the background sharing's notice: before any trip or refill, so no start waits for the answer.
  */
 export function useLiveLocation(enabled: boolean): void {
   const signedIn = useAuthStore((s) => s.token !== null);
@@ -321,6 +324,9 @@ export function useLiveLocation(enabled: boolean): void {
         store.setState({ permission: 'granted' });
         if (!socket) socket = openSocket();
         await watchPosition();
+        // [launch] Then the notification question (Android 13+, for the background sharing's notice): on Today,
+        // before any trip or refill, and nothing waits for its answer (driverLocationTask.ts).
+        if (!stopped) void askNotificationsOnce();
       } finally {
         starting = false;
       }

@@ -19,8 +19,9 @@ import { BACKGROUND_FIX_INTERVAL_MS, createSendPolicy, endsBackgroundSharing, ne
  *   the app behind Google Maps, in a call, in WhatsApp or with the screen off. It needs only the location
  *   permission the app already has ("While using the app"): a location service started while the app is on
  *   screen keeps it in the background (Android 10+). The driver is never asked for "Allow all the time".
- *   [launch] Android 13+ shows the notification only with the notification permission: the first start in
- *   an app run asks for it (`askNotificationsOnce`); "Don't allow" hides the notification, never the sharing.
+ *   [launch] Android 13+ shows the notification only with the notification permission: Today asks for it
+ *   once per app run, right after the location question (`askNotificationsOnce`, from useLiveLocation), so no
+ *   start waits for an answer; "Don't allow" hides the notification, never the sharing.
  *   Android 8.0 never runs the service (`SCREEN_ONLY_ANDROID`): only the screen shares there.
  * - **When:** only while Today says so (`useBackgroundLocation`): on duty AND a trip in progress or a refill
  *   run on the road, for at most 12 hours from the run's start. It stops when Today sees that end, when the
@@ -94,18 +95,20 @@ let notificationsAsked = false;
 /**
  * [launch] Android 13+ shows the service's notification ("Sharing your location") only with the notification
  * permission, and nothing else asks for it: push.ts asks only once a push token exists, and the 1.0.0 APKs get
- * none (no Expo project id). So the first start in an app run asks, if Android still lets the app ask. Never
- * throws; "Don't allow" never stops the sharing, only the notification is missing. Guarded like push.ts's.
+ * none (no Expo project id). So Today asks, right after the location question (useLiveLocation): on screen and
+ * before any trip or refill, and nothing waits for the answer. Starting the sharing never asks. Driver app
+ * only, once per app run, and only if Android still lets the app ask. Never throws; "Don't allow" never stops
+ * the sharing, only the notification is missing. Guarded like push.ts's.
  */
-async function askNotificationsOnce(): Promise<void> {
-  if (notificationsAsked || Platform.OS !== 'android' || Platform.Version < 33) return;
+export async function askNotificationsOnce(): Promise<void> {
+  if (notificationsAsked || !IS_DRIVER_APP || Platform.OS !== 'android' || Platform.Version < 33) return;
   notificationsAsked = true;
   try {
     const notifications = require('expo-notifications') as NotificationsModule;
     const permission = await notifications.getPermissionsAsync();
     if (!permission.granted && permission.canAskAgain) await notifications.requestPermissionsAsync();
   } catch {
-    // No answer: the sharing starts all the same.
+    // No answer: nothing waits for it.
   }
 }
 
@@ -160,11 +163,7 @@ async function startUpdates(): Promise<void> {
   const locationOn = await Location.hasServicesEnabledAsync().catch(() => false);
   if (!locationOn) return setSharing('waiting');
   // Android starts a location service only while the app is on screen; the next 'active' tries again.
-  if (AppState.currentState !== 'active') return setSharing('waiting');
-  // [launch] Android 13+: the notification permission first. Its dialog pauses the app, and the answer can come
-  // after the driver left the app: then the next 'active' starts it.
-  await askNotificationsOnce();
-  if (!wanted) return; // Today changed its mind meanwhile: the queued apply stops it.
+  // [launch] No question here: Today asks about notifications (askNotificationsOnce), so no start waits.
   if (AppState.currentState !== 'active') return setSharing('waiting');
   try {
     await Location.startLocationUpdatesAsync(DRIVER_LOCATION_TASK, {
