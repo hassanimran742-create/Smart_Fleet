@@ -604,10 +604,17 @@ describeDb("launch: the shop's drivers on the road", () => {
 
     // DR1 picks up a Bilal Gas refill in Bilal Gas's store while Ahmed Gas's is still on his van: no position for
     // Ahmed Gas, which keeps only its own refill.
-    await pickedUpRefill(std.DB, std.DR1, 1);
+    const second = await pickedUpRefill(std.DB, std.DR1);
     await report(std.DR1, AT_BILAL_STORE);
     expect((await list()).drivers).toEqual([
       { id: std.DR1.id, name: 'Kashif', phone: STANDARD_PHONES.DR1, position: null, orders: [], refills: [{ id: refill.id, shortCode: 'AG-R001', stage: 'COMING_BACK', distanceM: null }] },
+    ]);
+    // Bilal Gas's store receives one of those cylinders back: that refill is back at its store, so Ahmed Gas sees
+    // him again at his next report.
+    await receiveForRefill({ refill: second.refill, shop: std.DB, cylinders: [second.empties[0]] });
+    await report(std.DR1, BACK_ON_THE_ROAD);
+    expect((await list()).drivers.map((driver) => [driver.id, driver.position, driver.refills.map((line) => line.distanceM)])).toEqual([
+      [std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [await metresToStore(std.DR1.id, std.DA)]],
     ]);
 
     // The store receives one cylinder: the refill is back, and DR1 goes.
