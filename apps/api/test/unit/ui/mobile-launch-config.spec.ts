@@ -59,6 +59,37 @@ describe('Phone apps: no Expo account, over-the-air updates off', () => {
   });
 });
 
+describe("Phone apps: each app's own Android id and name", () => {
+  const LIVE_URL = 'https://api.smartfleetpk.com/api/v1';
+  const STAGING_URL = 'https://staging.smartfleetpk.com/api/v1';
+
+  it.each([
+    ['distributor', 'com.smartfleetpk.shop', 'Smart Fleet Shop'],
+    ['driver', 'com.smartfleetpk.driver', 'Smart Fleet Driver'],
+  ])('the %s app is %s, "%s", in development, staging and production alike', (variant, androidPackage, name) => {
+    for (const env of [
+      { APP_VARIANT: variant },
+      { APP_VARIANT: variant, EXPO_PUBLIC_ENV: 'staging', EXPO_PUBLIC_API_BASE_URL: STAGING_URL, SF_NO_MAP: '1' },
+      { APP_VARIANT: variant, EXPO_PUBLIC_ENV: 'production', EXPO_PUBLIC_API_BASE_URL: LIVE_URL, SF_NO_MAP: '1' },
+    ]) {
+      const config = loadConfig(env);
+      expect({ env: env.EXPO_PUBLIC_ENV, package: config.android?.package, name: config.name }).toEqual({
+        env: env.EXPO_PUBLIC_ENV,
+        package: androidPackage,
+        name,
+      });
+    }
+  });
+
+  it("never the pilot's ids (com.smartfleet.*), which the old developer's key also signs", () => {
+    for (const variant of ['distributor', 'driver']) {
+      const config = loadConfig({ APP_VARIANT: variant });
+      expect(config.android?.package).not.toMatch(/^com\.smartfleet\./);
+      expect(config.name).not.toMatch(/LPG Management/);
+    }
+  });
+});
+
 describe('Phone apps: version 1.0.0 and a versionCode worked out from it', () => {
   it.each(['distributor', 'driver'])('the %s APK is 1.0.0 with versionCode 10000 (major*10000 + minor*100 + patch)', (variant) => {
     const config = loadConfig({ APP_VARIANT: variant });

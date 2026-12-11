@@ -40,11 +40,21 @@ function refuseImpossibleReleaseConfig(): void {
   }
 }
 
-const baseName = 'LPG Management';
 const isDriver = variant === 'driver';
 
+/**
+ * Each app's Android identity (owner decision 2026-12-11). New application ids, not the pilot's
+ * com.smartfleet.*, so nothing the old developer's key or Expo account signed can ever claim or update
+ * them. Production and staging builds share the id and differ only by the signing key. The names tell
+ * the two apps apart, as a phone can have both. Changing an id later makes it another app again: every
+ * phone would have to delete the app and install the new one.
+ */
+const androidApp = isDriver
+  ? { name: 'Smart Fleet Driver', package: 'com.smartfleetpk.driver' }
+  : { name: 'Smart Fleet Shop', package: 'com.smartfleetpk.shop' };
+
 const config: ExpoConfig = {
-  name: isDriver ? `${baseName} Driver` : `${baseName}`,
+  name: androidApp.name,
   slug: isDriver ? 'smartfleet-driver' : 'smartfleet-distributor',
   scheme: isDriver ? 'smartfleet-driver' : 'smartfleet',
   // The APK's version (Android versionName; runtimeVersion follows it, and android.versionCode is
@@ -87,7 +97,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: isDriver ? 'com.smartfleet.driver' : 'com.smartfleet.distributor',
+    package: androidApp.package,
     // Android 8+ launchers draw the white shape on this colour, in the phone's own icon shape.
     adaptiveIcon: {
       foregroundImage: isDriver ? './assets/adaptive-icon-driver.png' : './assets/adaptive-icon-shop.png',
