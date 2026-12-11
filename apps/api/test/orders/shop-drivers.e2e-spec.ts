@@ -83,6 +83,8 @@ describeDb("launch: the shop's drivers on the road", () => {
 
   async function list(shop: TestDistributor = f.std.DA): Promise<DistributorDriversDto> {
     const res = await f.as(shop).get('/distributor/drivers').expect(200);
+    // [launch review] Never kept by the phone's HTTP cache (OkHttp writes every storable GET to disk).
+    expect(res.headers['cache-control']).toBe('no-store');
     seen.set(shop.id, [...(seen.get(shop.id) ?? []), res.text]);
     return res.body as DistributorDriversDto;
   }
@@ -97,7 +99,9 @@ describeDb("launch: the shop's drivers on the road", () => {
   }
 
   async function trackingOf(orderId: string, as: { actor: TestActor } = f.std.DA): Promise<Tracking> {
-    return (await f.as(as).get(`/orders/${orderId}/tracking`).expect(200)).body as Tracking;
+    const res = await f.as(as).get(`/orders/${orderId}/tracking`).expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    return res.body as Tracking;
   }
 
   async function load(driver: TestDriver, tripId: string, codes: readonly string[]): Promise<void> {

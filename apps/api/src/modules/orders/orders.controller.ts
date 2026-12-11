@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import type { OrderBoardDto, OrderDto, OrderQuoteResult, Page } from '@smartfleet/shared-types';
 import {
@@ -75,8 +75,10 @@ export class OrdersController {
     return this.orders.listAll(status);
   }
 
+  /** [launch review] `no-store`, as `GET /distributor/drivers`: a driver's position never goes to a phone's or browser's HTTP cache. */
   @Roles(UserRole.DISTRIBUTOR)
   @Get(':id/tracking')
+  @Header('Cache-Control', 'no-store')
   tracking(@CurrentActor() actor: UserActor, @Param('id', new UuidParam()) id: string): Promise<OrderTracking> {
     return this.orders.tracking(actor, id);
   }
