@@ -1,6 +1,6 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-12-10 · **Cases:** 724 (P1 328 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-10 · **Cases:** 727 (P1 329 · P2 356 · P3 42) · **Branch:** `pilot/happy-path`
 
 These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
@@ -13,17 +13,17 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
 - [What changed on 8 Dec 2026](#what-changed-on-8-dec-2026)
 - Cases by area:
   - [FND · Platform foundations](#fnd--platform-foundations) (46)
-  - [SEC · Security and roles](#sec--security-and-roles) (40)
+  - [SEC · Security and roles](#sec--security-and-roles) (41)
   - [WAL · Wallet and history](#wal--wallet-and-history) (26)
   - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (39)
   - [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) (20)
   - [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) (30)
-  - [CUS · Customers and zones](#cus--customers-and-zones) (19)
+  - [CUS · Customers and zones](#cus--customers-and-zones) (20)
   - [ORD · Order lifecycle](#ord--order-lifecycle) (22)
   - [ASG · Assignment and trips](#asg--assignment-and-trips) (17)
   - [EXP · Expenses](#exp--expenses) (19)
   - [OFF · Office website](#off--office-website) (27)
-  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (75)
+  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (76)
   - [HLD · One-holder rule](#hld--one-holder-rule) (29)
   - [CYL · Cylinder identity](#cyl--cylinder-identity) (21)
   - [STR · Store receive](#str--store-receive) (15)
@@ -284,17 +284,17 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | Area | Cases | P1 | P2 | P3 | Inc 1 | Inc 2 | Inc 3 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [FND · Platform foundations](#fnd--platform-foundations) | 46 | 15 | 27 | 4 | 40 | 5 | 1 |
-| [SEC · Security and roles](#sec--security-and-roles) | 40 | 31 | 9 | 0 | 38 | 1 | 1 |
+| [SEC · Security and roles](#sec--security-and-roles) | 41 | 31 | 10 | 0 | 39 | 1 | 1 |
 | [WAL · Wallet and history](#wal--wallet-and-history) | 26 | 13 | 11 | 2 | 26 | 0 | 0 |
 | [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 39 | 21 | 17 | 1 | 39 | 0 | 0 |
 | [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) | 20 | 14 | 5 | 1 | 20 | 0 | 0 |
 | [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) | 30 | 20 | 9 | 1 | 27 | 2 | 1 |
-| [CUS · Customers and zones](#cus--customers-and-zones) | 19 | 5 | 13 | 1 | 13 | 6 | 0 |
+| [CUS · Customers and zones](#cus--customers-and-zones) | 20 | 5 | 14 | 1 | 14 | 6 | 0 |
 | [ORD · Order lifecycle](#ord--order-lifecycle) | 22 | 7 | 14 | 1 | 21 | 1 | 0 |
 | [ASG · Assignment and trips](#asg--assignment-and-trips) | 17 | 10 | 7 | 0 | 12 | 5 | 0 |
 | [EXP · Expenses](#exp--expenses) | 19 | 3 | 16 | 0 | 19 | 0 | 0 |
 | [OFF · Office website](#off--office-website) | 27 | 4 | 20 | 3 | 19 | 8 | 0 |
-| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 75 | 36 | 34 | 5 | 9 | 62 | 4 |
+| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 76 | 37 | 34 | 5 | 9 | 63 | 4 |
 | [HLD · One-holder rule](#hld--one-holder-rule) | 29 | 16 | 9 | 4 | 1 | 24 | 4 |
 | [CYL · Cylinder identity](#cyl--cylinder-identity) | 21 | 8 | 10 | 3 | 0 | 21 | 0 |
 | [STR · Store receive](#str--store-receive) | 15 | 7 | 6 | 2 | 0 | 15 | 0 |
@@ -307,7 +307,7 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 37 | 1 | 29 | 7 | 30 | 6 | 1 |
 | [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **724** | **328** | **354** | **42** | **347** | **281** | **96** |
+| **Total** | **727** | **329** | **356** | **42** | **349** | **282** | **96** |
 
 ### Cases by type
 
@@ -315,21 +315,21 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 |---|---|---:|---:|---:|---:|
 | AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 86 | 20 | 52 | 14 |
 | AUTO-API | Developers and CI: HTTP against a real test database | 470 | 268 | 191 | 11 |
-| MAN-SHOP | A tester with the shop app on a phone | 61 | 15 | 41 | 5 |
-| MAN-DRIVER | A tester with the driver app on a phone | 32 | 7 | 21 | 4 |
+| MAN-SHOP | A tester with the shop app on a phone | 62 | 15 | 42 | 5 |
+| MAN-DRIVER | A tester with the driver app on a phone | 33 | 8 | 21 | 4 |
 | MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
-| MAN-OPS | Engineering or operations: bank app, command line, server or database | 11 | 9 | 2 | 0 |
-| **Total** |  | **724** | **328** | **354** | **42** |
+| MAN-OPS | Engineering or operations: bank app, command line, server or database | 12 | 9 | 3 | 0 |
+| **Total** |  | **727** | **329** | **356** | **42** |
 
 ### Cases by increment
 
 | Increment | What it covers | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| Inc 1 | Foundations, money and expenses | 347 | 165 | 164 | 18 |
-| Inc 2 | Driver flow on scans, store receive and customer confirmation | 281 | 107 | 154 | 20 |
+| Inc 1 | Foundations, money and expenses | 349 | 165 | 166 | 18 |
+| Inc 2 | Driver flow on scans, store receive and customer confirmation | 282 | 108 | 154 | 20 |
 | Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 96 | 56 | 36 | 4 |
-| **Total** |  | **724** | **328** | **354** | **42** |
+| **Total** |  | **727** | **329** | **356** | **42** |
 
 ## What changed on 8 Dec 2026
 
@@ -1439,7 +1439,7 @@ Note: Batch 2026-12-08, change 8. The old number helpers (formatNo, parseCylinde
 
 ## SEC · Security and roles
 
-Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts. 40 cases: P1 31 · P2 9 · P3 0.
+Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts, and [launch] no app screen other apps can open. 41 cases: P1 31 · P2 10 · P3 0.
 
 ### SEC-001 · A distributor signs in with the phone typed in any normal form
 
@@ -2404,6 +2404,26 @@ Expect:
 Spec: API_CONTRACT §1.2, §2.3 (APP_RESTART_TO_UPDATE), §6 (426 gate), §7.1, Appendix A · Test file: `apps/api/test/security/auth-login.e2e-spec.ts, apps/api/test/unit/ui/mobile-rev23-app-version.spec.ts`
 
 Note: Launch, 2026-12-11. Regression case for the launch review finding on the old Expo account: the installed pilot apps still call api.smartfleetpk.com after the name-server change, and a sign-in without X-App-\* headers had no app check, so an unchanged old app could get tokens. The unit test checks that the 1.0.0 apps send X-App-Variant and X-App-Version on the sign-in and the refresh themselves.
+
+### SEC-041 · Neither APK has the image cropper's screen, which any app on the phone could open
+
+**P2** · MAN-OPS · Inc 1 · Role: Ops (engineering, after an APK build)
+
+Before: The shop and driver APKs built from this commit by the build box (apps/mobile/scripts/android/build-apk.sh), production or staging, and aapt2 (Android build-tools 34: in the build box, or the Android SDK on a PC). For step 2, the staging shop app on a test phone, signed in as Ahmed Gas.
+
+Steps:
+
+1. For each APK, print its manifest: aapt2 dump xmltree --file AndroidManifest.xml, then the APK's file name. Search the output for CropImageActivity.
+2. In the shop app, start a top-up and on "Tell us you paid" tap "Add screenshot"; pick a picture from the gallery.
+
+Expect:
+
+- Step 1: neither APK names com.canhub.cropper.CropImageActivity. Both may still name com.canhub.cropper.CropFileProvider, which is not exported (android:exported false): that is not a screen.
+- Step 2: "Screenshot added", as before, and no crop screen.
+
+Spec: UX_MOBILE §7.0 (the 1.0.0 APKs); apps/mobile/app.config.ts
+
+Note: Launch fixes, 2026-12-11. expo-image-picker brings the CanHub cropper, whose manifest declares its crop screen exported="true" with no permission, so any app on the phone could open it inside ours. The apps never crop (expo-image-picker opens it only with allowsEditing, which the apps never pass), so app.config.ts removes it from both manifests (tools:node="remove"). The config side is also unit-tested (mobile-launch-config.spec.ts, "SEC-041 …").
 
 ## WAL · Wallet and history
 
@@ -5042,7 +5062,7 @@ Note: Batch 2026-12-08, change 1. The refund cut-off of a joining order is the f
 
 ## CUS · Customers and zones
 
-Adding customers with a phone number and a map pin, zone lookup, duplicates, editing (Inc 2), the second number and the other people who answer for a customer, and ownership. 19 cases: P1 5 · P2 13 · P3 1.
+Adding customers with a phone number and a map pin, zone lookup, duplicates, editing (Inc 2), the second number and the other people who answer for a customer, ownership, and [launch] the OpenStreetMap credit under the place search. 20 cases: P1 5 · P2 14 · P3 1.
 
 ### CUS-001 · Add a customer with a North pin: phone saved as +923001234567, with its zone and price
 
@@ -5524,6 +5544,31 @@ Expect:
 Spec: ADR-24; API_CONTRACT §11.7; UX_MOBILE §7.3 (S8, S8b, S15b)
 
 Note: Batch 2026-12-08, change 7. The shop's way to fix a wrong main number is Edit customer, also reached from the order card's "Fix it".
+
+### CUS-020 · Shop app: the place search's results show "© OpenStreetMap contributors"
+
+**P2** · MAN-SHOP · Inc 1 · Role: DISTRIBUTOR (Ahmed Gas)
+
+Before: Shop app built from this commit on a test phone, signed in as Ahmed Gas. The place search is on (places.search.enabled, the default). Sana is a saved customer.
+
+Steps:
+
+1. On Home, tap New order, then tap '+ Add customer'. Fill in step 1 and tap Next.
+2. In "Search area or street" type 'Model Town' and tap Search. Read under the list of places.
+3. Type another letter; then search 'zzzqqq'.
+4. Search 'Gulberg' and tap one of the places.
+5. Start a new order for Sana, tap "Change" on the address, then "New address", and search 'Model Town'.
+
+Expect:
+
+- Step 2: right under the list of places, a small grey line "© OpenStreetMap contributors".
+- Step 3: typing clears the list and the line with it. With no places found, only the "No places found." line shows, without the credit.
+- Step 4: the list and the line go, and the map moves to the place.
+- Step 5: the same line under the list.
+
+Spec: UX_MOBILE S8 (Delivery location)
+
+Note: Launch fixes, 2026-12-11. The places come from OpenStreetMap's public Nominatim service, whose usage policy asks for this credit wherever its results show. A unit test checks that the line sits right under the listed places (mobile-launch-config.spec.ts, "CUS-020 …").
 
 ## ORD · Order lifecycle
 
@@ -7651,7 +7696,7 @@ Note: Batch 2026-12-08, review. Regression case for the review finding RV-SRV-5 
 
 ## DRV · Driver app and runs
 
-The driver's runs: the Inc 1 stop-gaps, then load, deliver (also fewer than ordered, with a reason, and Undo), take back, could not deliver, typed serials, no signal and finishing a run (Inc 2), and [launch] the location shared with the app off screen during a trip or a refill run. 75 cases: P1 36 · P2 34 · P3 5.
+The driver's runs: the Inc 1 stop-gaps, then load, deliver (also fewer than ordered, with a reason, and Undo), take back, could not deliver, typed serials, no signal and finishing a run (Inc 2), and [launch] the location shared with the app off screen during a trip or a refill run (with the notification question on Android 13+ and the Android 8.0 fallback). 76 cases: P1 37 · P2 34 · P3 5.
 
 ### DRV-001 · Legacy scan route accepts only drivers (no super-admin bypass)
 
@@ -9342,12 +9387,12 @@ Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-3 
 
 **P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office), DISTRIBUTOR (DA)
 
-Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8 or 9) if any. On each: the app's location is "While using the app" and "Precise", notifications are allowed, and the app's battery setting is the phone's default until step 7. Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m. For steps 14 to 16: two refills of DA's assigned to Kashif (R1 and R2, two empty cylinders each, in DA's store), the filling station to drive to, and someone at DA's store with the shop app to scan them in.
+Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8.1 or 9) if any; an Android 8.0 phone runs DRV-080 instead. On each: the app's location is "While using the app" and "Precise", and the app's battery setting is the phone's default until step 7. Notifications: at least once, run it on an Android 13 or newer phone from a fresh install, without allowing the app's notifications in Settings first: the app asks at step 2 (Android 12 and older allow them at install). Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m. For steps 14 to 16: two refills of DA's assigned to Kashif (R1 and R2, two empty cylinders each, in DA's store), the filling station to drive to, and someone at DA's store with the shop app to scan them in.
 
 Steps:
 
 1. On Today, before starting the trip, pull down the notifications.
-2. Tap "Start trip", then pull down the notifications.
+2. Tap "Start trip". If Android asks to allow Smart Fleet Driver to send notifications, tap "Allow". Then pull down the notifications.
 3. On the delivery stop, tap Directions (Google Maps opens) and move 300 m with Google Maps on screen. Watch the office's Live map and DA's card.
 4. Turn the screen off with the power button, on battery (not charging). Keep moving for 10 minutes, then stand still in one place for 5 minutes with the screen still off.
 5. Take a phone call, or open WhatsApp, for a minute while moving.
@@ -9362,11 +9407,12 @@ Steps:
 14. Refill R1: pick up its two empties, tap "Leave store" and at once press the power button. Drive towards the filling station for 2 minutes, then turn the screen on.
 15. Fill R1 at the station, tap "Leave station" and drive back to DA's store with the screen off (the app in the background). DA scans one of R1's cylinders in. Wait 2 minutes, then pull down the notifications and open the app.
 16. Run R2 the same way, but at DA's store keep the app open on R2's Unload step while DA scans its first cylinder in.
+17. On the Android 13 or newer phone: uninstall the app, install it again, sign in as Kashif and go on duty (location "While using the app" again). Start a trip and tap "Don't allow" when Android asks about notifications. Pull down the notifications, then walk 300 m with the screen off for 2 minutes. Finish the trip and start another one without closing the app.
 
 Expect:
 
 - Step 1: no "Sharing your location" notification: nothing runs in the background without a trip.
-- Step 2: within a few seconds a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Android asks nothing new.
+- Step 2: on Android 13 or newer, while the app's notifications are not allowed yet, Android first asks "Allow Smart Fleet Driver to send you notifications?"; Android 12 and older ask nothing. Then, within a few seconds, a silent notification from Smart Fleet Driver: "Sharing your location" · "Only during a delivery or a refill." It stays. Nothing else is asked, never "Allow all the time".
 - Step 3: Kashif's dot on the office's map moves along the way, about every 15 to 30 seconds, while Google Maps is on screen. DA's card shows him moving.
 - Step 4: the dot keeps moving for the first minutes with the screen off. After a few minutes Android's Doze may hold the reports: the dot then jumps every 5 to 15 minutes, each time to the right place, and DA's card may hide in between. Note what you see, with the brand and Android version.
 - Step 5: the dot keeps moving during the call or WhatsApp.
@@ -9381,16 +9427,17 @@ Expect:
 - Step 14: the notification is there when the screen comes on, and Kashif's dot moved during the 2 minutes: the first leg is shared even when the phone goes in the pocket right after "Leave store".
 - Step 15: the notification goes within about a minute of DA's scan (the next report's answer says the work is over; this needs the "Unrestricted" battery setting of step 7, else it may take as long as Doze holds the reports), and the dot stops. It doesn't come back when the app is opened.
 - Step 16: the notification goes within about 5 seconds of DA's scan, when the screen shows the first cylinder unloaded.
+- Step 17: no notification, but Kashif's dot keeps moving with the screen off: "Don't allow" hides only the notification, never the sharing. The next trip asks nothing: the app asks at most once each time it starts.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.6 (GET /orders/:id/tracking), §7.14 (positions over HTTP)
 
-Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits. Steps 14 to 16 (review of the fix, 2026-12-11): a refill's first leg is shared even when the phone goes in the pocket at once, and the sharing ends when the shop scans the refill in, with the app off screen or on its Unload step.
+Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits. Steps 14 to 16 (review of the fix, 2026-12-11): a refill's first leg is shared even when the phone goes in the pocket at once, and the sharing ends when the shop scans the refill in, with the app off screen or on its Unload step. Steps 2 and 17 (launch fixes, 2026-12-11): on Android 13 and newer the notification shows only once the app's notifications are allowed, and nothing asked for them, so it never showed there unless they were allowed in Settings first; the app now asks when the first trip or refill starts. Android 8.0: DRV-080.
 
 ### DRV-077 · The background sharing starts only on duty and on the road, sends through the API with the app's session, and stops by itself
 
 **P1** · AUTO-UNIT · Inc 2 · Role: DRIVER (driver app logic)
 
-Before: The driver app's backgroundLocationPolicy.ts as it is, and driverLocationTask.ts with expo-location, expo-task-manager, the secure store and AppState standing in, an axios adapter as the server and a stand-in clock. app.config.ts loaded for each app. refillModel.ts with a React Query client standing in for Today's cache.
+Before: The driver app's backgroundLocationPolicy.ts as it is, and driverLocationTask.ts with expo-location, expo-task-manager, expo-notifications' permission, the secure store, AppState and the Android version standing in, an axios adapter as the server and a stand-in clock. app.config.ts loaded for each app. refillModel.ts with a React Query client standing in for Today's cache.
 
 Steps:
 
@@ -9402,6 +9449,8 @@ Steps:
 6. Start it without the permission, with the phone's location off, with the app off screen; then come back on screen. Make Android refuse the start once, then twice.
 7. Load app.config.ts for the driver and the shop app and run its manifest change.
 8. Put refills the server sent into Today's cached refills list as the refill run screen does: "Leave store" answered, a new step at the station, a poll with the same step, the shop's first receive, done, a refill the list doesn't have, and no list at all.
+9. On Android 13 with notifications not allowed, start it and answer "Don't allow"; stop it and start it again; then start it in a fresh start of the app and answer "Allow". Start it with notifications allowed, with Android no longer letting the app ask, on Android 12L and 9, and with the permission check failing. Then answer the question after the app went off screen; answer it on screen; and end the run while it is up.
+10. Start it on Android 8.0; wait 10 s, come back on screen and ask again; then stop it. Start it on Android 8.1.
 
 Expect:
 
@@ -9413,10 +9462,12 @@ Expect:
 - Step 6: it waits and starts when the app is back on screen with the permission and location; one refusal is tried again after 3 s; two leave Today's duty row saying "Keep this app open while driving." Meanwhile useLiveLocation's socket sends no position while the service runs, and its watch rests off screen. No screen asks for "Allow all the time".
 - Step 7: the driver app has FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION and declares expo-location's LocationTaskService with foregroundServiceType location (as the library does); the shop app blocks both permissions and removes the service; both block ACCESS_BACKGROUND_LOCATION.
 - Step 8: a new step goes into the list at once with the list's time kept, and Today's runs follow ("Leave store" adds the refill, the first receive and done take it out); a poll with the same step leaves the list alone; a refill the list doesn't have, or no list, changes nothing. The run screen does this for its poll and for the "Leave store" and "Leave station" answers, before the list's refetch.
+- Step 9: the first start of an app run asks once, before the service starts, and "Don't allow" still starts it; the next start in the same run asks nothing; a fresh start asks again. No question when allowed, when Android no longer lets the app ask, below Android 13 (not even a check) or when the check fails: it starts every time. Answered off screen, it waits and starts when the app is back on screen; answered on screen, it starts at once; a run that ended while the question was up starts nothing.
+- Step 10: on Android 8.0 nothing starts, nothing is asked and nothing is retried: only the screen shares, and on the road Today's duty row says "Keep this app open while driving."; stopping it stops nothing. Android 8.1 starts it as before.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.14 (positions over HTTP) · Test file: `apps/api/test/unit/ui/mobile-launch-background-location.spec.ts, apps/api/test/unit/ui/mobile-launch-config.spec.ts, apps/api/test/unit/ui/mobile-launch-location-heartbeat.spec.ts`
 
-Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build. Review of the fix (2026-12-11): the server's share answer, the 12-hour limit and the run screen's list (steps 2, 4 and 8).
+Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build. Review of the fix (2026-12-11): the server's share answer, the 12-hour limit and the run screen's list (steps 2, 4 and 8). Launch fixes (2026-12-11): the notification question on Android 13+ and the Android 8.0 fallback (steps 9 and 10).
 
 ### DRV-078 · A position reported over HTTP (the driver app off screen) reaches the office's live map, at most once per 5 seconds
 
@@ -9469,6 +9520,32 @@ Expect:
 Spec: API_CONTRACT §7.2, §7.14 (when to stop); UX_MOBILE §7.2 (Live location) · Test file: `apps/api/test/security/drivers-socket.e2e-spec.ts`
 
 Note: Launch, 2026-12-11. Review of the location fix: only Today could stop the background sharing, from answers it refreshes only while it is on screen, so a refill the shop scanned in (or a trip the office aborted) with the app off screen left the phone sharing, all night after the last job. The phone now stops when the answer says share: false (DRV-077). Dropping the 12-hour limit, the receive check or the trip's status check each fails the test.
+
+### DRV-080 · On Android 8.0 the driver app never shares off screen: Today says to keep the app open, and no notification shows
+
+**P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office)
+
+Before: A staging build of the driver APK with this change on an Android 8.0 phone (for example a Galaxy S7), or on an Android 8.0 (API 26) emulator if no driver has one. The app's location is "While using the app". Kashif is signed in and on duty, with a PLANNED trip for order X1. The office has the Live map open on the staging website. Someone walks the phone at least 300 m (on the emulator: a route in its location controls).
+
+Steps:
+
+1. Tap "Start trip". Read the line under "On duty" on Today, then pull down the notifications.
+2. With the app on screen, move 300 m. Watch Kashif's dot on the office's Live map.
+3. Turn the screen off for 2 minutes while moving, then turn it on and open the app.
+4. Use the phone for a minute: pull down the notifications, open Settings, come back to the app.
+5. Finish the trip (deliver, the customer's OK, back at the store, Finish). Read the duty row again.
+
+Expect:
+
+- Step 1: Today's duty row says "Keep this app open while driving." under "On duty". No "Sharing your location" notification, and nothing is asked.
+- Step 2: the dot moves while the app is on screen.
+- Step 3: with the screen off the dot stops: on Android 8.0 nothing is shared off screen. It moves again within a minute of the app being back on screen.
+- Step 4: the phone works as usual: no "System UI has stopped" message.
+- Step 5: the line goes once the trip is finished.
+
+Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.14 (the socket)
+
+Note: Launch fixes, 2026-12-11. The location notification uses the app's launcher icon (an adaptive icon) as its small icon, and on Android 8.0 (fixed in 8.1) that is a reported cause of a System UI crash that repeats while the notification shows. So on Android 8.0 the app never starts the location service: a driver with such a phone keeps the app open while driving (the office says so at install, DEPLOY_RUNBOOK). Android 8.1 and newer share off screen as in DRV-076. An emulator shows the app's part; only a real phone shows that its System UI stays up.
 
 ## HLD · One-holder rule
 
@@ -17885,7 +17962,7 @@ Built from each case's "Spec" line.
 | §7.11 | Refills | 17 | FND-044, SEC-011, HLD-020, REF-001, REF-002, REF-003, REF-005, REF-006, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-032, REF-033, RHS-016 |
 | §7.12 | Expenses | 23 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, EXP-019, MIG-004 |
 | §7.13 | Settings, audit, admin summary, reports | 26 | FND-002, FND-003, FND-013, FND-029, SEC-012, TOP-003, TOP-027, TOP-028, TOP-032, TOP-039, FEE-022, FEE-024, OFF-002, OFF-003, OFF-008, OFF-009, OFF-010, OFF-011, CNF-021, CNF-045, CAS-002, CAS-020, REF-003, REF-004, DAY-017, RHS-019 |
-| §7.14 | Socket /drivers | 9 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078, DRV-079 |
+| §7.14 | Socket /drivers | 10 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078, DRV-079, DRV-080 |
 | §8.1 | Order | 22 | FEE-001, FEE-003, FEE-009, FEE-011, FEE-013, FEE-016, FEE-019, FEE-020, FEE-021, FEE-023, FEE-026, ORD-001, ORD-011, ORD-014, ORD-015, ORD-017, ORD-019, ASG-002, ASG-004, DRV-007, MIG-006, RHS-005 |
 | §8.2 | Top-up | 8 | TOP-002, TOP-012, TOP-015, TOP-019, TOP-020, TOP-021, TOP-033, RHS-003 |
 | §8.3 | Trip and stop | 9 | FEE-009, ORD-014, ASG-002, ASG-004, ASG-005, ASG-007, ASG-009, ASG-010, DRV-003 |
