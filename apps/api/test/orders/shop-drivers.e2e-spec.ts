@@ -15,7 +15,7 @@
  * Positions are reported over HTTP, as the driver app does; times move with SQL.
  */
 import type { INestApplication } from '@nestjs/common';
-import { CylinderState, FillingOrderStatus, UserRole } from '@prisma/client';
+import { CylinderState, FillingOrderStatus, Prisma, UserRole } from '@prisma/client';
 import type { DistributorDriversDto } from '@smartfleet/shared-types';
 import type { UserActor } from '../../src/common/auth/actor';
 import { DistributorHomeController } from '../../src/modules/distributors/distributors.controller';
@@ -306,6 +306,16 @@ describeDb("launch: the shop's drivers on the road", () => {
     expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => order.distanceM)])).toEqual([[std.DR1.id, null, [null]]]);
     await expectCardsAgree(x1.id, view, std.DR1.id);
     expect(await listed(std.DB)).toEqual([[std.DR2.id, [y1.id], []]]);
+    // The same whatever the database session's time zone: a report written there with now() is read in UTC against
+    // the delivery's UTC time (east of UTC a wrong reading would put it 5 hours later, and show it).
+    for (const zone of ['Asia/Karachi', 'America/New_York']) {
+      const inZone = await getTestPrisma().$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('timezone', ${zone}, true)`;
+        await tx.$executeRaw`UPDATE drivers SET current_location_updated_at = now() WHERE id = ${std.DR1.id}::uuid`;
+        return shopDrivers(tx, std.DA.id);
+      });
+      expect({ zone, drivers: inZone.drivers.map((driver) => [driver.id, driver.position]) }).toEqual({ zone, drivers: [[std.DR1.id, null]] });
+    }
     // ... nor do his reports in the 2 minutes after it: still at the door, then driving off.
     await report(std.DR1, BY_HINA);
     view = await list();
@@ -366,6 +376,51 @@ describeDb("launch: the shop's drivers on the road", () => {
       refusal = (error as { code?: string }).code ?? String(error);
     }
     expect(refusal).toBe('PERMISSION_DENIED');
+  });
+
+  it("SEC-042 another shop's order not delivered, or cancelled on the way, hides the driver's reports from before it ended and from the 2 minutes after", async () => {
+    // [launch review] P4 for the other two ends of an order (the delivery is in the first SEC-042 test).
+    const { std } = f;
+    await f.setBalance(std.DB, 100_000n);
+    await f.extraCylinders(2, std.sizes.kg11_8, 'BG-X', std.DB);
+    const { order: x1 } = await x1OnTheWay(std.DR1, X1_SETS[0]);
+    const positions = async () => {
+      const view = await list();
+      await expectCardsAgree(x1.id, view, std.DR1.id);
+      return view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => order.distanceM)]);
+    };
+    const endedBeforeReport = (orderId: string, end: 'failed' | 'cancelled', seconds: number) => {
+      const at = Prisma.sql`(SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - make_interval(secs => ${seconds}::int)
+                             FROM drivers WHERE id = ${std.DR1.id}::uuid)`;
+      return end === 'failed'
+        ? f.db.$executeRaw`UPDATE orders SET failed_at = ${at} WHERE id = ${orderId}::uuid AND status = 'FAILED'`
+        : f.db.$executeRaw`UPDATE orders SET cancelled_at = ${at} WHERE id = ${orderId}::uuid AND status = 'CANCELLED'`;
+    };
+    for (const [code, end] of [['BG-X-01', 'failed'], ['BG-X-02', 'cancelled']] as const) {
+      // Bilal Gas's order for Hina on DR1's van (its own trip), on the way: his report at Hina's door is hidden.
+      const y = await placeForHina();
+      const { tripId } = await f.assign(y.id, std.DR1);
+      await load(std.DR1, tripId, [code]);
+      await doneLoading(std.DR1, tripId);
+      await report(std.DR1, BY_HINA);
+      expect(await positions()).toEqual([[std.DR1.id, null, [null]]]);
+      // It ends with no new report ("Could not deliver", or Bilal Gas cancels it, nothing refunded): still hidden ...
+      if (end === 'failed') await f.fail(y.id, { reasonCode: 'CUSTOMER_NOT_HOME' }, std.DR1).expect(200);
+      else expect((await f.cancel(y.id, { reasonCode: 'CUSTOMER_CANCELLED' }, std.DB).expect(200)).body.refundedPaisa).toBe('0');
+      expect({ end, positions: await positions() }).toEqual({ end, positions: [[std.DR1.id, null, [null]]] });
+      // ... and so is his report on the road while it ended 100 s before; one 130 s after it shows, with Sana's distance.
+      await report(std.DR1, BACK_ON_THE_ROAD);
+      expect({ end, positions: await positions() }).toEqual({ end, positions: [[std.DR1.id, null, [null]]] });
+      expect(await endedBeforeReport(y.id, end, 100)).toBe(1);
+      expect({ end, positions: await positions() }).toEqual({ end, positions: [[std.DR1.id, null, [null]]] });
+      expect(await endedBeforeReport(y.id, end, 130)).toBe(1);
+      expect({ end, positions: await positions() }).toEqual({
+        end,
+        positions: [[std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [await metresToOrder(std.DR1.id, x1.id)]]],
+      });
+    }
+    const ahmed = seen.get(std.DA.id)!.join('\n');
+    for (const leak of ['Hina', 'BG-', '74.2788', '31.5122']) expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
   });
 
   it("SEC-042 an order put on the way by the old app's tap with nothing loaded never lists its driver, and its card shows no position", async () => {
@@ -458,6 +513,14 @@ describeDb("launch: the shop's drivers on the road", () => {
       [std.DR2.id, [x2.id, x1.id], { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }],
     ]);
     expect(seen.get(std.DA.id)!.join('\n')).not.toContain(std.DR1.id);
+
+    // [launch review] The end of the shop's own order never hides him (P4 counts only another shop's work): X2
+    // delivered, DR2 shows at once with X1.
+    await deliver(std.DR2, second.tripId, x2.id, X2_SET);
+    await report(std.DR2, ON_THE_ROAD);
+    expect((await list()).drivers.map((driver) => [driver.id, driver.orders.map((order) => order.id), driver.position])).toEqual([
+      [std.DR2.id, [x1.id], { ...ON_THE_ROAD, ageSeconds: expect.any(Number) }],
+    ]);
   });
 
   it('ORD-024 the position: 4 decimals, shown for 3 minutes after the report, hidden without a report time; the office keeps the last one', async () => {

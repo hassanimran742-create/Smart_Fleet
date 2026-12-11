@@ -63,6 +63,13 @@ const PICKED_REFILL_SQL = Prisma.join(
   [FillingOrderStatus.ASSIGNED, ...DRIVING_REFILL].map((status) => Prisma.sql`${status}::"FillingOrderStatus"`),
 );
 
+/**
+ * P4's look-back: the last {@link SHOP_POSITION_MAX_AGE_MINUTES} + {@link AFTER_OTHER_SHOP_MINUTES} minutes, in UTC. An
+ * end of other work before it can't be within P4's minutes of a report P1 still counts as fresh, so it changes no
+ * answer; it keeps P4's read on the order indexes. Inline, not a sub-select, so the planner can size it.
+ */
+const P4_SINCE_SQL = Prisma.sql`((now() AT TIME ZONE 'UTC') - make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES + AFTER_OTHER_SHOP_MINUTES}::int))`;
+
 /** One row of {@link shopDrivers}'s statement: the shop, and one job of one listed driver (all null when none). */
 export interface ShopDriverRow {
   code: string | null;
@@ -125,6 +132,21 @@ export async function shopDrivers(db: Db, distributorId: string): Promise<Distri
         AND (x.last_fill IS NULL
              OR x.last_fill > (now() AT TIME ZONE 'UTC') - make_interval(hours => ${SHOP_REFILL_AFTER_FILL_MAX_HOURS}::int))
     ),
+    -- P4's candidates, read once: another distributor's work that ended in the look-back (P4_SINCE_SQL): an order
+    -- delivered, not delivered or cancelled on a driver's trip (status by status, so the order indexes serve; an order
+    -- never leaves those), or a cylinder of a driver's refill received back in its store. All these times are UTC.
+    ended AS MATERIALIZED (
+      SELECT t3.driver_id, GREATEST(o3.delivered_at, o3.failed_at, o3.cancelled_at) AS ended_at
+      FROM orders o3 JOIN trips t3 ON t3.id = o3.trip_id
+      WHERE o3.distributor_id <> ${distributorId}::uuid
+        AND (   (o3.status = 'DELIVERED' AND o3.delivered_at > ${P4_SINCE_SQL})
+             OR (o3.status = 'FAILED' AND o3.failed_at > ${P4_SINCE_SQL})
+             OR (o3.status = 'CANCELLED' AND o3.cancelled_at > ${P4_SINCE_SQL}))
+      UNION ALL
+      SELECT f3.assigned_driver_id, l3.returned_at
+      FROM filling_order_cylinders l3 JOIN filling_orders f3 ON f3.id = l3.filling_order_id
+      WHERE f3.distributor_id <> ${distributorId}::uuid AND l3.returned_at > ${P4_SINCE_SQL}
+    ),
     who AS (
       SELECT d.id AS driver_id, u.name, u.phone, d.current_location AS loc, d.current_location_updated_at AS loc_at,
         ( d.current_location IS NOT NULL
@@ -145,21 +167,12 @@ export async function shopDrivers(db: Db, distributorId: string): Promise<Distri
               AND f2.status IN (${PICKED_REFILL_SQL}) AND f2.picked_up_at IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM filling_order_cylinders l2
                               WHERE l2.filling_order_id = f2.id AND l2.status = 'RETURNED'))
-          -- P4: reported a few minutes after his last work for another distributor ended (all these times are UTC):
-          -- an order of his trips delivered, not delivered or cancelled ...
+          -- P4: reported at least a few minutes after his last work for another distributor ended
           AND NOT EXISTS (
-            SELECT 1 FROM trips t3 JOIN orders o3 ON o3.trip_id = t3.id
-            WHERE t3.driver_id = d.id AND o3.distributor_id <> ${distributorId}::uuid
-              AND GREATEST(o3.delivered_at, o3.failed_at, o3.cancelled_at)
-                  > (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
-                    - make_interval(mins => ${AFTER_OTHER_SHOP_MINUTES}::int))
-          -- ... or a cylinder of his refill received back in its store
-          AND NOT EXISTS (
-            SELECT 1 FROM filling_orders f3 JOIN filling_order_cylinders l3 ON l3.filling_order_id = f3.id
-            WHERE f3.assigned_driver_id = d.id AND f3.distributor_id <> ${distributorId}::uuid
-              AND l3.returned_at
-                  > (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
-                    - make_interval(mins => ${AFTER_OTHER_SHOP_MINUTES}::int))
+            SELECT 1 FROM ended e
+            WHERE e.driver_id = d.id
+              AND e.ended_at > (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
+                               - make_interval(mins => ${AFTER_OTHER_SHOP_MINUTES}::int))
         ) AS shown
       FROM drivers d JOIN users u ON u.id = d.user_id
       WHERE d.id IN (SELECT driver_id FROM jobs)

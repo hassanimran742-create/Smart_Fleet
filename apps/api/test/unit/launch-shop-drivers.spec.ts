@@ -200,7 +200,12 @@ describe('launch the statement never selects a hidden position', () => {
     // Each limit reaches the statement as a parameter, never as a number typed into it.
     expect(sql).toContain('make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES}::int)');
     expect(sql).toContain('make_interval(hours => ${SHOP_REFILL_AFTER_FILL_MAX_HOURS}::int)');
-    expect(sql.match(/make_interval\(mins => \$\{AFTER_OTHER_SHOP_MINUTES\}::int\)/g)?.length).toBe(2);
+    expect(sql.match(/make_interval\(mins => \$\{AFTER_OTHER_SHOP_MINUTES\}::int\)/g)?.length).toBe(1);
+    // P4's candidates are read once, from the last P1 + P4 minutes only: an earlier end can't be within P4 minutes of
+    // a report P1 still counts as fresh, so the window changes no answer and keeps the read to the order indexes.
+    expect(SOURCE).toContain("const P4_SINCE_SQL = Prisma.sql`((now() AT TIME ZONE 'UTC') - make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES + AFTER_OTHER_SHOP_MINUTES}::int))`;");
+    expect(sql.match(/\$\{P4_SINCE_SQL\}/g)?.length).toBe(4);
+    expect(sql).toContain('ended AS MATERIALIZED (');
     // [launch review] The 12 hours bound only the shop's own listing (an order on the way, a refill picked up), never
     // the hiding: another shop's work hides his position however long it has been going on (P3 fails closed).
     expect(sql.match(/make_interval\(hours => \$\{RUN_SHARING_MAX_HOURS\}::int\)/g)?.length).toBe(2);
