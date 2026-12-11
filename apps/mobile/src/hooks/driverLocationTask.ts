@@ -21,6 +21,7 @@ import { BACKGROUND_FIX_INTERVAL_MS, createSendPolicy, endsBackgroundSharing, ne
  *   screen keeps it in the background (Android 10+). The driver is never asked for "Allow all the time".
  *   [launch] Android 13+ shows the notification only with the notification permission: the first start in
  *   an app run asks for it (`askNotificationsOnce`); "Don't allow" hides the notification, never the sharing.
+ *   Android 8.0 never runs the service (`SCREEN_ONLY_ANDROID`): only the screen shares there.
  * - **When:** only while Today says so (`useBackgroundLocation`): on duty AND a trip in progress or a refill
  *   run on the road, for at most 12 hours from the run's start. It stops when Today sees that end, when the
  *   driver goes off duty, on sign-out (the session store empties: a refused renewal ends the session too), when
@@ -53,8 +54,9 @@ export const DRIVER_LOCATION_TASK = 'smartfleet-driver-location';
  * `off`: not sharing in the background. `on`: the service runs. `waiting`: wanted, but the permission is
  * missing, the phone's location is off, or the app went off screen before it could start (it starts the next
  * time the app is on screen). `failed`: Android refused to start it twice: only the screen shares.
+ * [launch] `screenOnly`: wanted, on Android 8.0, where it never starts: only the screen shares.
  */
-export type BackgroundSharing = 'off' | 'on' | 'waiting' | 'failed';
+export type BackgroundSharing = 'off' | 'on' | 'waiting' | 'failed' | 'screenOnly';
 
 const useBackgroundStore = create<{ sharing: BackgroundSharing }>(() => ({ sharing: 'off' }));
 
@@ -75,6 +77,14 @@ export function backgroundOwnsSending(): boolean {
 
 /** A start Android refused while the app was on screen is tried once more after this. */
 const START_RETRY_MS = 3_000;
+
+/**
+ * [launch] Android 8.0 (API 26): the service is never started. Its notification uses the app's adaptive
+ * launcher icon as its small icon (expo-location 17), and on 8.0 (fixed in 8.1) that can crash the phone's
+ * System UI again and again while it shows. There only the screen shares (useLiveLocation), and Today says
+ * "Keep this app open while driving." Android 8.1 and newer are unchanged.
+ */
+const SCREEN_ONLY_ANDROID = Platform.OS === 'android' && Platform.Version === 26;
 
 type NotificationsModule = typeof import('expo-notifications');
 
@@ -142,6 +152,8 @@ async function stopUpdates(): Promise<void> {
 }
 
 async function startUpdates(): Promise<void> {
+  // [launch] Android 8.0: never started, never retried; the screen shares.
+  if (SCREEN_ONLY_ANDROID) return setSharing('screenOnly');
   if (backgroundOwnsSending() && (await isRegistered())) return;
   const permission = await Location.getForegroundPermissionsAsync().catch(() => null);
   if (!permission?.granted) return setSharing('waiting');

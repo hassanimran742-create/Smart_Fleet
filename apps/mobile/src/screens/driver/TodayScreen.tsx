@@ -246,7 +246,8 @@ function RefillSummaryLine({ summary }: { summary: RefillSummary }) {
  * On duty / off duty, which turns live location on and off. The whole 72 dp row is the switch's
  * target. A second line shows only when something is wrong: the permission, the phone's location,
  * "Location paused" (the "No connection" banner above has Try again), or [launch] on the road when
- * Android refused the background sharing ("Keep this app open while driving.").
+ * Android refused the background sharing, or on Android 8.0, which never runs it ("Keep this app open while
+ * driving.").
  */
 function DutyRow({ onDuty, onTheRoad, onChange }: { onDuty: boolean; onTheRoad: boolean; onChange: (next: boolean) => void }) {
   const { t } = useTranslation();
@@ -257,7 +258,7 @@ function DutyRow({ onDuty, onTheRoad, onChange }: { onDuty: boolean; onTheRoad: 
   if (onDuty && status.permission === 'denied') problem = t('driver.location.noPermission');
   else if (onDuty && status.permission === 'unavailable') problem = t('driver.location.unavailable');
   else if (onDuty && paused) problem = t('driver.location.paused');
-  else if (onDuty && onTheRoad && background === 'failed') problem = t('driver.location.backgroundFailed');
+  else if (onDuty && onTheRoad && (background === 'failed' || background === 'screenOnly')) problem = t('driver.location.backgroundFailed');
   const blocked = onDuty && (status.permission === 'denied' || status.permission === 'unavailable');
   const label = onDuty ? t('driver.location.onDuty') : t('driver.location.offDuty');
 

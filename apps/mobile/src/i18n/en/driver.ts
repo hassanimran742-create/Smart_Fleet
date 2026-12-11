@@ -40,8 +40,8 @@ export const driver = {
     unavailable: 'Phone location is off. Turn it on.',
     openSettings: 'Open settings',
     /**
-     * [launch] Android refused to share the location in the background during a trip
-     * (hooks/driverLocationTask.ts): only the screen shares it now.
+     * [launch] Android refused to share the location in the background during a trip, or the phone is on
+     * Android 8.0, where it never does (hooks/driverLocationTask.ts): only the screen shares it now.
      */
     backgroundFailed: 'Keep this app open while driving.',
     /**

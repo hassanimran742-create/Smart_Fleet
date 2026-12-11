@@ -7,7 +7,8 @@
  * The rules have no native import and run here as they are. The wiring runs too, with the native modules
  * standing in (expo-location's foreground service, expo-task-manager, expo-notifications' permission, the secure
  * store, AppState, the Android version) and an axios adapter as the server; how Today, useLiveLocation and
- * index.js use it is read from the source (the phone has no test runner). The real phone steps are DRV-076.
+ * index.js use it is read from the source (the phone has no test runner). The real phone steps are DRV-076
+ * ([launch] DRV-080 on Android 8.0).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -661,6 +662,39 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
     await Promise.all([started, stopped]);
     expect({ starts: mockNative.starts.length, state: ended.task.backgroundSharingState() }).toEqual({ starts: 0, state: 'off' });
   });
+
+  it('DRV-077 Android 8.0 never starts the service: only the screen shares, Today says "Keep this app open while driving.", nothing is retried', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    mockNative.androidVersion = 26;
+    mockNative.notificationsGranted = false;
+    const app = await load();
+    await app.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts.length, state: app.task.backgroundSharingState(), owns: app.task.backgroundOwnsSending() }).toEqual({
+      starts: 0,
+      state: 'screenOnly',
+      owns: false,
+    });
+    // No retry, no question, also when the app comes back on screen or Today asks again.
+    await jest.advanceTimersByTimeAsync(10_000);
+    comeBack('background');
+    comeBack('active');
+    await new Promise((resolve) => setImmediate(resolve));
+    await app.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts.length, checks: mockNative.notificationChecks, state: app.task.backgroundSharingState() }).toEqual({
+      starts: 0,
+      checks: 0,
+      state: 'screenOnly',
+    });
+    // The run ends: off, with nothing to stop.
+    await app.task.setBackgroundSharing(false);
+    expect({ stops: mockNative.stops, state: app.task.backgroundSharingState() }).toEqual({ stops: 0, state: 'off' });
+
+    // Android 8.1 is unchanged: the service starts.
+    mockNative.androidVersion = 27;
+    const newer = await load();
+    await newer.task.setBackgroundSharing(true);
+    expect({ starts: mockNative.starts.length, state: newer.task.backgroundSharingState() }).toEqual({ starts: 1, state: 'on' });
+  });
 });
 
 describe("DRV-077 the refill run screen keeps Today's list up to date (refillModel.ts putRefillInList, RefillRunScreen.tsx)", () => {
@@ -762,6 +796,12 @@ describe('DRV-077 how the app wires it (read from the source)', () => {
     const hook = task.slice(task.indexOf('export function useBackgroundLocation'));
     expect(hook).toContain("const key = runs === null ? null : runs.join(' ');");
     expect(hook).toMatch(/useEffect\(\(\) => \{\n\s+if \(key === null \|\| !IS_DRIVER_APP\) return;\n\s+void setBackgroundSharing\(key !== '' && signedIn\);\n\s+\}, \[key, signedIn\]\);/);
+  });
+
+  it('DRV-077 on the road with only the screen sharing (Android refused twice, or Android 8.0), the duty row says "Keep this app open while driving."', () => {
+    expect(today).toContain(
+      "else if (onDuty && onTheRoad && (background === 'failed' || background === 'screenOnly')) problem = t('driver.location.backgroundFailed');",
+    );
   });
 
   it('DRV-077 one sender: while it runs, useLiveLocation sends no watch report and no heartbeat; off screen its watch rests', () => {
