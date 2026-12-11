@@ -4,11 +4,13 @@
  * (apps/api/src/modules/orders/shop-drivers.ts).
  *
  * - SEC-042: a shop sees only the drivers out with its own orders or refills, with only its own rows, and no
- *   position while the driver also works for another shop; the order card agrees; only the shop itself may ask.
+ *   position while the driver also works for another shop, however long it lasts, nor one he reported during that
+ *   work or in the 2 minutes after it ended; the order card agrees; only the shop itself may ask.
  * - ORD-024: an order's driver shows from "Done loading" until the order is delivered, not delivered or cancelled
  *   (12 hours at most), with a position only when it is fresh (3 minutes) and was reported after loading began.
  * - REF-035: a refill's driver shows from "Leave store" until the store receives the first cylinder back, 12 hours
- *   at most and 2 hours after the last fill.
+ *   at most and 2 hours after the last fill; another shop's refill on his van hides his position from its first
+ *   pickup until 2 minutes after its store's last receive.
  *
  * Positions are reported over HTTP, as the driver app does; times move with SQL.
  */
@@ -246,6 +248,13 @@ describeDb("launch: the shop's drivers on the road", () => {
     const y2 = await placeForHina();
     const y2Trip = await f.assign(y2.id, std.DR1);
     expect(y2Trip.tripId).not.toBe(tripId);
+    // [launch review] Only assigned (Bilal Gas's trip PLANNED, nothing tapped or scanned for it yet): Ahmed Gas still
+    // sees him. Hiding him from the assignment would blank the shop's map for as long as another shop's order merely
+    // waits for him (ADR-29: until his first tap or scan for another shop, his dot may still show).
+    await report(std.DR1, BACK_ON_THE_ROAD);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
     await load(std.DR1, y2Trip.tripId, ['BG-X-02']);
     await report(std.DR1, AT_BILAL_STORE);
     view = await list();
@@ -278,10 +287,39 @@ describeDb("launch: the shop's drivers on the road", () => {
     ]);
     await expectCardsAgree(y2.id, both, std.DR1.id, std.DB);
 
-    // Y2 delivered (Bilal Gas's trip stays open, with no open order): Ahmed Gas sees him again at his next report,
-    // and Bilal Gas no longer lists him.
+    // [launch review] However long ago Bilal Gas's trip started, it hides him while its order is open: 13 hours, more
+    // than the 12 that end a shop's own listing (P3 fails closed).
+    await f.db.$executeRaw`UPDATE trips SET started_at = started_at - interval '13 hours' WHERE id = ${y2Trip.tripId}::uuid`;
+    await report(std.DR1, BY_HINA);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, null]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+
+    // [launch review] Y2 delivered (Bilal Gas's trip stays open, with no open order), with no new report: his last
+    // report, at Hina's door, never shows to Ahmed Gas, on the list or the card (P4) ...
     await deliver(std.DR1, y2Trip.tripId, y2.id, ['BG-X-02']);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => order.distanceM)])).toEqual([[std.DR1.id, null, [null]]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+    expect(await listed(std.DB)).toEqual([[std.DR2.id, [y1.id], []]]);
+    // ... nor do his reports in the 2 minutes after it: still at the door, then driving off.
+    await report(std.DR1, BY_HINA);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, null]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
     await report(std.DR1, BACK_ON_THE_ROAD);
+    const deliveredBeforeReport = (seconds: number) => f.db.$executeRaw`
+      UPDATE orders
+      SET delivered_at = (SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - make_interval(secs => ${seconds}::int)
+                          FROM drivers WHERE id = ${std.DR1.id}::uuid)
+      WHERE id = ${y2.id}::uuid`;
+    await deliveredBeforeReport(100);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, null]]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+
+    // A report 2 minutes or more after the delivery: Ahmed Gas sees him again, and Bilal Gas no longer lists him.
+    await deliveredBeforeReport(130);
     view = await list();
     expect(view.drivers).toEqual([
       {
@@ -579,6 +617,17 @@ describeDb("launch: the shop's drivers on the road", () => {
       },
     ]);
     expect(Object.keys(view.drivers[0].refills[0]).sort()).toEqual(['distanceM', 'id', 'shortCode', 'stage']);
+    const positions = async () => (await list()).drivers.map((driver) => [driver.id, driver.position]);
+
+    // [launch review] A report from before the refill's first pickup never shows, however fresh (P2): the refill was
+    // asked for 10 minutes before, and his report came 30 s before the pickup (under 3 minutes ago).
+    await f.db.$executeRaw`UPDATE filling_orders SET created_at = created_at - interval '10 minutes' WHERE id = ${refill.id}::uuid`;
+    await f.db.$executeRaw`
+      UPDATE drivers SET current_location_updated_at = (SELECT picked_up_at - interval '30 seconds' FROM filling_orders WHERE id = ${refill.id}::uuid)
+      WHERE id = ${std.DR1.id}::uuid`;
+    expect((await list()).drivers.map((driver) => [driver.id, driver.position, driver.refills.map((line) => line.distanceM)])).toEqual([[std.DR1.id, null, [null]]]);
+    await report(std.DR1, ON_THE_ROAD);
+    expect(await positions()).toEqual([[std.DR1.id, { ...ON_THE_ROAD, ageSeconds: expect.any(Number) }]]);
     const stage = async () => (await list()).drivers.flatMap((driver) => driver.refills.map((line) => line.stage));
 
     // At the station from the first fill; coming back after "Leave station".
@@ -602,17 +651,51 @@ describeDb("launch: the shop's drivers on the road", () => {
       [std.DR2.id, [['BG-R001', 'PICKED_UP']]],
     ]);
 
-    // DR1 picks up a Bilal Gas refill in Bilal Gas's store while Ahmed Gas's is still on his van: no position for
-    // Ahmed Gas, which keeps only its own refill.
-    const second = await pickedUpRefill(std.DB, std.DR1);
+    // DR1 is given a Bilal Gas refill while Ahmed Gas's is still on his van. [launch review] Only assigned (nothing
+    // picked up for it yet): Ahmed Gas still sees him (ADR-29: until his first tap or scan for another shop) ...
+    const second = {
+      empties: await registerCylinders({ distributor: std.DB, cylinderTypeId: std.sizes.kg11_8, count: 2, state: CylinderState.EMPTY }),
+      refill: await createRefill({ distributor: std.DB, cylinderTypeId: std.sizes.kg11_8, requestedCount: 2, assignTo: std.DR1 }),
+    };
+    await report(std.DR1, BACK_ON_THE_ROAD);
+    expect(await positions()).toEqual([[std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }]]);
+    // ... from its first pickup in Bilal Gas's store, no position for Ahmed Gas, which keeps only its own refill ...
+    await pickUpForRefill({ refill: second.refill, driver: std.DR1, cylinders: second.empties });
     await report(std.DR1, AT_BILAL_STORE);
     expect((await list()).drivers).toEqual([
       { id: std.DR1.id, name: 'Kashif', phone: STANDARD_PHONES.DR1, position: null, orders: [], refills: [{ id: refill.id, shortCode: 'AG-R001', stage: 'COMING_BACK', distanceM: null }] },
     ]);
-    // Bilal Gas's store receives one of those cylinders back: that refill is back at its store, so Ahmed Gas sees
-    // him again at his next report.
+    // ... [launch review] nor on the road, at the station or coming back with it, however long ago it was picked up
+    // (13 hours: P3 fails closed).
+    await advanceRefill(second.refill, FillingOrderStatus.EMPTIES_PICKED);
+    await report(std.DR1, BY_HINA);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+    await fillForRefill({ refill: second.refill, driver: std.DR1, cylinders: second.empties });
+    await report(std.DR1, BY_HINA);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+    await advanceRefill(second.refill, FillingOrderStatus.FILLED);
+    await report(std.DR1, BY_HINA);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+    await f.db.$executeRaw`UPDATE filling_orders SET picked_up_at = picked_up_at - interval '13 hours' WHERE id = ${second.refill.id}::uuid`;
+    await report(std.DR1, AT_BILAL_STORE);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+
+    // [launch review] Bilal Gas's store receives one of those cylinders back, with no new report: his last report, at
+    // that store, never shows (P4); nor do his reports in the 2 minutes after the receive, while he unloads there.
     await receiveForRefill({ refill: second.refill, shop: std.DB, cylinders: [second.empties[0]] });
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+    await report(std.DR1, AT_BILAL_STORE);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
     await report(std.DR1, BACK_ON_THE_ROAD);
+    const receivedBeforeReport = (seconds: number) => f.db.$executeRaw`
+      UPDATE filling_order_cylinders
+      SET returned_at = (SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - make_interval(secs => ${seconds}::int)
+                         FROM drivers WHERE id = ${std.DR1.id}::uuid)
+      WHERE filling_order_id = ${second.refill.id}::uuid AND status = 'RETURNED'`;
+    await receivedBeforeReport(100);
+    expect(await positions()).toEqual([[std.DR1.id, null]]);
+    // A report 2 minutes or more after that store's receive: Ahmed Gas sees him again.
+    await receivedBeforeReport(130);
     expect((await list()).drivers.map((driver) => [driver.id, driver.position, driver.refills.map((line) => line.distanceM)])).toEqual([
       [std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [await metresToStore(std.DR1.id, std.DA)]],
     ]);
@@ -622,7 +705,9 @@ describeDb("launch: the shop's drivers on the road", () => {
     expect(await listed()).toEqual([]);
 
     const ahmed = seen.get(std.DA.id)!.join('\n');
-    for (const leak of ['BG-', 'Imran', std.DR2.id, bilal.refill.id, '74.2797', '31.5203', '74.2788']) expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
+    for (const leak of ['BG-', 'Imran', std.DR2.id, bilal.refill.id, second.refill.id, '74.2797', '31.5203', '74.2788', '31.5122']) {
+      expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
+    }
     expect(seen.get(std.DB.id)!.join('\n')).not.toContain('AG-');
   });
 

@@ -22,9 +22,12 @@ import type { Db } from './support/tx';
  *
  * His position (and every distance) is sent only when, in the same statement: P1 his phone reported it in the last
  * {@link SHOP_POSITION_MAX_AGE_MINUTES} minutes; P2 at or after the earliest start of S's listed work on him (an order's
- * first load, else its `on_the_way_at`; a refill's first pickup); P3 he is doing no other distributor's work: (a) no
- * trip of his IN_PROGRESS, started under 12 hours ago, with another distributor's order still ASSIGNED or IN_TRANSIT,
- * (b) no other distributor's refill of his picked up under 12 hours ago (ASSIGNED to FILLED) with no line RETURNED.
+ * first load, else its `on_the_way_at`; a refill's first pickup); P3 he is doing no other distributor's work, however
+ * long it has been going on: (a) no trip of his IN_PROGRESS with another distributor's order still ASSIGNED or
+ * IN_TRANSIT, (b) no other distributor's refill of his picked up (ASSIGNED to FILLED) with no line RETURNED; P4 the
+ * report came at least {@link AFTER_OTHER_SHOP_MINUTES} minutes after his last work for another distributor ended (an
+ * order of his trips delivered, not delivered or cancelled; a cylinder of his refill received back), so a report from
+ * that work, or from its last door or store, never shows once P3 stops hiding it.
  * Otherwise `position` and every `distanceM` are null and the driver stays listed with S's rows. A hidden position is
  * never even selected. Never another shop's work, never a history, never a time of day.
  */
@@ -43,6 +46,15 @@ export const SHOP_POSITION_MAX_AGE_MINUTES = 3;
  */
 export const SHOP_REFILL_AFTER_FILL_MAX_HOURS = 2;
 
+/**
+ * [launch review] P4: a shop is shown a report only if it came at least this long after the driver's last work for
+ * another distributor ended (that shop's order delivered, not delivered or cancelled, or a cylinder of its refill
+ * received back). P3 hides him only while that work is open, and his phone may not report again before the next
+ * poll: without P4 his last report from that work (at that shop's customer's door or its store) would show at once.
+ * The minutes also cover his first reports after it, while he may still be at that door or unloading at that store.
+ */
+export const AFTER_OTHER_SHOP_MINUTES = 2;
+
 /** {@link DRIVING_REFILL} as SQL parameters: the shop's refills on the road. */
 const DRIVING_REFILL_SQL = Prisma.join(DRIVING_REFILL.map((status) => Prisma.sql`${status}::"FillingOrderStatus"`));
 
@@ -59,11 +71,11 @@ export interface ShopDriverRow {
   driver_id: string | null;
   name: string | null;
   phone: string | null;
-  /** The position, already rounded to 4 decimals; null unless P1–P3 hold. */
+  /** The position, already rounded to 4 decimals; null unless P1–P4 hold. */
   lat: number | null;
   lng: number | null;
   age_seconds: number | null;
-  /** Metres to the order's delivery spot or, for a refill, to the store, rounded to 100; null unless P1–P3 hold. */
+  /** Metres to the order's delivery spot or, for a refill, to the store, rounded to 100; null unless P1–P4 hold. */
   distance_m: number | null;
   /** 'ORDER' or 'REFILL'. */
   kind: string | null;
@@ -121,20 +133,33 @@ export async function shopDrivers(db: Db, distributorId: string): Promise<Distri
           -- P2: reported at or after the start of this shop's work on him
           AND (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
               >= (SELECT min(j.began) FROM jobs j WHERE j.driver_id = d.id)
-          -- P3 (a): no trip of his under way with another distributor's open order
+          -- P3 (a): no trip of his under way with another distributor's open order, however long ago it started
           AND NOT EXISTS (
             SELECT 1 FROM trips t2 JOIN orders o2 ON o2.trip_id = t2.id
             WHERE t2.driver_id = d.id AND t2.status = 'IN_PROGRESS'
-              AND t2.started_at > (now() AT TIME ZONE 'UTC') - make_interval(hours => ${RUN_SHARING_MAX_HOURS}::int)
               AND o2.distributor_id <> ${distributorId}::uuid AND o2.status IN ('ASSIGNED', 'IN_TRANSIT'))
-          -- P3 (b): no refill of another distributor picked up and not yet back
+          -- P3 (b): no refill of another distributor picked up and not yet back, however long ago it was picked up
           AND NOT EXISTS (
             SELECT 1 FROM filling_orders f2
             WHERE f2.assigned_driver_id = d.id AND f2.distributor_id <> ${distributorId}::uuid
-              AND f2.status IN (${PICKED_REFILL_SQL})
-              AND f2.picked_up_at > (now() AT TIME ZONE 'UTC') - make_interval(hours => ${RUN_SHARING_MAX_HOURS}::int)
+              AND f2.status IN (${PICKED_REFILL_SQL}) AND f2.picked_up_at IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM filling_order_cylinders l2
                               WHERE l2.filling_order_id = f2.id AND l2.status = 'RETURNED'))
+          -- P4: reported a few minutes after his last work for another distributor ended (all these times are UTC):
+          -- an order of his trips delivered, not delivered or cancelled ...
+          AND NOT EXISTS (
+            SELECT 1 FROM trips t3 JOIN orders o3 ON o3.trip_id = t3.id
+            WHERE t3.driver_id = d.id AND o3.distributor_id <> ${distributorId}::uuid
+              AND GREATEST(o3.delivered_at, o3.failed_at, o3.cancelled_at)
+                  > (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
+                    - make_interval(mins => ${AFTER_OTHER_SHOP_MINUTES}::int))
+          -- ... or a cylinder of his refill received back in its store
+          AND NOT EXISTS (
+            SELECT 1 FROM filling_orders f3 JOIN filling_order_cylinders l3 ON l3.filling_order_id = f3.id
+            WHERE f3.assigned_driver_id = d.id AND f3.distributor_id <> ${distributorId}::uuid
+              AND l3.returned_at
+                  > (d.current_location_updated_at::timestamptz AT TIME ZONE 'UTC')
+                    - make_interval(mins => ${AFTER_OTHER_SHOP_MINUTES}::int))
         ) AS shown
       FROM drivers d JOIN users u ON u.id = d.user_id
       WHERE d.id IN (SELECT driver_id FROM jobs)

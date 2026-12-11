@@ -10,6 +10,7 @@ import * as path from 'path';
 import { AppError } from '../../src/common/errors/app-error';
 import { DRIVING_REFILL, RUN_SHARING_MAX_HOURS } from '../../src/modules/drivers/on-the-road';
 import {
+  AFTER_OTHER_SHOP_MINUTES,
   SHOP_POSITION_MAX_AGE_MINUTES,
   SHOP_REFILL_AFTER_FILL_MAX_HOURS,
   shopPositionForOrder,
@@ -189,15 +190,21 @@ describe('launch the statement never selects a hidden position', () => {
     expect(sql.match(/d\.current_location\b(?!_)/g)?.length).toBe(2);
   });
 
-  it('SEC-042 the limits: 3 minutes fresh, 12 hours on the road (the background sharing\'s), 2 hours after a refill\'s last fill', () => {
-    expect({ SHOP_POSITION_MAX_AGE_MINUTES, RUN_SHARING_MAX_HOURS, SHOP_REFILL_AFTER_FILL_MAX_HOURS }).toEqual({
+  it('SEC-042 the limits: 3 minutes fresh, 12 hours on the road (the background sharing\'s), 2 hours after a refill\'s last fill, 2 minutes after another shop\'s work', () => {
+    expect({ SHOP_POSITION_MAX_AGE_MINUTES, RUN_SHARING_MAX_HOURS, SHOP_REFILL_AFTER_FILL_MAX_HOURS, AFTER_OTHER_SHOP_MINUTES }).toEqual({
       SHOP_POSITION_MAX_AGE_MINUTES: 3,
       RUN_SHARING_MAX_HOURS: 12,
       SHOP_REFILL_AFTER_FILL_MAX_HOURS: 2,
+      AFTER_OTHER_SHOP_MINUTES: 2,
     });
     // Each limit reaches the statement as a parameter, never as a number typed into it.
     expect(sql).toContain('make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES}::int)');
     expect(sql).toContain('make_interval(hours => ${SHOP_REFILL_AFTER_FILL_MAX_HOURS}::int)');
-    expect(sql.match(/make_interval\(hours => \$\{RUN_SHARING_MAX_HOURS\}::int\)/g)?.length).toBe(4);
+    expect(sql.match(/make_interval\(mins => \$\{AFTER_OTHER_SHOP_MINUTES\}::int\)/g)?.length).toBe(2);
+    // [launch review] The 12 hours bound only the shop's own listing (an order on the way, a refill picked up), never
+    // the hiding: another shop's work hides his position however long it has been going on (P3 fails closed).
+    expect(sql.match(/make_interval\(hours => \$\{RUN_SHARING_MAX_HOURS\}::int\)/g)?.length).toBe(2);
+    const who = sql.slice(sql.indexOf('\n    who AS ('), sql.lastIndexOf('\n    SELECT '));
+    expect(who).not.toMatch(/RUN_SHARING_MAX_HOURS|started_at|picked_up_at >/);
   });
 });
