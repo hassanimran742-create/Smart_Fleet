@@ -12,8 +12,9 @@ export const RUN_SHARING_MAX_HOURS = 12;
 /**
  * Refill statuses with the van on the road: from "Leave store" until the store receives a cylinder back (the
  * stages PICKED_UP, AT_STATION and COMING_BACK; one receive scan makes it BACK_AT_STORE, API_CONTRACT §1.4).
+ * [launch] The shop's "Your drivers" lists a refill's driver in the same statuses (orders/shop-drivers.ts).
  */
-const DRIVING_REFILL: FillingOrderStatus[] = [FillingOrderStatus.EMPTIES_PICKED, FillingOrderStatus.AT_STATION, FillingOrderStatus.FILLED];
+export const DRIVING_REFILL: FillingOrderStatus[] = [FillingOrderStatus.EMPTIES_PICKED, FillingOrderStatus.AT_STATION, FillingOrderStatus.FILLED];
 
 /**
  * [launch] Whether the driver is on the road for work, for the driver app's location sharing while it is off

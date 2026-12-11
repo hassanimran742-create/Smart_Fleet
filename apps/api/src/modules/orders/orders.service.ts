@@ -48,6 +48,7 @@ import { boardTabAscending, boardTabWhere, CANCELLED_FAILED_DAYS_BEFORE, listTab
 import { lockOrder, markOrderDeliveredManually, recordVisitShortfalls } from './order-writes';
 import { loadOrdersForPolicy, OrdersFeePolicy, isDeliveryStarted } from './orders-fee.policy';
 import { ORDER_VIEW_INCLUDE, orderShortCode, toOrderDtos, type OrderViewRow } from './orders.mapper';
+import { shopDrivers, shopPositionForOrder } from './shop-drivers';
 import { currentBusinessDays } from './support/business-day';
 import { LOCKING_TX, type Db, type Tx } from './support/tx';
 
@@ -92,14 +93,6 @@ const LEGACY_ALL_LIMIT = 200;
 const BARE_LIST_LIMIT = 100;
 /** How long `POST /orders` waits for the auto-dispatch enqueue before answering without it. */
 const DISPATCH_ENQUEUE_TIMEOUT_MS = 1_500;
-/**
- * [launch C-S3] The oldest driver position a shop's tracking shows. The driver app sends one at most every
- * 15 s once the phone has moved 25 m (useLiveLocation.ts), and, while the app is on screen and connected,
- * a fresh one whenever nothing went out for a minute, even when he stands still (locationHeartbeat.ts).
- * So only a phone that stopped reporting (the app closed or in the background, no signal, location off)
- * drops off the shop's map.
- */
-export const SHOP_POSITION_MAX_AGE_MINUTES = 3;
 
 interface PreparedOrder {
   distributor: { id: string; code: string | null; homeStoreId: string };
@@ -253,11 +246,12 @@ export class OrdersService {
    * distributor gets the driver's position only while the order is on the way on an open trip (the TRACK
    * rule, §1.6): once it is delivered, cancelled or failed, or before it leaves, `driverLocation` is null,
    * so a finished order never shows where its driver is now (he may be at another distributor's
-   * customer). The office sees every driver anyway (`GET /drivers`).
-   * [launch C-S3] The distributor also gets only a fresh position, reported in the last
-   * {@link SHOP_POSITION_MAX_AGE_MINUTES} minutes: when the driver's phone stops reporting (no signal,
-   * the app closed), an old dot would show him where he no longer is, so the card hides instead. The
-   * office still gets the last known position (`GET /drivers` gives its time).
+   * customer). The office sees every driver anyway (`GET /drivers`), so it gets the last known position.
+   * [launch] The distributor's position follows its "Your drivers" rule (`GET /distributor/drivers`,
+   * shop-drivers.ts), so the card and that screen never disagree: this order listed there (from "Done
+   * loading", 12 hours at most), and its driver's position shown there (reported in the last 3 minutes,
+   * `SHOP_POSITION_MAX_AGE_MINUTES`, after the shop's work on his van began, and while he does no other
+   * distributor's work), rounded to 4 decimals; otherwise null.
    */
   async tracking(caller: PolicyCaller, id: string): Promise<OrderTracking> {
     const order = await this.prisma.order.findUnique({
@@ -289,16 +283,13 @@ export class OrdersService {
       !!order.trip &&
       OPEN_TRIP.includes(order.trip.status);
     let driverLocation: { lat: number; lng: number } | null = null;
-    if (order.trip?.driverId && (office || onTheWay)) {
-      // current_location_updated_at is written with the database's now() (drivers.service.ts), so the
-      // age is measured on one clock.
-      const freshOnly = office
-        ? Prisma.empty
-        : Prisma.sql`AND current_location_updated_at > now() - make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES}::int)`;
+    if (office && order.trip?.driverId) {
       const rows = await this.prisma.$queryRaw<Array<{ lat: number; lng: number }>>`
         SELECT ST_Y(current_location) AS lat, ST_X(current_location) AS lng
-        FROM drivers WHERE id = ${order.trip.driverId}::uuid AND current_location IS NOT NULL ${freshOnly}`;
+        FROM drivers WHERE id = ${order.trip.driverId}::uuid AND current_location IS NOT NULL`;
       if (rows[0]) driverLocation = { lat: rows[0].lat, lng: rows[0].lng };
+    } else if (!office && onTheWay) {
+      driverLocation = shopPositionForOrder(await shopDrivers(this.prisma, order.distributorId), order.id);
     }
     const destination = await this.pinOf(this.prisma, id);
     return {

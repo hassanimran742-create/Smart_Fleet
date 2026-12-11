@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import type { DistributorDto, DistributorHomeDto } from '@smartfleet/shared-types';
+import type { DistributorDriversDto, DistributorDto, DistributorHomeDto } from '@smartfleet/shared-types';
 import {
   approveDistributorSchema,
   changeDistributorCodeSchema,
@@ -109,7 +109,10 @@ export class DistributorsController {
   }
 }
 
-/** `GET /distributor/home` (DISTRIBUTOR exact): the shop's home screen in one round trip. */
+/**
+ * The shop's own reads (DISTRIBUTOR exact, the id from the token only): `GET /distributor/home`, the home screen
+ * in one round trip, and [launch] `GET /distributor/drivers`, its drivers on the road ("Your drivers").
+ */
 @Controller('distributor')
 export class DistributorHomeController {
   constructor(private readonly distributors: DistributorsService) {}
@@ -118,5 +121,15 @@ export class DistributorHomeController {
   @Get('home')
   home(@CurrentActor() actor: UserActor): Promise<DistributorHomeDto> {
     return this.distributors.home(ownDistributorId(actor));
+  }
+
+  /**
+   * [launch] The drivers out with this shop's cylinders now (API_CONTRACT §7.3; UX_MOBILE S23). No office bypass:
+   * the office has its own live map of every driver.
+   */
+  @ExactRoles(UserRole.DISTRIBUTOR)
+  @Get('drivers')
+  drivers(@CurrentActor() actor: UserActor): Promise<DistributorDriversDto> {
+    return this.distributors.drivers(ownDistributorId(actor));
   }
 }

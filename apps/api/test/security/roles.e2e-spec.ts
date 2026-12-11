@@ -101,6 +101,7 @@ describeDb('roles and ownership', () => {
       ['get', '/wallet/statement'],
       ['get', '/ledger/balance'],
       ['get', '/distributor/home'],
+      ['get', '/distributor/drivers'],
       ['get', '/distributors/me'],
       ['post', '/filling-orders', { fillingStationId: std.DA.id, cylinderTypeId: std.sizes.kg11_8, requestedCount: 2 }],
       ['post', '/custody/scan', { qrCode: 'AG-C0001', eventType: 'SCAN_OUT', tripId: trip.id }],

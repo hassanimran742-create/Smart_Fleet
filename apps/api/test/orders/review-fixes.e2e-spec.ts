@@ -7,6 +7,7 @@
  * - money-data-06: load scans queued on the store's inventory lot each take one off it.
  * - security-01: GET /orders/:id/tracking gives the shop the driver's position only while on the way.
  * - launch C-S3: ... and only when it was reported in the last 3 minutes (the office sees the last one).
+ *   [launch] Like the shop's "Your drivers" (shop-drivers.e2e-spec.ts, SEC-042), only a report from after loading began.
  * - security-03: a DISTRIBUTOR or DRIVER caller without its profile id is refused (403) at every
  *   scoped site, before anything is read, instead of reading every tenant through an `undefined` filter.
  * - robustness-ops-08: POST /orders answers although the auto-dispatch enqueue never settles.
@@ -169,12 +170,15 @@ describeDb('orders: review fixes', () => {
     });
     expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual({ lat: 31.521, lng: 74.221 });
 
-    // The store stop departs: ON_THE_WAY, TRACK is offered, and the shop sees the driver.
+    // The store stop departs: ON_THE_WAY, TRACK is offered, and the shop sees the driver. [launch] Only a position
+    // he reports after loading began (the shop's drivers rule, SEC-042): the one from the assignment stays hidden.
     await loadX1(std.DR1, tripId, ['AG-C0001', 'AG-C0002', 'AG-C0031']);
     const store = (await f.stops(tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
     await f.as(std.DR1).patch(`/trips/stops/${store.id}/depart`).expect(200);
     const dto = (await f.as(std.DA).get(`/orders/${x1.id}`).expect(200)).body as OrderBody;
     expect({ stage: dto.stage, track: dto.allowedActions.includes('TRACK') }).toEqual({ stage: 'ON_THE_WAY', track: true });
+    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
+    await reportPosition(std.DR1, { lat: 31.521, lng: 74.221 });
     expect((await trackingOf(x1.id)).driverLocation).toEqual({ lat: 31.521, lng: 74.221 });
 
     // Delivered: the driver's position is never shown again, wherever he goes next. From Inc 2 the tap
@@ -221,6 +225,9 @@ describeDb('orders: review fixes', () => {
     await loadX1(std.DR2, second.tripId, ['AG-C0003', 'AG-C0004', 'AG-C0032']);
     const secondStore = (await f.stops(second.tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
     await f.as(std.DR2).patch(`/trips/stops/${secondStore.id}/depart`).expect(200);
+    // [launch] His position from before loading stays hidden; the next one shows (SEC-042).
+    expect((await trackingOf(moved.id)).driverLocation).toBeNull();
+    await reportPosition(std.DR2, { lat: 31.541, lng: 74.241 });
     expect((await trackingOf(moved.id)).driverLocation).toEqual({ lat: 31.541, lng: 74.241 });
   });
 
@@ -237,8 +244,13 @@ describeDb('orders: review fixes', () => {
     const reportedAgo = (seconds: number) =>
       f.db.$executeRaw`UPDATE drivers SET current_location_updated_at = now() - make_interval(secs => ${seconds}::int) WHERE id = ${std.DR1.id}::uuid`;
 
-    // On the way and fresh: both see the driver.
+    // On the way and fresh: both see the driver ([launch] the shop: a report from after loading, SEC-042).
+    await reportPosition(std.DR1, here);
     expect((await trackingOf(x1.id)).driverLocation).toEqual(here);
+    // [launch] X1 loaded and left 10 minutes ago, so a report 2 min 50 s old is still from after loading.
+    await f.db.$executeRaw`
+      UPDATE orders SET load_started_at = load_started_at - interval '10 minutes', on_the_way_at = on_the_way_at - interval '10 minutes'
+      WHERE id = ${x1.id}::uuid`;
     // 2 min 50 s old: still shown to the shop.
     await reportedAgo(170);
     expect((await trackingOf(x1.id)).driverLocation).toEqual(here);

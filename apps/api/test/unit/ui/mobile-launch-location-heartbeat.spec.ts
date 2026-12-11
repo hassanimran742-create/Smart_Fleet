@@ -1,6 +1,6 @@
 /**
  * Launch C-S3 (the driver app's part): the shop's tracking shows only a position reported in the last
- * 3 minutes (orders.service.ts, SHOP_POSITION_MAX_AGE_MINUTES), but the phone's watch reports only after
+ * 3 minutes (orders/shop-drivers.ts, SHOP_POSITION_MAX_AGE_MINUTES), but the phone's watch reports only after
  * it has moved 25 m. So, while the app is on screen and connected, a heartbeat sends a fresh position
  * whenever nothing went out for a minute (apps/mobile/src/hooks/locationHeartbeat.ts), and a driver who
  * stands still stays on the shop's map. In the background, offline or with location off, nothing is sent.
@@ -83,7 +83,7 @@ describe('launch C-S3 the driver app keeps a standing driver on the shop map', (
   });
 
   it("C-S3 the worst gap stays well inside the shop's window, even when a fix times out once", () => {
-    const service = fs.readFileSync(path.join(API_SRC, 'modules', 'orders', 'orders.service.ts'), 'utf8');
+    const service = fs.readFileSync(path.join(API_SRC, 'modules', 'orders', 'shop-drivers.ts'), 'utf8');
     const minutes = Number(/export const SHOP_POSITION_MAX_AGE_MINUTES = (\d+);/.exec(service)?.[1]);
     expect(minutes).toBe(3);
     // A full period, a tick late, one fix given up and the next one slow: still under the window.

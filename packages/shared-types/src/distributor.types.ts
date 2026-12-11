@@ -1,4 +1,6 @@
-import type { IdName, Paisa, UUID } from './common.types';
+import type { GeoPoint, IdName, Paisa, UUID } from './common.types';
+import type { OrderStage } from './order.types';
+import type { RefillStage } from './refill.types';
 import type { AppSeenDto } from './user.types';
 import type { WalletSummary } from './wallet.types';
 
@@ -80,4 +82,37 @@ export interface DistributorHomeDto {
   distributor: { businessName: string; code: string; status: DistributorStatus; storeSet: boolean };
   wallet: WalletSummary;
   orders: { active: number; onTheWay: number; deliveredToday: number };
+}
+
+/**
+ * [launch] `GET /distributor/drivers` (DISTRIBUTOR exact; API_CONTRACT §7.3): the drivers out with this shop's
+ * cylinders now, for the shop app's "Your drivers" (UX_MOBILE S23). Only this shop's orders and refills.
+ */
+export interface DistributorDriversDto {
+  /** The shop's store, for the map's store pin. */
+  store: GeoPoint;
+  /** By name, then id. Empty when no driver is out with this shop's work. */
+  drivers: DistributorDriverDto[];
+}
+
+export interface DistributorDriverDto {
+  id: UUID;
+  name: string;
+  /** E.164, for "Call". */
+  phone: string;
+  /**
+   * Rounded to 4 decimals; only when his phone reported it in the last 3 minutes, after this shop's work on his van
+   * began, and while he isn't doing another shop's work; otherwise null. `ageSeconds` is on the database clock.
+   */
+  position: { lat: number; lng: number; ageSeconds: number } | null;
+  /**
+   * This shop's orders on his van, by `on_the_way_at` then number. Today always stage ON_THE_WAY. `distanceM`: metres
+   * from his position to the order's delivery spot, rounded to 100; null whenever `position` is null.
+   */
+  orders: { id: UUID; shortCode: string; customerName: string; stage: OrderStage; distanceM: number | null }[];
+  /**
+   * This shop's refills on his van, by first pickup then number: PICKED_UP, AT_STATION or COMING_BACK. `distanceM`:
+   * metres from his position to the shop's store, rounded to 100; null whenever `position` is null.
+   */
+  refills: { id: UUID; shortCode: string; stage: RefillStage; distanceM: number | null }[];
 }

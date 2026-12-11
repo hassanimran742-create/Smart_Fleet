@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DistributorStatus, UserRole, UserStatus } from '@prisma/client';
-import { ORDER_LIST_TAB_STATUSES, type DistributorDto, type DistributorHomeDto } from '@smartfleet/shared-types';
+import { ORDER_LIST_TAB_STATUSES, type DistributorDriversDto, type DistributorDto, type DistributorHomeDto } from '@smartfleet/shared-types';
 import { normalizePkPhone } from '@smartfleet/shared-utils';
 import type {
   ApproveDistributorInput,
@@ -19,6 +19,7 @@ import { maskCnic } from '../../common/security/cnic';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { SessionCheckService } from '../auth/session-check.service';
+import { shopDrivers } from '../orders/shop-drivers';
 import { currentBusinessDays } from '../orders/support/business-day';
 import { LOCKING_TX, type Db, type Tx } from '../orders/support/tx';
 import { PricingService } from '../pricing/pricing.service';
@@ -143,6 +144,15 @@ export class DistributorsService {
       wallet,
       orders: { active, onTheWay, deliveredToday },
     };
+  }
+
+  /**
+   * [launch] `GET /distributor/drivers` (DISTRIBUTOR exact): the drivers out with this shop's cylinders now, each
+   * with only this shop's orders and refills, and a position only when the shop may see it (orders/shop-drivers.ts,
+   * the rule the shop's order card follows too). Reads only; nothing is written or audited.
+   */
+  drivers(distributorId: string): Promise<DistributorDriversDto> {
+    return shopDrivers(this.prisma, distributorId);
   }
 
   // ---------- create ----------
