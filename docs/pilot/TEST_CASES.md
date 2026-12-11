@@ -1,6 +1,6 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-12-10 · **Cases:** 723 (P1 327 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-10 · **Cases:** 724 (P1 328 · P2 354 · P3 42) · **Branch:** `pilot/happy-path`
 
 These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
@@ -23,7 +23,7 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
   - [ASG · Assignment and trips](#asg--assignment-and-trips) (17)
   - [EXP · Expenses](#exp--expenses) (19)
   - [OFF · Office website](#off--office-website) (27)
-  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (74)
+  - [DRV · Driver app and runs](#drv--driver-app-and-runs) (75)
   - [HLD · One-holder rule](#hld--one-holder-rule) (29)
   - [CYL · Cylinder identity](#cyl--cylinder-identity) (21)
   - [STR · Store receive](#str--store-receive) (15)
@@ -294,7 +294,7 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [ASG · Assignment and trips](#asg--assignment-and-trips) | 17 | 10 | 7 | 0 | 12 | 5 | 0 |
 | [EXP · Expenses](#exp--expenses) | 19 | 3 | 16 | 0 | 19 | 0 | 0 |
 | [OFF · Office website](#off--office-website) | 27 | 4 | 20 | 3 | 19 | 8 | 0 |
-| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 74 | 35 | 34 | 5 | 9 | 62 | 3 |
+| [DRV · Driver app and runs](#drv--driver-app-and-runs) | 75 | 36 | 34 | 5 | 9 | 62 | 4 |
 | [HLD · One-holder rule](#hld--one-holder-rule) | 29 | 16 | 9 | 4 | 1 | 24 | 4 |
 | [CYL · Cylinder identity](#cyl--cylinder-identity) | 21 | 8 | 10 | 3 | 0 | 21 | 0 |
 | [STR · Store receive](#str--store-receive) | 15 | 7 | 6 | 2 | 0 | 15 | 0 |
@@ -307,20 +307,20 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 37 | 1 | 29 | 7 | 30 | 6 | 1 |
 | [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **723** | **327** | **354** | **42** | **347** | **281** | **95** |
+| **Total** | **724** | **328** | **354** | **42** | **347** | **281** | **96** |
 
 ### Cases by type
 
 | Type | Who runs it | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
 | AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 86 | 20 | 52 | 14 |
-| AUTO-API | Developers and CI: HTTP against a real test database | 469 | 267 | 191 | 11 |
+| AUTO-API | Developers and CI: HTTP against a real test database | 470 | 268 | 191 | 11 |
 | MAN-SHOP | A tester with the shop app on a phone | 61 | 15 | 41 | 5 |
 | MAN-DRIVER | A tester with the driver app on a phone | 32 | 7 | 21 | 4 |
 | MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
 | MAN-OPS | Engineering or operations: bank app, command line, server or database | 11 | 9 | 2 | 0 |
-| **Total** |  | **723** | **327** | **354** | **42** |
+| **Total** |  | **724** | **328** | **354** | **42** |
 
 ### Cases by increment
 
@@ -328,8 +328,8 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 |---|---|---:|---:|---:|---:|
 | Inc 1 | Foundations, money and expenses | 347 | 165 | 164 | 18 |
 | Inc 2 | Driver flow on scans, store receive and customer confirmation | 281 | 107 | 154 | 20 |
-| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 95 | 55 | 36 | 4 |
-| **Total** |  | **723** | **327** | **354** | **42** |
+| Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 96 | 56 | 36 | 4 |
+| **Total** |  | **724** | **328** | **354** | **42** |
 
 ## What changed on 8 Dec 2026
 
@@ -7651,7 +7651,7 @@ Note: Batch 2026-12-08, review. Regression case for the review finding RV-SRV-5 
 
 ## DRV · Driver app and runs
 
-The driver's runs: the Inc 1 stop-gaps, then load, deliver (also fewer than ordered, with a reason, and Undo), take back, could not deliver, typed serials, no signal and finishing a run (Inc 2), and [launch] the location shared with the app off screen during a trip. 74 cases: P1 35 · P2 34 · P3 5.
+The driver's runs: the Inc 1 stop-gaps, then load, deliver (also fewer than ordered, with a reason, and Undo), take back, could not deliver, typed serials, no signal and finishing a run (Inc 2), and [launch] the location shared with the app off screen during a trip or a refill run. 75 cases: P1 36 · P2 34 · P3 5.
 
 ### DRV-001 · Legacy scan route accepts only drivers (no super-admin bypass)
 
@@ -9338,11 +9338,11 @@ Spec: owner decision 2026-12-08 (changes 2b and 8); UX_MOBILE §3.1 (Idempotency
 
 Note: Batch 2026-12-08, review. Regression case for the review finding RV-MOB-3 (CHANGELOG, B1208-REVIEW); its tests are named "DRV-075 RV-MOB-3 …". Before the fix any later read of the same label resent the unsaved one, so a hand-over could go as an Undo, or ALP's cylinder as FAS's.
 
-### DRV-076 · During a trip the driver's position keeps reaching the office and the shop with the app off screen
+### DRV-076 · During a trip or a refill run the driver's position keeps reaching the office and the shop with the app off screen
 
 **P1** · MAN-DRIVER · Inc 2 · Role: DRIVER (DR1 Kashif), SUPER_ADMIN (office), DISTRIBUTOR (DA)
 
-Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8 or 9) if any. On each: the app's location is "While using the app" and "Precise", notifications are allowed, and the app's battery setting is the phone's default until step 7. Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m.
+Before: A staging build of the driver APK with this change (against staging.smartfleetpk.com) on two real Android phones if possible: one Android 14 or newer and one Android 10 to 13; also the oldest phone a driver has (Android 8 or 9) if any. On each: the app's location is "While using the app" and "Precise", notifications are allowed, and the app's battery setting is the phone's default until step 7. Kashif is signed in and on duty, with a PLANNED trip for order X1 (DA's customer). The office has the Live map open on the staging website; DA has X1 open in a staging shop app (its "on the way" card). Someone walks or drives the phone at least 300 m. For steps 14 to 16: two refills of DA's assigned to Kashif (R1 and R2, two empty cylinders each, in DA's store), the filling station to drive to, and someone at DA's store with the shop app to scan them in.
 
 Steps:
 
@@ -9359,6 +9359,9 @@ Steps:
 11. Start another trip. On Today, switch On duty off; then on again. Then sign out (the menu → Sign out) while that trip is in progress.
 12. In Android Settings → Apps → LPG Management Driver → Permissions → Location, look at the choices.
 13. During a trip, from a computer: adb shell dumpsys activity services com.smartfleet.driver (look for LocationTaskService). Again after the trip is finished.
+14. Refill R1: pick up its two empties, tap "Leave store" and at once press the power button. Drive towards the filling station for 2 minutes, then turn the screen on.
+15. Fill R1 at the station, tap "Leave station" and drive back to DA's store with the screen off (the app in the background). DA scans one of R1's cylinders in. Wait 2 minutes, then pull down the notifications and open the app.
+16. Run R2 the same way, but at DA's store keep the app open on R2's Unload step while DA scans its first cylinder in.
 
 Expect:
 
@@ -9375,40 +9378,45 @@ Expect:
 - Step 11: Off duty: the notification goes at once and the dot stops. On duty again (the trip still in progress): it comes back. Sign out: it goes and the dot stops.
 - Step 12: "Allow only while using the app" is chosen; "Allow all the time" is not offered.
 - Step 13: during the trip LocationTaskService shows isForeground=true with foregroundServiceType location (0x00000008). After it, the service is no longer in the foreground: isForeground=false, and no "Sharing your location" notification. It may still be listed, bound to the app (expo-location never unbinds it): that is expected, not a failure.
+- Step 14: the notification is there when the screen comes on, and Kashif's dot moved during the 2 minutes: the first leg is shared even when the phone goes in the pocket right after "Leave store".
+- Step 15: the notification goes within about a minute of DA's scan (the next report's answer says the work is over; this needs the "Unrestricted" battery setting of step 7, else it may take as long as Doze holds the reports), and the dot stops. It doesn't come back when the app is opened.
+- Step 16: the notification goes within about 5 seconds of DA's scan, when the screen shows the first cylinder unloaded.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.6 (GET /orders/:id/tracking), §7.14 (positions over HTTP)
 
-Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits.
+Note: Launch, 2026-12-11. Owner decision 2026-12-11: fix the driver's location while the app is off screen. Before, the office saw a driver move only while the driver app was open: the dot froze during Google Maps' directions, calls, WhatsApp and with the screen off, and the shop's card hid. Also note the app's battery use after a trip day (Android Settings → Battery): Balanced accuracy is used off screen, so a few percent an hour is expected. A real phone is needed: emulators don't show the brand's background limits. Steps 14 to 16 (review of the fix, 2026-12-11): a refill's first leg is shared even when the phone goes in the pocket at once, and the sharing ends when the shop scans the refill in, with the app off screen or on its Unload step.
 
 ### DRV-077 · The background sharing starts only on duty and on the road, sends through the API with the app's session, and stops by itself
 
 **P1** · AUTO-UNIT · Inc 2 · Role: DRIVER (driver app logic)
 
-Before: The driver app's backgroundLocationPolicy.ts as it is, and driverLocationTask.ts with expo-location, expo-task-manager, the secure store and AppState standing in, an axios adapter as the server and a stand-in clock. app.config.ts loaded for each app.
+Before: The driver app's backgroundLocationPolicy.ts as it is, and driverLocationTask.ts with expo-location, expo-task-manager, the secure store and AppState standing in, an axios adapter as the server and a stand-in clock. app.config.ts loaded for each app. refillModel.ts with a React Query client standing in for Today's cache.
 
 Steps:
 
 1. Feed the rules positions every 15 s: standing still for 20 minutes; driving at 30 km/h; a 20 m and a 26 m move; a position over a minute old; a report that failed.
-2. Ask whether to share for: off duty; on duty with a trip in progress; with no trip and each refill stage; before Today's answers have loaded.
+2. Ask which runs to share for: off duty; on duty with a trip in progress; with no trip and each refill stage; before Today's answers have loaded; a trip or a refill that started 13 hours ago.
 3. Start it in the driver app and in the shop app; deliver positions to the task.
-4. Answer the reports with no network, 503, 404, and 401 with a refused renewal; sign out.
+4. Answer the reports with no network, 503, 404, and 401 with a refused renewal; sign out. Then answer them with no share, share true, and share false with the app off screen; come back on screen; then Today shows another run.
 5. Deliver positions to a fresh start of the app (Today not open yet), with the updates left registered.
 6. Start it without the permission, with the phone's location off, with the app off screen; then come back on screen. Make Android refuse the start once, then twice.
 7. Load app.config.ts for the driver and the shop app and run its manifest change.
+8. Put refills the server sent into Today's cached refills list as the refill run screen does: "Leave store" answered, a new step at the station, a poll with the same step, the shop's first receive, done, a refill the list doesn't have, and no list at all.
 
 Expect:
 
 - Step 1: standing: a report at least every 75 s; driving: every position, 15 s apart; never two within 10 s; 20 m waits for the minute, 26 m goes at once; an old position never goes; after a failed report the next position goes.
-- Step 2: only on duty AND (a trip in progress, or a refill picked up, at the station or coming back); nothing is started or stopped before the answers are known.
+- Step 2: only on duty AND (a trip in progress, or a refill picked up, at the station or coming back), each run with its own key; a run that started 12 hours ago or more doesn't count (the server's limit is the same); nothing is started or stopped before the answers are known.
 - Step 3: the driver app defines the task when the bundle loads (index.js, before the app) and starts expo-location's foreground service with Balanced accuracy, every 15 s, no distance filter, the notification "Sharing your location" · "Only while you are on a delivery." and killServiceOnDestroy false; the shop app defines and starts nothing. Each due position is PATCH /drivers/drv-7/location with the session's Bearer token, X-App-Variant driver and X-App-Version 1.0.0.
-- Step 4: no network and 503 keep it running and the next position is sent; 404 stops it; the refused renewal signs out and stops it; sign-out stops it.
+- Step 4: no network and 503 keep it running and the next position is sent; 404 stops it; the refused renewal signs out and stops it; sign-out stops it. No share and share true keep it; share false stops it with the app off screen; a position after that is never sent, and coming back on screen doesn't start it again; another run does.
 - Step 5: nothing is sent and the updates are stopped; Today then starts them again.
 - Step 6: it waits and starts when the app is back on screen with the permission and location; one refusal is tried again after 3 s; two leave Today's duty row saying "Keep this app open while driving." Meanwhile useLiveLocation's socket sends no position while the service runs, and its watch rests off screen. No screen asks for "Allow all the time".
 - Step 7: the driver app has FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION and declares expo-location's LocationTaskService with foregroundServiceType location (as the library does); the shop app blocks both permissions and removes the service; both block ACCESS_BACKGROUND_LOCATION.
+- Step 8: a new step goes into the list at once with the list's time kept, and Today's runs follow ("Leave store" adds the refill, the first receive and done take it out); a poll with the same step leaves the list alone; a refill the list doesn't have, or no list, changes nothing. The run screen does this for its poll and for the "Leave store" and "Leave station" answers, before the list's refetch.
 
 Spec: owner decision 2026-12-11; UX_MOBILE §7.2 (Live location); API_CONTRACT §7.14 (positions over HTTP) · Test file: `apps/api/test/unit/ui/mobile-launch-background-location.spec.ts, apps/api/test/unit/ui/mobile-launch-config.spec.ts, apps/api/test/unit/ui/mobile-launch-location-heartbeat.spec.ts`
 
-Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build.
+Note: Launch, 2026-12-11. The phone has no test runner: the rules run as they are, the wiring with the native modules standing in, and Today, useLiveLocation and index.js are read from the source. The real phone is DRV-076; the APK's merged manifest is checked with aapt2 after a build. Review of the fix (2026-12-11): the server's share answer, the 12-hour limit and the run screen's list (steps 2, 4 and 8).
 
 ### DRV-078 · A position reported over HTTP (the driver app off screen) reaches the office's live map, at most once per 5 seconds
 
@@ -9435,6 +9443,32 @@ Expect:
 Spec: API_CONTRACT §7.2, §7.14 (positions over HTTP); UX_MOBILE §7.2 (Live location) · Test file: `apps/api/test/security/drivers-socket.e2e-spec.ts`
 
 Note: Launch, 2026-12-11. Before, PATCH /drivers/:id/location only stored the position: the office's live map hears only the socket, so the driver app's background reports (DRV-076, DRV-077) would have moved the shop's card and GET /drivers but not the office's dot. The test fails without the relay.
+
+### DRV-079 · The answer to a position over HTTP says whether the driver is still on the road, for 12 hours at most
+
+**P1** · AUTO-API · Inc 3 · Role: DRIVER (DR1 Kashif, DR2), DISTRIBUTOR (DA)
+
+Before: Standard test data; DR1 Kashif has no trip and no refill. Two empty 11.8 kg cylinders in DA's store and a refill of DA's for them assigned to DR1; one more empty cylinder for a second refill.
+
+Steps:
+
+1. As DR1, PATCH /api/v1/drivers/{DR1}/location { lat: 31.52, lng: 74.22 }.
+2. Give DR1 a trip IN_PROGRESS. Report as DR1, then as DR2.
+3. Set the trip's start 11 hours back and report; 13 hours back and report. Then make the trip COMPLETED and report; then ABORTED and report.
+4. DR1 picks up the refill's two cylinders (still in the store): report. "Leave store": report. A fill at the station: report. "Leave station": report, then report as DR2. DA receives one cylinder back: report.
+5. A second refill of DR1's, picked up and coming back, its first pickup 13 hours ago: report. Its first pickup 11 hours ago: report.
+
+Expect:
+
+- Step 1: 200 { ok: true, zoneId: North, share: false }.
+- Step 2: DR1 share true; DR2 share false.
+- Step 3: 11 hours: true; 13 hours: false; COMPLETED: false; ABORTED: false.
+- Step 4: picking up: false; after "Leave store", at the station and after "Leave station": true; DR2: false; after the first receive: false.
+- Step 5: 13 hours: false; 11 hours: true.
+
+Spec: API_CONTRACT §7.2, §7.14 (when to stop); UX_MOBILE §7.2 (Live location) · Test file: `apps/api/test/security/drivers-socket.e2e-spec.ts`
+
+Note: Launch, 2026-12-11. Review of the location fix: only Today could stop the background sharing, from answers it refreshes only while it is on screen, so a refill the shop scanned in (or a trip the office aborted) with the app off screen left the phone sharing, all night after the last job. The phone now stops when the answer says share: false (DRV-077). Dropping the 12-hour limit, the receive check or the trip's status check each fails the test.
 
 ## HLD · One-holder rule
 
@@ -17839,7 +17873,7 @@ Built from each case's "Spec" line.
 | §6 | Settings registry | 54 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, SEC-040, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
 | §7 | Increment 1 endpoints | 1 | ORD-011 |
 | §7.1 | App and auth | 19 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, SEC-040, OFF-001, SET-001, UXQ-013, UXQ-015 |
-| §7.2 | Safety table for existing routes | 50 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, DRV-078, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
+| §7.2 | Safety table for existing routes | 51 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, DRV-078, DRV-079, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
 | §7.3 | Distributors and their one store | 15 | FND-031, SEC-003, SEC-011, WAL-001, WAL-002, OFF-004, OFF-005, OFF-006, OFF-007, OFF-013, OFF-014, OFF-017, OFF-020, CYL-001, SET-005 |
 | §7.4 | Customers | 25 | FND-031, SEC-011, PRC-005, PRC-009, CUS-001, CUS-002, CUS-003, CUS-005, CUS-006, CUS-007, CUS-008, CUS-009, CUS-010, CUS-012, CUS-014, CUS-015, CUS-016, CUS-017, ORD-016, MSG-011, MSG-013, SET-006, SET-012, MIG-005, RHS-004 |
 | §7.5 | Delivery prices and quotes | 29 | FND-002, PRC-001, PRC-002, PRC-003, PRC-004, PRC-005, PRC-006, PRC-007, PRC-008, PRC-009, PRC-010, PRC-013, PRC-016, PRC-020, PRC-021, FEE-007, FEE-008, CUS-001, CUS-004, CUS-005, CUS-006, CUS-007, ORD-001, ORD-002, ORD-003, SET-003, SET-005, SET-014, RHS-004 |
@@ -17851,7 +17885,7 @@ Built from each case's "Spec" line.
 | §7.11 | Refills | 17 | FND-044, SEC-011, HLD-020, REF-001, REF-002, REF-003, REF-005, REF-006, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-032, REF-033, RHS-016 |
 | §7.12 | Expenses | 23 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, EXP-019, MIG-004 |
 | §7.13 | Settings, audit, admin summary, reports | 26 | FND-002, FND-003, FND-013, FND-029, SEC-012, TOP-003, TOP-027, TOP-028, TOP-032, TOP-039, FEE-022, FEE-024, OFF-002, OFF-003, OFF-008, OFF-009, OFF-010, OFF-011, CNF-021, CNF-045, CAS-002, CAS-020, REF-003, REF-004, DAY-017, RHS-019 |
-| §7.14 | Socket /drivers | 8 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078 |
+| §7.14 | Socket /drivers | 9 | SEC-015, SEC-016, SEC-032, SEC-034, OFF-018, DRV-076, DRV-077, DRV-078, DRV-079 |
 | §8.1 | Order | 22 | FEE-001, FEE-003, FEE-009, FEE-011, FEE-013, FEE-016, FEE-019, FEE-020, FEE-021, FEE-023, FEE-026, ORD-001, ORD-011, ORD-014, ORD-015, ORD-017, ORD-019, ASG-002, ASG-004, DRV-007, MIG-006, RHS-005 |
 | §8.2 | Top-up | 8 | TOP-002, TOP-012, TOP-015, TOP-019, TOP-020, TOP-021, TOP-033, RHS-003 |
 | §8.3 | Trip and stop | 9 | FEE-009, ORD-014, ASG-002, ASG-004, ASG-005, ASG-007, ASG-009, ASG-010, DRV-003 |
