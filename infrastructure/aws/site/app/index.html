@@ -36,16 +36,17 @@
   <p class="muted">For Android phones (Android 8 or newer). Version 1.0.0.</p>
 
   <div class="first" role="note">
-    <strong>Step 1: delete the old app only if Android says "App not installed"</strong>
-    Already have the app? A new version installs over it, so don't delete it first.
-    "App not installed" means your phone still has the old app from before the switch to smartfleetpk.com:
-    delete that one (see "How to delete the old app" below), then install again.
+    <strong>Step 1: delete the old "LPG Management" app</strong>
+    The new app is a different app. It does not replace "LPG Management" (or "LPG Management Driver"),
+    and the old app no longer works. Delete it (see "How to delete the old app" below), then install
+    "Smart Fleet Shop" or "Smart Fleet Driver".
+    Already have Smart Fleet Shop or Smart Fleet Driver? Don't delete it: a new version installs over it.
   </div>
 
   <h2>Step 2: download your app</h2>
   <div class="apps">
-    <a class="app" id="shop-app" href="/app/shop.apk" download>Shop app<span>For distributors and shops</span></a>
-    <a class="app" id="driver-app" href="/app/driver.apk" download>Driver app<span>For delivery drivers</span></a>
+    <a class="app" id="shop-app" href="/app/shop.apk" download>Smart Fleet Shop<span>For distributors and shops</span></a>
+    <a class="app" id="driver-app" href="/app/driver.apk" download>Smart Fleet Driver<span>For delivery drivers</span></a>
   </div>
   <!-- The app's update screen opens this page with ?app=shop or ?app=driver: that app's button goes first.
        One line on purpose: the Caddyfile allows exactly this script by its sha256, and a line break would change it. -->
@@ -65,13 +66,14 @@
     The data is stored on our servers in Singapore. Questions: <a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a></p>
 
   <h2>How to delete the old app</h2>
-  <p class="muted">Only when Android said "App not installed".</p>
   <ol>
     <li>Open <strong>Settings</strong> → <strong>Apps</strong>.</li>
-    <li>Tap the app ("LPG Management" or Smart Fleet).</li>
+    <li>Tap <strong>LPG Management</strong> (drivers: <strong>LPG Management Driver</strong>).</li>
     <li>Tap <strong>Uninstall</strong>, then <strong>OK</strong>.</li>
-    <li>Download and install your app again (steps 2 and 3).</li>
+    <li>Download and install your new app (steps 2 and 3).</li>
   </ol>
+  <p class="muted">If Android ever says "App not installed" for the new app: delete Smart Fleet Shop or
+    Smart Fleet Driver the same way, then install it again and sign in. Nothing is lost: it is all kept on our servers.</p>
 
   <footer>
     <p>Problems? Ask the Smart Fleet office. <a href="/">About Smart Fleet</a></p>

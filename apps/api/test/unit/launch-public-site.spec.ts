@@ -116,16 +116,24 @@ describe('launch C10 the public site on the bare domain', () => {
     }
   });
 
-  it('C10 the download page: Step 1 deletes the old app only on "App not installed", and later versions install over it', () => {
+  it('C10 the download page: Step 1 deletes the old "LPG Management" app, which the new app does not replace; updates install over the new app', () => {
     const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
     const step1 = app.slice(app.indexOf('<div class="first"'), app.indexOf('</div>', app.indexOf('<div class="first"')));
-    expect(step1).toContain('<strong>Step 1: delete the old app only if Android says "App not installed"</strong>');
-    // The 1.0.0 apps carry the old label ("LPG Management"), so the old app is named by when it was installed.
-    expect(step1).toMatch(/A new version installs over it, so don't delete it first\./);
-    expect(step1).toMatch(/the old app from before the switch to smartfleetpk\.com/);
-    expect(app).not.toMatch(/delete the old app first|delete it before you install/i);
+    // The 1.0.0 apps have new Android ids (com.smartfleetpk.shop / .driver): they install next to the pilot
+    // apps instead of over them, so every phone deletes the old one by its name.
+    expect(step1).toContain('<strong>Step 1: delete the old "LPG Management" app</strong>');
+    expect(step1).toMatch(/The new app is a different app\. It does not replace "LPG Management" \(or "LPG Management Driver"\)/);
+    expect(step1).toMatch(/install\s+"Smart Fleet Shop" or "Smart Fleet Driver"/);
+    expect(step1).toMatch(/Already have Smart Fleet Shop or Smart Fleet Driver\? Don't delete it: a new version installs over it\./);
     const howTo = app.slice(app.indexOf('<h2>How to delete the old app</h2>'), app.indexOf('</ol>', app.indexOf('<h2>How to delete the old app</h2>')));
-    expect(howTo).toContain('Only when Android said "App not installed".');
+    expect(howTo).toContain('<li>Tap <strong>LPG Management</strong> (drivers: <strong>LPG Management Driver</strong>).</li>');
+    expect(howTo).not.toMatch(/Only when Android said/);
+    // The buttons carry the names the phone shows, the ones app.config.ts gives the two apps.
+    expect(app).toMatch(/<a class="app" id="shop-app" href="\/app\/shop\.apk" download>Smart Fleet Shop<span>/);
+    expect(app).toMatch(/<a class="app" id="driver-app" href="\/app\/driver\.apk" download>Smart Fleet Driver<span>/);
+    const appConfig = read('apps', 'mobile', 'app.config.ts');
+    expect(appConfig).toContain("{ name: 'Smart Fleet Shop', package: 'com.smartfleetpk.shop' }");
+    expect(appConfig).toContain("{ name: 'Smart Fleet Driver', package: 'com.smartfleetpk.driver' }");
   });
 
   it('C10 the download page carries the privacy notice, marked as a draft for the owner', () => {
