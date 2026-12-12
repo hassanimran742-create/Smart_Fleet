@@ -92,7 +92,7 @@ const config: ExpoConfig = {
   // The APK's version (Android versionName; runtimeVersion follows it, and android.versionCode is
   // worked out from it below). Each new APK raises it: MINOR for a release (1.1.0, 1.2.0 …), PATCH for a
   // rebuild of the same code. 1.0.0 is the first production APK, above every pilot JS (0.1.0 to 0.1.2).
-  version: '1.1.0',
+  version: '1.2.0',
   orientation: 'portrait',
   // Over-the-air updates are off: every change ships as a new APK. There is no Expo account, project id
   // or update URL here on purpose: whoever controls the update URL can run their own JS inside these
@@ -260,4 +260,24 @@ const withAndroidMinSdk: ConfigPlugin<number> = (expo, minSdk) =>
     return mod;
   });
 
-export default withoutCropActivity(withLocationService(withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK), isDriver));
+/**
+ * [launch] No plain http in the production and staging APKs: `android:usesCleartextTraffic="false"` on the
+ * manifest's <application>. Android 9 and newer refuse plain http to this targetSdk unless the manifest allows
+ * it, but Android 8.0 and 8.1 (ANDROID_MIN_SDK) allow it unless the manifest says no. These builds call only an
+ * https:// server (refuseImpossibleReleaseConfig), so the apps work as before: a plain http address would fail
+ * instead of going out unencrypted. Development builds keep prebuild's template as it is: its debug manifest
+ * (src/debug/AndroidManifest.xml) allows plain http, for Metro and a local server. build-apk.sh fails an APK
+ * whose manifest lacks the attribute, or has a networkSecurityConfig (Android 7.0 and newer read that instead).
+ */
+const withoutCleartextTraffic: ConfigPlugin = (expo) =>
+  withAndroidManifest(expo, (mod) => {
+    AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$['android:usesCleartextTraffic'] = 'false';
+    return mod;
+  });
+
+/** The production and staging builds, the ones refuseImpossibleReleaseConfig checks (EXPO_PUBLIC_ENV, from eas.json's profile). */
+const isReleaseBuild = process.env.EXPO_PUBLIC_ENV === 'production' || process.env.EXPO_PUBLIC_ENV === 'staging';
+
+const configured = withoutCropActivity(withLocationService(withAndroidMinSdk(withAndroidVersionCode(config), ANDROID_MIN_SDK), isDriver));
+
+export default isReleaseBuild ? withoutCleartextTraffic(configured) : configured;

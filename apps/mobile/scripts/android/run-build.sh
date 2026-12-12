@@ -6,7 +6,8 @@
 #   run-build.sh --rehearsal --key <throwaway .p12> --alias <its alias> --cert <its SHA-256> \
 #                --profile ... --variant ... --sha ... --version ...
 #
-# For each app (both = the shop app, then the driver app), one after the other:
+# First, once: the box must hold the build-apk.sh next to this script (rebuild the box after changing it).
+# Then for each app (both = the shop app, then the driver app), one after the other:
 #   check   docker run --network none with the ONE key file (read-only): keytool opens it, so a
 #           wrong password stops here, in seconds, and not after the build;
 #   step 1  docker run with the network on and NO key and NO password: build-apk.sh build makes an
@@ -106,6 +107,12 @@ FULL_SHA=$(git -C "$REPO" rev-parse --verify --quiet "$SHA^{commit}") ||
 docker image inspect "$IMAGE" > /dev/null 2>&1 || die "there is no image $IMAGE: build the box first (README.md)"
 running=$(docker ps -q --filter "ancestor=$IMAGE")
 [ -z "$running" ] || die "a build box is already running ($running): build one app at a time (memory)"
+# The box runs the copy of build-apk.sh that the Dockerfile put in it, not the one next to this script: a box
+# built before the script's last change would leave out its newer checks. Rebuilding takes seconds (README.md).
+BOX_SCRIPT=$(docker run --rm --network none "$IMAGE" sha256sum /opt/sf/build-apk.sh) || die "can't read build-apk.sh in $IMAGE"
+[ "${BOX_SCRIPT%% *}" = "$(sha256sum < "$HERE/build-apk.sh" | cut -d ' ' -f 1)" ] ||
+  die "the box $IMAGE was built from another build-apk.sh than $HERE/build-apk.sh: rebuild the box first (README.md)"
+echo "the box $IMAGE has this folder's build-apk.sh"
 
 # Asked once, up front, so the build can run unattended. Neither value is exported.
 if [ -n "${SF_KEYSTORE_PASSWORD:-}" ]; then

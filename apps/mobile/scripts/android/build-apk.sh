@@ -121,6 +121,16 @@ peak_memory() { # this box's peak memory use so far (cgroup v2 or v1; v1 counts 
   done
   echo unknown
 }
+# app_attribute <aapt2 xmltree dump of AndroidManifest.xml> <resource id>: the value of the <application>
+# attribute with that id (android:usesCleartextTraffic is 0x010104ec), as aapt2 prints it: false, true,
+# @0x7f150001, or a text without its quotes. Nothing when <application> doesn't have it.
+app_attribute() {
+  awk -v id="($2)=" '
+    /^ *E: / { inapp = ($0 ~ /^ *E: application /); next }
+    inapp && /^ *A: / && index($0, id) {
+      s = substr($0, index($0, id) + length(id)); sub(/ \(Raw: .*$/, "", s); gsub(/"/, "", s); print s; exit
+    }' "$1"
+}
 
 # ---------------------------------------------------------------- inputs (all commands)
 CMD=${1:-}
@@ -558,7 +568,7 @@ sign_apk() {
 
 # check_apk <signed apk> <source map>: every check on the APK; sets CHECKS and FAILED.
 check_apk() {
-  local apk=$1 map=$2 c=$WORK/check pkg_line updates_enabled maps_in_manifest maps_given marker
+  local apk=$1 map=$2 c=$WORK/check pkg_line updates_enabled maps_in_manifest maps_given marker cleartext network_config
   step "Checking the APK"
   CHECKS=()
   FAILED=0
@@ -592,7 +602,7 @@ check_apk() {
   expect "targetSdk" "$(sed -n "s/^targetSdkVersion:'\([^']*\)'.*/\1/p" "$c/badging.txt" | head -n 1)" "$TARGET_SDK"
   expect "native code" "$(sed -n 's/^native-code: //p' "$c/badging.txt" | sed 's/[[:space:]]*$//')" "$NATIVE_CODE"
 
-  # Manifest: updates off, no old Expo project, the Maps key only when one was given.
+  # Manifest: updates off, no old Expo project, the Maps key only when one was given, no plain http.
   aapt2 dump xmltree --file AndroidManifest.xml "$apk" > "$c/manifest.txt"
   meta_value() { # the android:value of <meta-data android:name="$1">, as aapt2 prints it
     awk -v want="$1" '
@@ -617,6 +627,21 @@ check_apk() {
     pass "manifest has no Maps key (none given)"
   else
     fail "manifest has a Maps key although none was given"
+  fi
+  # Plain http (app.config.ts withoutCleartextTraffic): Android 9 and newer refuse it to this targetSdk unless
+  # the manifest allows it, Android 8.0 and 8.1 only with usesCleartextTraffic="false" on <application>.
+  # Android 7.0 and newer read a networkSecurityConfig instead of that attribute, so there must be none.
+  cleartext=$(app_attribute "$c/manifest.txt" 0x010104ec)      # android:usesCleartextTraffic
+  if [ "$cleartext" = false ]; then
+    pass "manifest refuses plain http, also on Android 8 (usesCleartextTraffic=false)"
+  else
+    fail "manifest: usesCleartextTraffic='$cleartext', expected false (Android 8.0 and 8.1 allow plain http without it)"
+  fi
+  network_config=$(app_attribute "$c/manifest.txt" 0x01010527) # android:networkSecurityConfig
+  if [ -z "$network_config" ]; then
+    pass "manifest has no networkSecurityConfig (it would override usesCleartextTraffic)"
+  else
+    fail "manifest has networkSecurityConfig=$network_config, which overrides usesCleartextTraffic"
   fi
   # The permissions the APK asks for (uses-permission; a guard on one of its own components, such as
   # DUMP or BIND_JOB_SERVICE, is not one). Checked against the app config below.

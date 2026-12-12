@@ -132,13 +132,13 @@ async function headersOnPost(client: ClientModule, url: string): Promise<Record<
 }
 
 describe('REV23 contract-compat-02 The over-the-air JS sends its own release in X-App-Version', () => {
-  it('REV23 contract-compat-02 the release is a plain x.y.z above 0.1.0 (the pilot APK and its JS), and never below the APK it ships in (1.1.0)', () => {
+  it('REV23 contract-compat-02 the release is a plain x.y.z above 0.1.0 (the pilot APK and its JS), and never below the APK it ships in (1.2.0)', () => {
     expect(JS_RELEASE_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(serverCompare(JS_RELEASE_VERSION, '0.1.0')).toBe(1);
     // Never below the APK this JS is built for (app.config.ts `version`, which runtimeVersion follows).
     const config = fs.readFileSync(path.join(MOBILE, 'app.config.ts'), 'utf8');
     const native = /\bversion:\s*'(\d+\.\d+\.\d+)'/.exec(config)?.[1];
-    expect(native).toBe('1.1.0');
+    expect(native).toBe('1.2.0');
     expect(serverCompare(JS_RELEASE_VERSION, native ?? '9.9.9')).toBeGreaterThanOrEqual(0);
     // The release file imports nothing, so other tests (and tools) can read it on its own.
     expect(fs.readFileSync(path.join(MOBILE_SRC, 'api', 'release.ts'), 'utf8')).not.toMatch(/^\s*import\s/m);
@@ -238,11 +238,11 @@ describe('LAUNCH the 1.0.0 apps name themselves on the calls that issue tokens',
   // X-App-Version (AuthService, API_CONTRACT §7.1): the old pilot apps send none and are told to delete
   // themselves. The 1.0.0 apps must therefore send both headers on the sign-in itself, not only after it.
   it.each(['driver', 'distributor'])('LAUNCH the %s build sends X-App-Variant and X-App-Version on POST /auth/login and /auth/refresh', async (variant) => {
-    const { appInfo, client } = loadPhone({ version: '1.1.0', variant });
+    const { appInfo, client } = loadPhone({ version: '1.2.0', variant });
     for (const url of ['/auth/login', '/auth/refresh']) {
       expect(await headersOnPost(client, url)).toEqual({ url, 'X-App-Variant': variant, 'X-App-Version': appInfo.APP_VERSION, Authorization: '' });
     }
-    expect(appInfo.APP_VERSION).toBe('1.1.0');
+    expect(appInfo.APP_VERSION).toBe('1.2.0');
   });
 
   it('LAUNCH the sign-in screen and the refresh both post through that client', () => {

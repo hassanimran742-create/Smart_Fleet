@@ -108,18 +108,18 @@ winpty docker run --rm -it --network none -v D:/smart-fleet/keys/smartfleet-rele
 - **SHA-256** is pinned in `build-apk.sh` (above), and goes to Google's developer registration later.
 - **SHA-1** goes into the Google Maps key restriction: package `com.smartfleetpk.shop` + this SHA-1, one line per key (the driver app has no map).
 
-Rebuild the box after editing `build-apk.sh` or the `Dockerfile` (only the last layer changes, a few seconds). `run-build.sh` runs on the PC and needs no rebuild.
+Rebuild the box after editing `build-apk.sh` or the `Dockerfile` (only the last layer changes, a few seconds). The box runs its own copy of `build-apk.sh`, made when it was built, and `run-build.sh` refuses a box whose copy differs from the one next to it. `run-build.sh` runs on the PC and needs no rebuild. Nothing of the app is in the box (`app.config.ts`, `package.json`, its code): step 1 reads them from the commit, so a change there needs no rebuild.
 
 ## Each release: two production APKs
 
 ```bash
 cd /d/smart-fleet/Smart_Fleet
 SHA=$(git rev-parse HEAD)            # the commit to build; check `git status` is clean and pushed
-VERSION=1.1.0                        # must equal `version` in apps/mobile/app.config.ts
+VERSION=1.2.0                        # must equal `version` in apps/mobile/app.config.ts
 apps/mobile/scripts/android/run-build.sh --profile production --variant both --sha $SHA --version $VERSION
 ```
 
-It asks once for the release key's password and the Google Maps key (Enter = no map), then builds the shop app and the driver app one after the other, never at the same time (memory). For each app it prints and runs three `docker run`s:
+First it checks that the box holds the `build-apk.sh` next to it (one short `docker run` with no network; see Once: build the box). It asks once for the release key's password and the Google Maps key (Enter = no map), then builds the shop app and the driver app one after the other, never at the same time (memory). For each app it prints and runs three `docker run`s:
 
 ```bash
 # key check: no network, the one key file; the password arrives on standard input (-i)
@@ -181,6 +181,7 @@ Never a file ending in `-staging` or `-REHEARSAL`, and never anything from `stag
 ## The checks (each one stops the build)
 
 Before building (the key check, then step 1):
+- the box's own `build-apk.sh` is the one next to `run-build.sh` (a box built before the script's last change would leave out its newer checks);
 - the key check and step 2 have no network; only the one key file is mounted (not the keys folder), and nothing is next to it;
 - the key matches the profile: production = the release key, staging = the staging key (SHA-256s pinned in `build-apk.sh`); a rehearsal refuses both;
 - the key in `SF_KEYSTORE_FILE` opens with the password and has the certificate given in `--expect-cert-sha256`;
@@ -195,7 +196,7 @@ On the signed APK:
 - `zipalign -c -p 4`: still aligned after signing;
 - `aapt2 dump badging`: package `com.smartfleetpk.shop` or `com.smartfleetpk.driver`, launcher name "Smart Fleet Shop" or "Smart Fleet Driver", versionCode = major×10000 + minor×100 + patch (1.0.0 → 10000), versionName, minSdk 26, targetSdk 34, native code `arm64-v8a` and `armeabi-v7a`;
 - `aapt2 dump permissions`: none of the permissions the app config blocks (`android.blockedPermissions`: the microphone, "display over other apps", fingerprint; the driver app's photo and file access; the shop app's background location), and every one it lists (`android.permissions`);
-- manifest: over-the-air updates off; no `u.expo.dev` and no old Expo project id; the Maps key there only when one was given;
+- manifest: over-the-air updates off; no `u.expo.dev` and no old Expo project id; the Maps key there only when one was given; plain http refused: `android:usesCleartextTraffic="false"` on `<application>` (Android 9 and newer refuse plain http anyway, Android 8.0 and 8.1 only with it; `app.config.ts` writes it for production and staging builds) and no `android:networkSecurityConfig` (Android 7.0 and newer would read that instead);
 - the embedded app config (`assets/app.config`, which the app reads at run time): the server address, variant and version; no `localhost`, `127.0.0.1`, `10.0.2.2` or `u.expo.dev`; for the shop app, `extra.mapsEnabled` true with a key and false without;
 - the JS bundle is Hermes bytecode; it and the embedded update manifest have no `u.expo.dev` or old project id; its source map exists. The server address is not in the JS bundle itself: the JS reads it from the embedded app config. The bundle does contain `http://localhost:3000/api/v1`, the unused fallback in `src/api/appInfo.ts`.
 
@@ -254,6 +255,8 @@ Every build exports the commit, runs `npm ci` and builds the native code from sc
 | `already signed` or `is not the APK step 1 made` | The hand-off folder changed between the steps. Run `run-build.sh` again. |
 | `may hold only plain files from step 1` | Step 1 left a link or a folder in the hand-off. Never expected from our build: treat the commit's packages as suspect, look at the link before deleting it, and tell the lead. |
 | `a build box is already running` | Another build is running; build one app at a time (memory). |
+| `was built from another build-apk.sh` | The box is older (or newer) than the `build-apk.sh` next to `run-build.sh`. Rebuild the box (Once: build the box), then run `run-build.sh` again. |
+| `FAIL  manifest: usesCleartextTraffic=...` or `FAIL  manifest has networkSecurityConfig=...` | The APK would allow plain http on Android 8. The commit's `app.config.ts` lacks `withoutCleartextTraffic` (a commit from before 1.2.0), or a library added a network security config: look at it before building again. |
 | `--profile ... is signed with the ... key` | Wrong key for the profile: production needs `smartfleet-release.p12`, staging `smartfleet-staging.p12`. |
 | `--rehearsal refuses the release and staging keys` | Make a throwaway key for the rehearsal (see Rehearsal). |
 | `this commit's app config does not match` | The commit's `version` (or server address) differs from `--expect-version` (or `--expect-api-url`), or its package or name isn't the app's own (see the table at the top). |

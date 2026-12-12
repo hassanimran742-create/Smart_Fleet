@@ -68,7 +68,7 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('expo-constants', () => ({
   __esModule: true,
-  default: { expoConfig: { version: '1.1.0', extra: { variant: mockNative.variant, apiBaseUrl: 'https://api.test.local/api/v1' } } },
+  default: { expoConfig: { version: '1.2.0', extra: { variant: mockNative.variant, apiBaseUrl: 'https://api.test.local/api/v1' } } },
 }));
 jest.mock('expo-updates', () => ({ updateId: null, isEnabled: false }));
 jest.mock('expo-secure-store', () => {
@@ -407,7 +407,7 @@ describe('DRV-077 the foreground service and the reports (driverLocationTask.ts,
       method: 'patch',
       url: '/drivers/drv-7/location',
       data: { lat: HOME.lat, lng: HOME.lng },
-      headers: { Authorization: `Bearer ${driverToken()}`, 'X-App-Version': '1.1.0', 'X-App-Variant': 'driver' },
+      headers: { Authorization: `Bearer ${driverToken()}`, 'X-App-Version': '1.2.0', 'X-App-Variant': 'driver' },
     });
     expect(app.client.api.defaults.baseURL).toBe('https://api.test.local/api/v1');
     // 15 s later, 10 m away: not due. A minute after the last report: the heartbeat goes.

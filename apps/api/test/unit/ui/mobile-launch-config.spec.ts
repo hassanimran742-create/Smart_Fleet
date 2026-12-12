@@ -3,6 +3,7 @@
  * §3.1). app.config.ts is run here as `expo prebuild` and `expo config` run it: with the build's
  * environment variables set, reading its default export.
  */
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ExpoConfig } from '@expo/config-types';
@@ -100,12 +101,12 @@ describe("Phone apps: each app's own Android id and name", () => {
   });
 });
 
-describe('Phone apps: version 1.1.0 and a versionCode worked out from it', () => {
-  it.each(['distributor', 'driver'])('the %s APK is 1.1.0 with versionCode 10100 (major*10000 + minor*100 + patch)', (variant) => {
+describe('Phone apps: version 1.2.0 and a versionCode worked out from it', () => {
+  it.each(['distributor', 'driver'])('the %s APK is 1.2.0 with versionCode 10200 (major*10000 + minor*100 + patch)', (variant) => {
     const config = loadConfig({ APP_VARIANT: variant });
-    expect(config.version).toBe('1.1.0');
+    expect(config.version).toBe('1.2.0');
     expect(config.runtimeVersion).toEqual({ policy: 'appVersion' });
-    expect(config.android?.versionCode).toBe(10100);
+    expect(config.android?.versionCode).toBe(10200);
   });
 });
 
@@ -184,6 +185,181 @@ describe('Phone apps: Android production settings', () => {
       { type: 'property', key: 'hermesEnabled', value: 'true' },
       { type: 'property', key: 'android.minSdkVersion', value: '26' },
     ]);
+  });
+});
+
+/**
+ * [launch] No plain http in the production and staging APKs, on any Android they install on (app.config.ts
+ * withoutCleartextTraffic). Android 9 and newer refuse it to this targetSdk anyway; Android 8.0 and 8.1 only with
+ * `android:usesCleartextTraffic="false"` on <application>. Development builds keep prebuild's template, whose debug
+ * manifest allows plain http for Metro. build-apk.sh checks the built APK's merged manifest (the next block).
+ */
+describe('Phone apps: the production and staging APKs refuse plain http, also on Android 8', () => {
+  type Manifest = { manifest: { $: Record<string, string>; application: Array<{ $: Record<string, string> }> } };
+  type ManifestMod = (props: unknown) => Promise<{ modResults: Manifest }>;
+  const LIVE_URL = 'https://api.smartfleetpk.com/api/v1';
+  const STAGING_URL = 'https://staging.smartfleetpk.com/api/v1';
+  /** Part of the template's <application>. */
+  const TEMPLATE = { 'android:name': '.MainApplication', 'android:allowBackup': 'false' };
+
+  /** <application>'s attributes after app.config.ts's manifest changes, run as prebuild runs them. */
+  async function applicationOf(env: BuildEnv): Promise<Record<string, string>> {
+    const config = loadConfig(env);
+    const mod = (config as { mods?: { android?: { manifest?: ManifestMod } } }).mods?.android?.manifest;
+    if (!mod) throw new Error('app.config.ts changes no AndroidManifest.xml');
+    const result = await mod({
+      modRequest: { platform: 'android', modName: 'manifest', projectRoot: '.', platformProjectRoot: 'android', introspect: true },
+      modResults: { manifest: { $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' }, application: [{ $: { ...TEMPLATE } }] } },
+    });
+    return result.modResults.manifest.application[0].$;
+  }
+
+  it.each([
+    ['distributor', 'production', LIVE_URL],
+    ['driver', 'production', LIVE_URL],
+    ['distributor', 'staging', STAGING_URL],
+    ['driver', 'staging', STAGING_URL],
+  ])('the %s app, %s: usesCleartextTraffic="false" on <application>, the rest unchanged', async (variant, env, url) => {
+    expect(await applicationOf({ APP_VARIANT: variant, EXPO_PUBLIC_ENV: env, EXPO_PUBLIC_API_BASE_URL: url, SF_NO_MAP: '1' })).toEqual({
+      ...TEMPLATE,
+      'android:usesCleartextTraffic': 'false',
+    });
+  });
+
+  it.each(['distributor', 'driver'])("the %s app in development keeps the template's <application> (Metro reaches a debug build over http)", async (variant) => {
+    expect(await applicationOf({ APP_VARIANT: variant })).toEqual(TEMPLATE);
+    expect(await applicationOf({ APP_VARIANT: variant, EXPO_PUBLIC_ENV: 'development', EXPO_PUBLIC_API_BASE_URL: 'http://10.0.2.2:3000/api/v1' })).toEqual(TEMPLATE);
+  });
+
+  it("the APK build runs prebuild with the app's production or staging environment from eas.json; the development profile is neither", () => {
+    type Profiles = { build: Record<string, { developmentClient?: boolean; env?: Record<string, string> }> };
+    const eas = JSON.parse(fs.readFileSync(path.join(MOBILE, 'eas.json'), 'utf8')) as Profiles;
+    for (const variant of ['distributor', 'driver']) {
+      for (const env of ['production', 'staging']) {
+        const profile = `${variant}-${env}`;
+        expect({ profile, env: eas.build[profile]?.env }).toMatchObject({ profile, env: { APP_VARIANT: variant, EXPO_PUBLIC_ENV: env } });
+      }
+    }
+    expect(eas.build.development).toMatchObject({ developmentClient: true, env: { EXPO_PUBLIC_ENV: 'development' } });
+    // build-apk.sh exports the profile's variables and checks EXPO_PUBLIC_ENV before expo prebuild writes the manifest.
+    const script = fs.readFileSync(path.join(MOBILE, 'scripts', 'android', 'build-apk.sh'), 'utf8');
+    const exported = script.indexOf('export "${line%%=*}=${line#*=}"');
+    const checked = script.indexOf('[ "${EXPO_PUBLIC_ENV:-}" = "$PROFILE" ]');
+    const prebuild = script.indexOf('prebuild --platform android --clean --no-install');
+    expect(exported).toBeGreaterThan(-1);
+    expect(checked).toBeGreaterThan(exported);
+    expect(prebuild).toBeGreaterThan(checked);
+  });
+});
+
+/** bash: the system's on Linux and macOS, Git for Windows' on Windows (never WSL's); null when none (as in launch-deploy-scripts.spec.ts). */
+function findBash(): string | null {
+  if (process.platform !== 'win32') return 'bash';
+  const candidates = [process.env.ProgramFiles, process.env.PROGRAMFILES, 'C:\\Program Files']
+    .filter((dir): dir is string => !!dir)
+    .map((dir) => path.join(dir, 'Git', 'bin', 'bash.exe'));
+  return candidates.find((file) => fs.existsSync(file)) ?? null;
+}
+
+/**
+ * [launch] After a build, build-apk.sh fails an APK whose manifest would allow plain http on Android 8 (check_apk):
+ * <application> must have usesCleartextTraffic false and no networkSecurityConfig, which Android 7.0 and newer would
+ * read instead. The checks run here in bash on manifests printed the way aapt2 34.0.0 prints them (Git for Windows'
+ * bash on a Windows PC; skipped when there is none).
+ */
+describe('Phone apps: the APK build box fails an APK that would allow plain http', () => {
+  const BASH = findBash();
+  const withBash = BASH ? it : it.skip;
+  const SCRIPT = fs.readFileSync(path.join(MOBILE, 'scripts', 'android', 'build-apk.sh'), 'utf8').replace(/\r\n/g, '\n');
+  const NS = 'http://schemas.android.com/apk/res/android';
+  // android.R.attr.usesCleartextTraffic and android.R.attr.networkSecurityConfig (android-34's android.jar).
+  const CLEARTEXT = '0x010104ec';
+  const NETWORK_CONFIG = '0x01010527';
+
+  /** A release APK's manifest as `aapt2 dump xmltree --file AndroidManifest.xml` prints it, with these attributes added. */
+  function dump(application: string[], activity: string[] = []): string {
+    return [
+      `N: android=${NS} (line=2)`,
+      '  E: manifest (line=2)',
+      `    A: ${NS}:versionCode(0x0101021b)=10200`,
+      '    A: package="com.smartfleetpk.shop" (Raw: "com.smartfleetpk.shop")',
+      '      E: application (line=103)',
+      `        A: ${NS}:name(0x01010003)="com.smartfleetpk.shop.MainApplication" (Raw: "com.smartfleetpk.shop.MainApplication")`,
+      `        A: ${NS}:allowBackup(0x01010280)=false`,
+      ...application.map((attribute) => `        A: ${NS}:${attribute}`),
+      '          E: meta-data (line=112)',
+      `            A: ${NS}:name(0x01010003)="expo.modules.updates.ENABLED" (Raw: "expo.modules.updates.ENABLED")`,
+      `            A: ${NS}:value(0x01010024)=false`,
+      '          E: activity (line=120)',
+      `            A: ${NS}:name(0x01010003)="com.smartfleetpk.shop.MainActivity" (Raw: "com.smartfleetpk.shop.MainActivity")`,
+      ...activity.map((attribute) => `            A: ${NS}:${attribute}`),
+      '',
+    ].join('\n');
+  }
+
+  /** The text of a top-level function of build-apk.sh, `name() {` to its closing `}` at the start of a line. */
+  function shellFunction(name: string): string {
+    const start = SCRIPT.indexOf(`\n${name}() {\n`);
+    expect(start).toBeGreaterThan(-1);
+    return SCRIPT.slice(start + 1, SCRIPT.indexOf('\n}\n', start) + 3);
+  }
+
+  /** Runs a bash script with the manifest dump on its standard input; its output lines. */
+  function bash(script: string, manifest: string): string[] {
+    const result = spawnSync(BASH as string, ['-c', script], { input: manifest, encoding: 'utf8' });
+    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+    return result.stdout.split('\n').filter(Boolean);
+  }
+
+  /** check_apk's two plain-http checks, as they are in build-apk.sh, run on this dump; pass and fail print their line. */
+  function plainHttpChecks(manifest: string): string[] {
+    const check = SCRIPT.slice(SCRIPT.indexOf('\ncheck_apk() {\n'));
+    const start = check.indexOf('\n  cleartext=$(app_attribute ');
+    const end = check.indexOf('\n  fi\n', check.indexOf('\n  network_config=$(app_attribute ')) + 6;
+    expect(start).toBeGreaterThan(-1);
+    // The dump comes on standard input instead of the file check_apk writes with aapt2.
+    const lines = check.slice(start + 1, end).split('"$c/manifest.txt"').join(`<(printf '%s\\n' "$DUMP")`);
+    return bash(`DUMP=$(cat)\n${shellFunction('app_attribute')}pass() { echo "PASS  $1"; }\nfail() { echo "FAIL  $1"; }\n${lines}`, manifest);
+  }
+
+  withBash("app_attribute prints the value of <application>'s own attribute, found by its resource id", () => {
+    const attribute = (manifest: string, id: string) => bash(`${shellFunction('app_attribute')}app_attribute /dev/stdin ${id}`, manifest);
+    const released = dump([`usesCleartextTraffic(${CLEARTEXT})=false`]);
+    expect(attribute(released, CLEARTEXT)).toEqual(['false']);
+    expect(attribute(released, NETWORK_CONFIG)).toEqual([]);
+    expect(attribute(released, '0x01010003')).toEqual(['com.smartfleetpk.shop.MainApplication']);
+    // The 1.1.0 APKs have none; on another element it is not <application>'s.
+    expect(attribute(dump([]), CLEARTEXT)).toEqual([]);
+    expect(attribute(dump([], [`usesCleartextTraffic(${CLEARTEXT})=false`]), CLEARTEXT)).toEqual([]);
+    expect(attribute(dump([`usesCleartextTraffic(${CLEARTEXT})=true`]), CLEARTEXT)).toEqual(['true']);
+    expect(attribute(dump([`networkSecurityConfig(${NETWORK_CONFIG})=@0x7f150001`]), NETWORK_CONFIG)).toEqual(['@0x7f150001']);
+  });
+
+  withBash('check_apk passes only usesCleartextTraffic false with no networkSecurityConfig', () => {
+    const passes = [
+      'PASS  manifest refuses plain http, also on Android 8 (usesCleartextTraffic=false)',
+      'PASS  manifest has no networkSecurityConfig (it would override usesCleartextTraffic)',
+    ];
+    expect(plainHttpChecks(dump([`usesCleartextTraffic(${CLEARTEXT})=false`]))).toEqual(passes);
+    // The 1.1.0 APKs: Android 8.0 and 8.1 would allow plain http.
+    expect(plainHttpChecks(dump([]))).toEqual(["FAIL  manifest: usesCleartextTraffic='', expected false (Android 8.0 and 8.1 allow plain http without it)", passes[1]]);
+    expect(plainHttpChecks(dump([`usesCleartextTraffic(${CLEARTEXT})=true`]))).toEqual([
+      "FAIL  manifest: usesCleartextTraffic='true', expected false (Android 8.0 and 8.1 allow plain http without it)",
+      passes[1],
+    ]);
+    expect(plainHttpChecks(dump([`usesCleartextTraffic(${CLEARTEXT})=false`, `networkSecurityConfig(${NETWORK_CONFIG})=@0x7f150001`]))).toEqual([
+      passes[0],
+      'FAIL  manifest has networkSecurityConfig=@0x7f150001, which overrides usesCleartextTraffic',
+    ]);
+  });
+
+  it("check_apk reads the signed APK's own manifest, and a failed check stops a release", () => {
+    const check = SCRIPT.slice(SCRIPT.indexOf('\ncheck_apk() {\n'));
+    const dumped = check.indexOf('aapt2 dump xmltree --file AndroidManifest.xml "$apk" > "$c/manifest.txt"');
+    expect(dumped).toBeGreaterThan(-1);
+    expect(check.indexOf('\n  cleartext=$(app_attribute "$c/manifest.txt" 0x010104ec)')).toBeGreaterThan(dumped);
+    expect(check.indexOf('\n  network_config=$(app_attribute "$c/manifest.txt" 0x01010527)')).toBeGreaterThan(dumped);
+    expect(SCRIPT).toMatch(/\n  check_apk "\$signed" "\$in_map"\n\n  if \[ "\$FAILED" -gt 0 \] && \[ "\$REHEARSAL" != 1 \]; then\n    die /);
   });
 });
 
