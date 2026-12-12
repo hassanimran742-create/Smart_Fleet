@@ -7,7 +7,11 @@
  * - C-S5: rollback.sh puts one API back on an image still on the server; deploy.sh logs every switch.
  * - C-S6: web-check.sh checks each public name's certificate and HTTPS answer and sends WebCheckOK. It runs
  *   against a local `openssl s_server` with test certificates: on Linux and macOS only (Git for Windows' curl
- *   uses Windows' own TLS, which won't accept a test CA without a revocation list).
+ *   uses Windows' own TLS, which won't accept a test CA without a revocation list). Its company page step
+ *   (no placeholder, no old email) also runs alone, with a stand-in curl, on every OS.
+ * - C10: deploy.sh's fill_help_number puts the office help number in the company page from fake GET
+ *   /app/config answers, refuses anything but +92 and ten digits, never runs a value, and keeps the number
+ *   the served page shows when the answer can't be read (needs jq, as the server has: bootstrap.sh installs it).
  * Whole scripts run with stub `aws` and `docker` programs first on PATH, which record their arguments:
  * a test never reaches AWS or Docker (and even a real `aws` would find no credentials).
  */
@@ -31,6 +35,8 @@ function findBash(): string | null {
 const BASH = findBash();
 const withBash = BASH ? it : it.skip;
 const withPosixBash = BASH && process.platform !== 'win32' ? it : it.skip;
+/** bash with jq on its PATH (the server has it, as do GitHub's runners). */
+const withBashAndJq = BASH && spawnSync(BASH, ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
 
 /** Runs a bash script; values reach it as environment variables, never pasted into the script. */
 function bash(script: string, env: Record<string, string> = {}): { code: number; out: string } {
@@ -341,6 +347,172 @@ describe('launch C10 site/app is a link to the served APK folder site/apex/app',
   });
 });
 
+describe('launch C10 deploy.sh fills the office help number into the company page (owner, 2026-12-12)', () => {
+  const deploy = read('infrastructure', 'aws', 'deploy.sh');
+  const fns = `${shellFunction(deploy, 'plus92_number')}\n${shellFunction(deploy, 'fill_help_number')}`;
+  const PAGE = read('infrastructure', 'aws', 'site', 'index.html');
+  const DOWNLOAD = '    <p>Already working with us? <a href="/app/">Download the shop or driver app</a>.</p>';
+  /** A GET /app/config answer as the API writes it, with these two values as JSON text. */
+  const config = (phone: string, whatsApp: string) =>
+    `{"environment":"production","training":false,"support":{"phone":${phone},"whatsApp":${whatsApp},"hours":"9am–9pm"},"features":{"support":true}}`;
+
+  /**
+   * Runs fill_help_number on a copy of the page, in a scratch folder; values reach bash as environment variables.
+   * `served` is the company page Caddy serves now; without it the third argument names no file, as on a new server.
+   */
+  function fill(configText: string, page = PAGE, served?: string) {
+    const dir = scratch();
+    try {
+      fs.writeFileSync(`${dir}/index.html`, page);
+      if (served !== undefined) fs.writeFileSync(`${dir}/served.html`, served);
+      const result = bash(`cd "$DIR" && {\n${fns}\n}\nfill_help_number "$DIR/index.html" "$CONFIG" "$DIR/served.html"`, { DIR: dir, CONFIG: configText, ENV: 'prod' });
+      const html = fs.readFileSync(`${dir}/index.html`, 'utf8');
+      const contact = html.split('\n').filter((line) => line.includes('For business enquiries'));
+      return { ...result, html, contact, ran: fs.existsSync(`${dir}/pwned`), leftover: fs.existsSync(`${dir}/index.html.filled`) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** What every published page must be: no placeholder or marker, no email, the download line, no number in the output. */
+  function published(name: string, run: ReturnType<typeof fill>) {
+    expect({ name, code: run.code, placeholder: run.html.includes('{{'), marker: run.html.includes('data-help'), email: /hello@|mailto:/.test(run.html) }).toEqual({
+      name,
+      code: 0,
+      placeholder: false,
+      marker: false,
+      email: false,
+    });
+    expect({ name, download: run.html.includes(DOWNLOAD), leftover: run.leftover }).toEqual({ name, download: true, leftover: false });
+    // The deploy log's end goes to GitHub's run log, which is public: no number in it.
+    expect({ name, numberInOutput: /3001234567|3009876543/.test(run.out) }).toEqual({ name, numberInOutput: false });
+  }
+
+  withBashAndJq('C10 one line for each case: the same number, no WhatsApp, two numbers; spaces are removed', () => {
+    const cases: Array<[string, string, string, RegExp]> = [
+      [
+        'the same number',
+        config('"+923001234567"', '"+923001234567"'),
+        '    <p>For business enquiries, call or WhatsApp 0300 1234567. <a href="tel:+923001234567">Call</a> · <a href="https://wa.me/923001234567">WhatsApp</a></p>',
+        /the company page shows the office help number \(Office phone and Office WhatsApp\), with Call and WhatsApp links/,
+      ],
+      [
+        'no WhatsApp',
+        config('"+923001234567"', 'null'),
+        '    <p>For business enquiries, call 0300 1234567. <a href="tel:+923001234567">Call</a></p>',
+        /the company page shows the office help number \(Office phone\), with a Call link/,
+      ],
+      [
+        'two numbers',
+        config('"+923001234567"', '"+923009876543"'),
+        '    <p>For business enquiries, call 0300 1234567 or WhatsApp 0300 9876543. <a href="tel:+923001234567">Call</a> · <a href="https://wa.me/923009876543">WhatsApp</a></p>',
+        /\(Office phone and Office WhatsApp\)/,
+      ],
+      [
+        'typed with spaces',
+        config('"+92 300 1234567"', '" +92 300 123 4567 "'),
+        '    <p>For business enquiries, call or WhatsApp 0300 1234567. <a href="tel:+923001234567">Call</a> · <a href="https://wa.me/923001234567">WhatsApp</a></p>',
+        /\(Office phone and Office WhatsApp\)/,
+      ],
+    ];
+    for (const [name, configText, line, said] of cases) {
+      const run = fill(configText);
+      published(name, run);
+      expect({ name, contact: run.contact }).toEqual({ name, contact: [line] });
+      expect({ name, said: said.test(run.out), warned: run.out.includes('warning') }).toEqual({ name, said: true, warned: false });
+    }
+  });
+
+  withBashAndJq('C10 no usable Office phone: the page goes out without a phone line, with a warning that says why', () => {
+    // No page served yet (a new server), so settings that can't be read leave no number to keep either.
+    const UNREAD = "the live API's settings (GET /api/v1/app/config) could not be read";
+    const NOT_92 = 'Office phone (support.phone) on the live API is not +92 and 10 digits';
+    const cases: Array<[string, string, string]> = [
+      ['not set', config('null', '"+923001234567"'), 'Office phone (support.phone) is not set on the live API'],
+      ['no answer from the API', '', UNREAD],
+      ['a 502 page instead of JSON', '<html><body>502 Bad Gateway</body></html>', UNREAD],
+      ['two JSON documents', `${config('"+923001234567"', 'null')} {}`, UNREAD],
+      ['a raw line break inside the value (not JSON)', '{"support":{"phone":"+923001234567\n","whatsApp":null}}', UNREAD],
+      ['an escaped line break after the number', config('"+923001234567\\n"', 'null'), NOT_92],
+      ['the national form', config('"03001234567"', 'null'), NOT_92],
+      ['dashes', config('"+92-300-1234567"', 'null'), NOT_92],
+      ['eleven digits', config('"+9230012345678"', 'null'), NOT_92],
+      ['another country', config('"+913001234567"', 'null'), NOT_92],
+      ['markup', config('"+923001234567<script>alert(1)</script>"', 'null'), NOT_92],
+      ['a quote', config('"+923001234567\\" onclick=\\"x"', 'null'), NOT_92],
+    ];
+    for (const [name, configText, why] of cases) {
+      const run = fill(configText);
+      published(name, run);
+      expect({ name, contact: run.contact }).toEqual({ name, contact: [] });
+      expect({ name, warned: run.out.includes(`warning: ${why}`) && run.out.includes('the company page goes out without a phone line') }).toEqual({ name, warned: true });
+    }
+  });
+
+  withBashAndJq('C10 settings that cannot be read keep the number the served page shows; settings that can be read decide', () => {
+    const UNREAD = "the live API's settings (GET /api/v1/app/config) could not be read";
+    // The page as a deploy published it, with the number; then the API doesn't answer, or not with two JSON values.
+    const served = fill(config('"+923001234567"', '"+923001234567"')).html;
+    expect(served).toContain('<a href="tel:+923001234567">Call</a>');
+    const unread: Array<[string, string]> = [
+      ['no answer from the API', ''],
+      ['a 502 page instead of JSON', '<html><body>502 Bad Gateway</body></html>'],
+      ['two JSON documents', `${config('"+923001234567"', 'null')} {}`],
+      ['a raw line break inside the value (not JSON)', '{"support":{"phone":"+923001234567\n","whatsApp":null}}'],
+    ];
+    for (const [name, configText] of unread) {
+      const run = fill(configText, PAGE, served);
+      published(name, run);
+      expect({ name, servedAsItWas: run.html === served }).toEqual({ name, servedAsItWas: true });
+      expect({ name, warned: run.out.includes(`warning: ${UNREAD}: the company page stays as it was`) }).toEqual({ name, warned: true });
+    }
+    // A served page with no Call link has no number to keep: the old page with its email, or one without a phone line.
+    const withoutNumber = PAGE.split('\n').filter((line) => !line.includes(' data-help="')).join('\n');
+    const oldPage = withoutNumber.replace(DOWNLOAD, `    <p>For business enquiries, write to <a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a>.</p>\n${DOWNLOAD}`);
+    const noNumber: Array<[string, string]> = [
+      ['the old page with its email', oldPage],
+      ['a page without a phone line', withoutNumber],
+    ];
+    for (const [name, page] of noNumber) {
+      const run = fill('', PAGE, page);
+      published(name, run);
+      expect({ name, contact: run.contact, warned: run.out.includes(`warning: ${UNREAD}: the company page goes out without a phone line`) }).toEqual({ name, contact: [], warned: true });
+    }
+    // Settings that can be read decide, whatever the served page shows: a cleared or refused Office phone takes
+    // the number off, a new one replaces it.
+    const cases: Array<[string, string, string[]]> = [
+      ['Office phone cleared', config('null', 'null'), []],
+      ['Office phone not +92', config('"03001234567"', 'null'), []],
+      ['a new number', config('"+923009876543"', 'null'), ['    <p>For business enquiries, call 0300 9876543. <a href="tel:+923009876543">Call</a></p>']],
+    ];
+    for (const [name, configText, contact] of cases) {
+      const run = fill(configText, PAGE, served);
+      published(name, run);
+      expect({ name, contact: run.contact, stays: run.out.includes('stays as it was') }).toEqual({ name, contact, stays: false });
+    }
+  });
+
+  withBashAndJq('C10 a value that tries to run something is refused and never run', () => {
+    for (const payload of ['+92300$(touch pwned)', '+92300`touch pwned`', '+923001234567;touch pwned', '$(touch pwned)']) {
+      const run = fill(config(JSON.stringify(payload), JSON.stringify(payload)));
+      published(payload, run);
+      expect({ payload, contact: run.contact, ran: run.ran, onPage: run.html.includes('touch') }).toEqual({ payload, contact: [], ran: false, onPage: false });
+    }
+    // A good phone with a bad WhatsApp value: a call only, with a warning; nothing ran.
+    const run = fill(config('"+923001234567"', JSON.stringify('+92300$(touch pwned)')));
+    published('a bad WhatsApp value', run);
+    expect({ contact: run.contact, ran: run.ran }).toEqual({ contact: ['    <p>For business enquiries, call 0300 1234567. <a href="tel:+923001234567">Call</a></p>'], ran: false });
+    expect(run.out).toContain('warning: Office WhatsApp (support.whatsApp) on the live API is not +92 and 10 digits: the company page offers a call only');
+  });
+
+  withBashAndJq('C10 a placeholder it does not know stops the page: status 1, the page as it was', () => {
+    const page = PAGE.replace('<footer>', '<footer><p>{{SOMETHING_NEW}}</p>');
+    const run = fill(config('"+923001234567"', '"+923001234567"'), page);
+    expect({ code: run.code, unchanged: run.html === page, leftover: run.leftover }).toEqual({ code: 1, unchanged: true, leftover: false });
+    expect(run.out).toContain('the company page would show a placeholder');
+  });
+});
+
 describe('launch C-S5 rollback.sh and the images log', () => {
   const SCRIPT = path.join(REPO, 'infrastructure', 'aws', 'rollback.sh').replace(/\\/g, '/');
   function server(opts: { preflightExit?: number; noSha?: boolean } = {}) {
@@ -498,6 +670,8 @@ describe('launch C-S6 web-check.sh: certificates and HTTPS answers of the five p
       expect({ code: run.code, out: run.out }).toEqual({ code: 0, out: expect.stringContaining('WebCheckOK=1 (0 failed)') });
       for (const name of NAMES) expect(run.lines).toContainEqual(expect.stringMatching(new RegExp(`^ok   ${name.replace(/\./g, '\\.')}: certificate has (29|30) days left`)));
       for (const url of CHECKED) expect(run.lines).toContain(`ok   ${url}: HTTP 200`);
+      // s_server's status page stands in for the company page: no placeholder, no old email.
+      expect(run.lines).toContain('ok   smartfleetpk.com/: the company page shows no placeholder and no old email');
       expect(run.calls).toEqual([metric(1)]);
 
       // A certificate with 10 days left: every name fails its certificate check, and the value is 0.
@@ -510,13 +684,46 @@ describe('launch C-S6 web-check.sh: certificates and HTTPS answers of the five p
       const untrusted = check(dir, { trust: 'other-ca' });
       expect(untrusted.code).toBe(1);
       for (const url of CHECKED) expect(untrusted.lines).toContain(`FAIL ${url}: HTTP 000 (000: no answer or a certificate curl doesn't trust)`);
+      const notLoaded = "FAIL smartfleetpk.com/: the company page didn't load (HTTP error, no answer or a certificate curl doesn't trust)";
+      expect(untrusted.lines).toContain(notLoaded);
       expect(untrusted.calls).toEqual([metric(0)]);
 
       // Caddy not answering at all: no certificate, no answer, 0.
       const down = check(dir, { serve: false });
       expect(down.code).toBe(1);
       expect(down.lines.filter((line) => line.includes(': no certificate (TLS handshake on 127.0.0.1:'))).toHaveLength(5);
+      expect(down.lines).toContain(notLoaded);
       expect(down.calls).toEqual([metric(0)]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  withBash('C-S6 the company page step fails on a placeholder ({{…}}) or the old email, and on a page that does not load', () => {
+    const script = read('infrastructure', 'aws', 'web-check.sh');
+    expect(script).toContain('EOF\ncheck_company_page "$DOMAIN"\n');
+    const fn = shellFunction(script, 'check_company_page');
+    const dir = scratch();
+    try {
+      // A stand-in curl: it logs its arguments, then prints $BODY, or fails as `curl -f` does on an HTTP error.
+      const stub = 'curl() { printf \'%s\\n\' "$*" >> "$DIR/curl.log"; [ -z "$CURL_FAIL" ] || return 22; printf \'%s\' "$BODY"; }';
+      const helpers = 'failures=0\nok() { echo "ok   $*"; }\nbad() { echo "FAIL $*"; failures=$((failures + 1)); }';
+      const cases: Array<[string, string, string, string]> = [
+        ['the published page', '<p>For business enquiries, call 0300 1234567. <a href="tel:+923001234567">Call</a></p>', '', 'ok   smartfleetpk.com/: the company page shows no placeholder and no old email'],
+        ['a placeholder left', '<p data-help="call">For business enquiries, call {{PHONE}}.</p>', '', 'FAIL smartfleetpk.com/: the company page shows a placeholder ({{…}}): publish it again (deploy.sh prod <the live SHA> site)'],
+        ['the old email', '<p>write to <a href="mailto:hello@smartfleetpk.com">hello@smartfleetpk.com</a></p>', '', 'FAIL smartfleetpk.com/: the company page shows the old email address (hello@…)'],
+        ['an HTTP error', '', '1', "FAIL smartfleetpk.com/: the company page didn't load (HTTP error, no answer or a certificate curl doesn't trust)"],
+      ];
+      for (const [name, body, curlFail, line] of cases) {
+        fs.rmSync(`${dir}/curl.log`, { force: true });
+        const run = bash(`${helpers}\n${stub}\n${fn}\nPORT=443\ncheck_company_page smartfleetpk.com\necho "failures=$failures"`, { DIR: dir, BODY: body, CURL_FAIL: curlFail });
+        expect({ name, lines: run.out.trim().split('\n') }).toEqual({ name, lines: [line, `failures=${line.startsWith('ok') ? 0 : 1}`] });
+        // This server's Caddy, by name, with the certificate checked and HTTP errors failing.
+        expect({ name, curl: fs.readFileSync(`${dir}/curl.log`, 'utf8').trim() }).toEqual({
+          name,
+          curl: '-sf --max-time 20 --resolve smartfleetpk.com:443:127.0.0.1 https://smartfleetpk.com/',
+        });
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

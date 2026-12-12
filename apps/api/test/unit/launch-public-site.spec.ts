@@ -1,14 +1,19 @@
 /**
  * The public site on the bare domain (launch C10; static: the server can't run here). The live checks
  * are in infrastructure/aws/check-caddy-site.sh, which serves the site in a local Caddy.
- * - "/" is the company page, "/app/" the Android download page; "/app" redirects there.
+ * - "/" is the company page, "/app/" the Android download page; "/app" redirects there. Both are no-cache.
  * - Any path ending in .apk gets the APK content type through a NAMED matcher (`header *.apk` would set
  *   a header called "*.apk", and `/*.apk` never matches /app/shop.apk).
  * - Both pages get a strict Content-Security-Policy, a Permissions-Policy and no Server header. The download
  *   page's one script (the app's update screen links ?app=shop or ?app=driver: that button goes first) runs
  *   by its sha256 alone.
+ * - The company page's contact is the office help number (owner, 2026-12-12; the old email had no mailbox):
+ *   placeholders that deploy.sh fills in from the live API when it publishes the page; never a number or an
+ *   email in the repo, which is public.
  * - deploy.sh copies the pages on live deploys only and never deletes or overwrites an APK.
  * - Old phones are sent to https://smartfleetpk.com/app/ (APP_UPDATE_URL).
+ * - Every site, Caddy's own errors included, carries its security headers and never a Server header; the
+ *   office website keeps a file under /assets a year only when it is there (an outside check, 2026-12-12).
  */
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -39,23 +44,29 @@ function siteBlock(caddyfile: string, host: string): string {
 describe('launch C10 the public site on the bare domain', () => {
   const caddyfile = read('infrastructure', 'aws', 'Caddyfile');
   const apex = siteBlock(caddyfile, 'smartfleetpk.com');
+  // The bare domain's headers: a snippet, which the site imports twice (its answers and Caddy's errors).
+  const publicHeaders = siteBlock(caddyfile, '(public_site_headers)');
 
   it('C10 Caddy serves /srv/site/apex: / as is, /app redirected to /app/, the APK type by a named matcher', () => {
     expect(apex).toMatch(/^\troot \* \/srv\/site\/apex$/m);
     expect(apex).toMatch(/^\tredir \/app \/app\/ 308$/m);
-    // "/" is the company page: never redirected.
+    // "/" is the company page: never redirected. no-cache, like /app/: a new help number shows at once.
     expect(apex).not.toMatch(/^\tredir \/ /m);
+    expect(apex).toMatch(/^\t@companyPage path \/ \/index\.html$/m);
+    expect(apex).toMatch(/^\theader @companyPage Cache-Control "no-cache"$/m);
     expect(apex).toMatch(/^\theader \/app\/\* Cache-Control "no-cache"$/m);
     expect(apex).toMatch(/^\t@apk path \*\.apk$/m);
     expect(apex).toMatch(/^\theader @apk Content-Type application\/vnd\.android\.package-archive$/m);
     expect(apex).not.toMatch(/header \/?\*\.apk/);
-    expect(apex).toMatch(/Strict-Transport-Security "max-age=31536000"/);
+    expect(publicHeaders).toMatch(/^\t\tStrict-Transport-Security "max-age=31536000"$/m);
     expect(apex).toMatch(/^\tfile_server$/m);
   });
 
   it('C10 the bare domain sends a strict policy: only its own inline styles and images load, no framing, no Server header', () => {
-    expect(apex).toMatch(/^\t\tPermissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"$/m);
-    const csp = apex.match(/^\t\tContent-Security-Policy "([^"]*)"$/m)?.[1];
+    // Its answers and Caddy's own errors (a 404, a 405) get the same headers: the snippet is imported twice.
+    expect(apex).toMatch(/\n\timport public_site_headers\n\tfile_server\n\thandle_errors \{\n\t\timport public_site_headers\n\t\}\n\}$/);
+    expect(publicHeaders).toMatch(/^\t\tPermissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"$/m);
+    const csp = publicHeaders.match(/^\t\tContent-Security-Policy "([^"]*)"$/m)?.[1];
     const [script] = inlineScripts(read('infrastructure', 'aws', 'site', 'app', 'index.html'));
     expect(csp?.split('; ')).toEqual([
       "default-src 'none'",
@@ -66,9 +77,11 @@ describe('launch C10 the public site on the bare domain', () => {
       "form-action 'none'",
       "frame-ancestors 'none'",
     ]);
-    expect(apex).toMatch(/^\t\t-Server$/m);
-    // check-caddy-site.sh asks the running Caddy for the same policy on / and /app/.
-    expect(read('infrastructure', 'aws', 'check-caddy-site.sh')).toMatch(/page_headers \/app\/ "\$csp" "\$perms" "\$server"/);
+    expect(publicHeaders).toMatch(/^\t\t-Server$/m);
+    // check-caddy-site.sh asks the running Caddy for the same policy on / and /app/, read from the snippet.
+    const check = read('infrastructure', 'aws', 'check-caddy-site.sh');
+    expect(check).toMatch(/page_headers \/app\/ "\$csp" "\$perms" "\$server"/);
+    expect(check).toContain(`APEX_CSP=$(awk '$0 == "(public_site_headers) {" { inside = 1; next }`);
   });
 
   it('C10 compose mounts the site folder read-only into Caddy; the server makes the folder for the APKs', () => {
@@ -85,12 +98,28 @@ describe('launch C10 the public site on the bare domain', () => {
     }
   });
 
-  it('C10 the pages: the company page links to /app/ with the contact email; the download page lists both APKs and the install steps', () => {
+  it('C10 the pages: the company page links to /app/ and has the help number lines, no email; the download page lists both APKs and the install steps', () => {
     const home = read('infrastructure', 'aws', 'site', 'index.html');
     const app = read('infrastructure', 'aws', 'site', 'app', 'index.html');
     expect(home).toContain('href="/app/"');
-    expect(home).toContain('mailto:hello@smartfleetpk.com');
     expect(home).toMatch(/LPG cylinder/);
+    // The contact (owner, 2026-12-12): the office help number, never the old email (it had no mailbox). Three
+    // ready lines; deploy.sh keeps the one that fits the live settings and fills in the numbers, or none.
+    expect(home).not.toMatch(/hello@|mailto:/i);
+    const help = home.split('\n').filter((line) => line.includes('data-help="'));
+    expect(help).toEqual([
+      '    <p data-help="call-or-whatsapp">For business enquiries, call or WhatsApp {{PHONE}}. <a href="tel:{{PHONE_PLUS92}}">Call</a> · <a href="https://wa.me/{{WHATSAPP_DIGITS}}">WhatsApp</a></p>',
+      '    <p data-help="call-and-whatsapp">For business enquiries, call {{PHONE}} or WhatsApp {{WHATSAPP}}. <a href="tel:{{PHONE_PLUS92}}">Call</a> · <a href="https://wa.me/{{WHATSAPP_DIGITS}}">WhatsApp</a></p>',
+      '    <p data-help="call">For business enquiries, call {{PHONE}}. <a href="tel:{{PHONE_PLUS92}}">Call</a></p>',
+    ]);
+    // Only those lines have placeholders (so a page without the phone line has none), and only the ones
+    // deploy.sh fills in. The download line stays in every case.
+    expect(home.split('\n').filter((line) => line.includes('{{') && !line.includes('data-help="'))).toEqual([]);
+    const fill = read('infrastructure', 'aws', 'deploy.sh');
+    for (const token of new Set(home.match(/\{\{[A-Z0-9_]+\}\}/g))) {
+      expect({ token, filled: fill.includes(`line=\${line//'${token}'/`) }).toEqual({ token, filled: true });
+    }
+    expect(home).toContain('    <p>Already working with us? <a href="/app/">Download the shop or driver app</a>.</p>');
     expect(app).toContain('href="/app/shop.apk"');
     expect(app).toContain('href="/app/driver.apk"');
     expect(app).toMatch(/Android 8 or newer/);
@@ -104,16 +133,18 @@ describe('launch C10 the public site on the bare domain', () => {
       ['index.html', home, 0],
       ['app/index.html', app, 1],
     ] as const) {
-      // Self-contained: nothing loaded from elsewhere (no src, no outside link); only one-line inline scripts.
+      // Self-contained: nothing loaded from elsewhere (no src); only one-line inline scripts. Links stay on the
+      // site, but for the company page's Call (tel:) and WhatsApp (wa.me) links.
       expect({ name, tags: html.match(/<script/gi)?.length ?? 0, inline: inlineScripts(html).length, src: /\ssrc=/i.test(html) }).toEqual({
         name,
         tags: scripts,
         inline: scripts,
         src: false,
       });
+      const outside = name === 'index.html' ? ['tel:{{PHONE_PLUS92}}', 'https://wa.me/{{WHATSAPP_DIGITS}}'] : [];
       const links = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
       for (const link of links) {
-        expect({ name, link, ok: link.startsWith('/') || link.startsWith('mailto:') || link === 'data:,' }).toEqual({ name, link, ok: true });
+        expect({ name, link, ok: link.startsWith('/') || link === 'data:,' || outside.includes(link) }).toEqual({ name, link, ok: true });
       }
       expect(html).toMatch(/<meta name="viewport" content="width=device-width, initial-scale=1">/);
       // No personal phone numbers on a public page.
@@ -154,7 +185,7 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(step3).toBeGreaterThan(-1);
     expect(howTo).toBeGreaterThan(step3);
     expect(app.slice(step3 + 1, howTo)).not.toContain('<h2');
-    // The company page keeps its contact (the test of both pages above checks its mailto).
+    // The company page has the contact: the office help number (the test of both pages above).
   });
 
   it("C10 the update screen's ?app= puts that app's button first; the page works the same without it", () => {
@@ -188,7 +219,7 @@ describe('launch C10 the public site on the bare domain', () => {
     expect(appInfo).toMatch(/const app = variant === 'driver' \? 'driver' : 'shop';/);
     expect(appInfo).toContain("'?'}app=${app}");
     // The script runs only by its hash, which check-caddy-site.sh also checks against the running Caddy's policy.
-    expect(apex).toContain(`script-src ${hashSource(script)}`);
+    expect(publicHeaders).toContain(`script-src ${hashSource(script)}`);
   });
 
   it('C10 deploy.sh publishes the pages on live deploys only, and never deletes or overwrites an APK', () => {
@@ -200,5 +231,100 @@ describe('launch C10 the public site on the bare domain', () => {
     const calls = deploy.split('\n').filter((line) => /publish_apex \|\|/.test(line));
     expect(calls).toHaveLength(2);
     for (const line of calls) expect(line).toMatch(/^\s+if \[ "\$ENV" = prod \]; then publish_apex \|\| echo /);
+  });
+
+  it('C10 deploy.sh fills in the help number from the live API before it copies anything, and checks the page Caddy serves', () => {
+    const deploy = read('infrastructure', 'aws', 'deploy.sh');
+    const fn = deploy.slice(deploy.indexOf('publish_apex() {'), deploy.indexOf('\n}\n', deploy.indexOf('publish_apex() {')));
+    // The live API's public settings, from inside its container (prod: smartfleet-api-prod on 3001).
+    expect(fn).toContain('config=$(timeout 30 docker exec "$CONTAINER" wget -qO- "http://localhost:$PORT/api/v1/app/config" 2>/dev/null) || config=""');
+    // The served page goes in too: when the settings can't be read, the number it shows stays.
+    const fill = fn.indexOf('if ! fill_help_number "$work/infrastructure/aws/site/index.html" "$config" "$dest/index.html"; then\n    rm -rf "$work"\n    return 1\n  fi');
+    const copy = fn.indexOf('install -D -m 0644');
+    const served = fn.indexOf(`if grep -qF '{{' "$dest/index.html"; then`);
+    expect(fill).toBeGreaterThan(-1);
+    expect(fill).toBeLessThan(copy);
+    expect(served).toBeGreaterThan(copy);
+    // The copy keeps its atomic pattern: a .new file renamed over the old one.
+    expect(fn).toContain('install -D -m 0644 "$work/infrastructure/aws/site/$rel" "$dest/$rel.new" || return 1\n    mv -f "$dest/$rel.new" "$dest/$rel" || return 1');
+    // The number is accepted only as +92 and ten digits once its spaces are gone, as the JSON jq writes.
+    expect(deploy).toContain(`local quoted='^"([^"]*)"$' number='^\\+92[0-9]{10}$' value`);
+    expect(deploy).toContain("out=$(jq -c '.support.phone, .support.whatsApp' <<<\"$config\" 2>/dev/null) || out=\"\"");
+    // Nothing from the API goes to sed or eval, and no number (or the settings' text) is printed.
+    const fillFn = deploy.slice(deploy.indexOf('fill_help_number() {'), deploy.indexOf('\n}\n', deploy.indexOf('fill_help_number() {')));
+    const code = fillFn.split('\n').filter((line) => !/^\s*#/.test(line));
+    expect(code.filter((line) => /\bsed\b|\beval\b/.test(line))).toEqual([]);
+    const echoes = code.filter((line) => /^\s*echo /.test(line));
+    expect(echoes.length).toBeGreaterThan(4);
+    for (const line of echoes) {
+      expect({ line, value: /\$\{?(phone|whatsapp|shown_phone|shown_whatsapp|config|out|phone_json|whatsapp_json|line)\b/.test(line) }).toEqual({ line, value: false });
+    }
+  });
+});
+
+describe('outside check 2026-12-12: every site keeps its headers on errors, no Server header, assets cached only when there', () => {
+  const caddyfile = read('infrastructure', 'aws', 'Caddyfile');
+  const sites = ['api.smartfleetpk.com', 'staging.smartfleetpk.com', 'admin.smartfleetpk.com', 'admin-staging.smartfleetpk.com', 'smartfleetpk.com'];
+
+  it('each HTTPS site imports its header snippet in the site and again in handle_errors; each snippet removes Server', () => {
+    const office = siteBlock(caddyfile, '(office_website)');
+    const imports: Array<[string, string, string]> = [
+      ['api.smartfleetpk.com', siteBlock(caddyfile, 'api.smartfleetpk.com'), 'api_headers'],
+      ['staging.smartfleetpk.com', siteBlock(caddyfile, 'staging.smartfleetpk.com'), 'api_headers'],
+      ['(office_website)', office, 'office_headers'],
+      ['smartfleetpk.com', siteBlock(caddyfile, 'smartfleetpk.com'), 'public_site_headers'],
+    ];
+    for (const [name, block, snippet] of imports) {
+      expect({ name, inSite: block.includes(`\n\timport ${snippet}\n`) }).toEqual({ name, inSite: true });
+      expect({ name, inErrors: new RegExp(`\\n\\thandle_errors \\{\\n\\t\\timport ${snippet}\\n`).test(block) }).toEqual({ name, inErrors: true });
+      expect({ name, snippetRemovesServer: /^\t\t-Server$/m.test(siteBlock(caddyfile, `(${snippet})`)) }).toEqual({ name, snippetRemovesServer: true });
+    }
+    for (const host of ['admin.smartfleetpk.com', 'admin-staging.smartfleetpk.com']) expect(siteBlock(caddyfile, host)).toContain('\n\timport office_website\n');
+    // The API hosts: the link page (/c/*) keeps its own headers; the matcher is the site's, defined once.
+    const api = siteBlock(caddyfile, '(api_headers)');
+    expect(api).toMatch(/^\theader @notLinkPage \{$/m);
+    expect(api).not.toMatch(/^\t@notLinkPage /m);
+    for (const host of ['api.smartfleetpk.com', 'staging.smartfleetpk.com']) {
+      expect(siteBlock(caddyfile, host).match(/^\t@notLinkPage not path \/c \/c\/\*$/gm)).toHaveLength(1);
+    }
+    // No X-Powered-By (configure-app.ts turns it off; this strips it as well) and no Via on the API's answers.
+    expect(api).toMatch(/^\theader \{\n\t\t-Server\n\t\t-X-Powered-By\n\t\t-Via\n\t\}$/m);
+  });
+
+  it('plain http:// on the five names redirects without a Server header; the catch-all :80 has none either', () => {
+    const http = caddyfile.split('\n').find((line) => line.startsWith('http://')) ?? '';
+    expect(http).toBe(`${sites.map((host) => `http://${host}`).join(', ')} {`);
+    expect(siteBlock(caddyfile, http.slice(0, -2))).toMatch(/^\theader -Server\n\tredir https:\/\/\{host\}\{uri\} 308$/m);
+    expect(siteBlock(caddyfile, ':80')).toMatch(/^\theader -Server$/m);
+    // Every HTTPS site of the file is on that list.
+    const https = [...caddyfile.matchAll(/^([a-z0-9.-]+\.[a-z]+) \{$/gm)].map((match) => match[1]);
+    expect(https.sort()).toEqual([...sites].sort());
+  });
+
+  it('the office website keeps a file under /assets a year only when it is there; its errors are no-store', () => {
+    const office = siteBlock(caddyfile, '(office_website)');
+    expect(office).toContain('\thandle /assets/* {\n\t\t@asset file\n\t\theader @asset Cache-Control "public, max-age=31536000, immutable"\n\t\tfile_server\n\t}');
+    expect(office.match(/immutable/g)).toHaveLength(1);
+    expect(office).toMatch(/\n\thandle_errors \{\n\t\timport office_headers\n\t\theader Cache-Control "no-store"\n\t\}/);
+  });
+
+  it('check-caddy-site.sh asks a local Caddy for each of these', () => {
+    const check = read('infrastructure', 'aws', 'check-caddy-site.sh');
+    for (const asked of [
+      'same_headers_as "smartfleetpk.com $request ($want)" "$error" "$APEX_PAGE"',
+      'same_headers_as "admin. $missing (404)" "$error" "$OFFICE_PAGE"',
+      'same_headers_as "staging. /api/v1/health (502)" "$error" "$api"',
+      'for name in server x-powered-by via; do',
+      'if [ "$cache" = no-cache ]; then pass "/ is no-cache"',
+      'pass "/index.html is the company page too, no-cache"',
+      'pass "admin. $missing (not a file there) is 404, no-store"',
+      'pass "http://$host/x?y=1 is a 308 to https://$host/x?y=1, no Server header"',
+      'pass "http://<IP>/health is 200, no Server header"',
+    ]) {
+      expect({ asked, found: check.includes(asked) }).toEqual({ asked, found: true });
+    }
+    // It never publishes a port: the container has no network at all.
+    expect(check).toContain('docker create --name "$NAME" --network none');
+    expect(check).not.toMatch(/docker (create|run)[^\n]*(\s-p\s|--publish)/);
   });
 });

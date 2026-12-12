@@ -698,17 +698,17 @@ Then, as soon as the Elastic IP exists (Step 14):
 7. In the hosted zone, **Create record**, five **A** records pointing at the Elastic IP, TTL 300: `api`,
    `staging`, `admin`, `admin-staging`, and the bare domain (leave **Record name** empty), which serves the
    public site and the Android download page.
-8. Email (put in with item 2b, before the name servers change). The company page gives `hello@<domain>` as
-   its only contact, and an AWS Activate application points at the company page, so the address must receive
-   mail **before the page is shown to anyone**. One of:
-   - **A mail provider for `hello@`** (the owner chooses it; forwarding to a mailbox the owner reads is
-     enough). Publish only that provider's records: its `MX`, its SPF `TXT` and its DKIM records, and `TXT`
-     on `_dmarc` `"v=DMARC1; p=none"` until its DKIM passes, then `p=quarantine`. Check: a mail from an
-     outside mailbox to `hello@<domain>` arrives.
+8. Email (put in with item 2b, before the name servers change). The company page gives the office help number
+   as its contact, not an email address: each live deploy fills it in from the live settings Office phone and
+   Office WhatsApp (DEPLOY_RUNBOOK, "The public site and the APKs"), and the repository never holds the number.
+   So the domain needs mail only if the owner wants an address. One of:
+   - **A mail provider**, for an address such as `hello@<domain>` (the owner chooses it; forwarding to a mailbox
+     the owner reads is enough). Publish only that provider's records: its `MX`, its SPF `TXT` and its DKIM
+     records, and `TXT` on `_dmarc` `"v=DMARC1; p=none"` until its DKIM passes, then `p=quarantine`. Check: a
+     mail from an outside mailbox to that address arrives.
    - **No mail at all.** Tell other servers to refuse mail that claims to come from the domain: `MX` `0 .`,
-     `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Mail to `hello@` then bounces at
-     once, so first change the contact in `infrastructure/aws/site/index.html` to one the owner reads, and
-     deploy live.
+     `TXT` `"v=spf1 -all"`, and `TXT` on `_dmarc` `"v=DMARC1; p=reject"`. Mail to any address at the domain
+     then bounces at once.
    Never both: a null `MX` (`0 .`) next to a provider's `MX` breaks the provider's mail.
 9. Check each name from two public resolvers, for example `nslookup api.<domain> 1.1.1.1` and
    `nslookup api.<domain> 8.8.8.8`. All five must return the Elastic IP before Caddy starts.
@@ -830,11 +830,12 @@ The deploy steps live in the repo docs. This guide only points to them and lists
    Shop (`com.smartfleetpk.shop`) and Smart Fleet Driver (`com.smartfleetpk.driver`): new Android ids, so they
    install next to the old "LPG Management" apps, never over them. Each phone deletes the old app and installs
    the new one from `https://<domain>/app/` (the runbook, "The public site and the APKs").
-7. **The public site**: `https://<domain>/` is a one-page company page (what Smart Fleet does, the contact
-   address `hello@<domain>`), which also serves as the company website an AWS Activate credit application asks
-   for; `https://<domain>/app/` is the download page. Both come from `infrastructure/aws/site/` with each live
-   deploy. **Before the AWS Activate application** (or any other use of the page), Step 21 item 8's mail check
-   passes: a test mail to `hello@<domain>` arrives, or the page names another contact.
+7. **The public site**: `https://<domain>/` is a one-page company page (what Smart Fleet does, and the office
+   help number to call or WhatsApp), which also serves as the company website an AWS Activate credit application
+   asks for; `https://<domain>/app/` is the download page. Both come from `infrastructure/aws/site/` with each
+   live deploy, which fills in the help number from the live settings Office phone and Office WhatsApp (never
+   from the repository). **Before the AWS Activate application** (or any other use of the page), Office phone is
+   set on live and the page shows it (after setting it, `deploy.sh prod <the live SHA> site`).
 8. Then Step 20 (uptime check and the web check), the off-site dump (`infrastructure/aws/README.md`), and
    `GO_LIVE_CHECKLIST.md`, including the restore drill.
 

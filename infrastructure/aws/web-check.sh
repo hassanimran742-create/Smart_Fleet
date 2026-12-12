@@ -7,6 +7,9 @@
 #       api.<DOMAIN> and staging.<DOMAIN>    /api/v1/health
 #       admin.<DOMAIN> and admin-staging.<DOMAIN>    /
 #       <DOMAIN>    /app/  (the Android download page)
+#   - the company page, https://<DOMAIN>/, answers 200 and shows no placeholder ({{…}}: deploy.sh fills
+#     in the office help number as it publishes the page) and not the old email address (hello@…, which
+#     had no mailbox).
 # Then it sends one number to CloudWatch with the server role: Smartfleet/Web WebCheckOK, 1 when every
 # check passed, else 0 (CloudWatchAgentServerPolicy allows cloudwatch:PutMetricData). The alarm
 # sf-web-check fires on Minimum < 1 over an hour and treats missing data as breaching, so a stopped
@@ -83,6 +86,21 @@ check_http() {
   fi
 }
 
+# The company page as visitors see it: a placeholder left in it ({{…}}) or the old email is a failure.
+check_company_page() {
+  local host=$1 address=$1 body
+  if [ "$PORT" != 443 ]; then address="$host:$PORT"; fi
+  if ! body=$(curl -sf --max-time 20 --resolve "$host:$PORT:127.0.0.1" "https://$address/"); then
+    bad "$host/: the company page didn't load (HTTP error, no answer or a certificate curl doesn't trust)"
+    return
+  fi
+  case "$body" in
+    *'{{'*) bad "$host/: the company page shows a placeholder ({{…}}): publish it again (deploy.sh prod <the live SHA> site)" ;;
+    *'hello@'*) bad "$host/: the company page shows the old email address (hello@…)" ;;
+    *) ok "$host/: the company page shows no placeholder and no old email" ;;
+  esac
+}
+
 while read -r host path; do
   check_certificate "$host"
   check_http "$host" "$path"
@@ -93,6 +111,7 @@ admin.$DOMAIN /
 admin-staging.$DOMAIN /
 $DOMAIN /app/
 EOF
+check_company_page "$DOMAIN"
 
 value=1
 if [ "$failures" -gt 0 ]; then value=0; fi

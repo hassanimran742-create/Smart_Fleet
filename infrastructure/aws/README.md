@@ -25,16 +25,16 @@ deployment plan.
 | File | What it is | Lives on |
 |---|---|---|
 | `docker-compose.aws.yml` | Caddy, the two APIs and Redis. The API logs go to CloudWatch. | `/srv/smartfleet/` |
-| `Caddyfile` | `api.` and `staging.` go to the APIs; `admin.` and `admin-staging.` serve the office websites; the bare domain serves the public site (`/` the company page, `/app/` the Android download page and the APKs). Automatic Let's Encrypt certificates. | `/srv/smartfleet/` |
+| `Caddyfile` | `api.` and `staging.` go to the APIs; `admin.` and `admin-staging.` serve the office websites; the bare domain serves the public site (`/` the company page, `/app/` the Android download page and the APKs). Automatic Let's Encrypt certificates. Every answer, Caddy's own errors included, has its site's security headers and no `Server` header; plain `http://` goes to `https://`. | `/srv/smartfleet/` |
 | `deploy.env.example` | The server settings: `DOMAIN`, `ACME_EMAIL`, `AWS_REGION`, `RDS_INSTANCE_ID` (and an optional `OPS_BUCKET`) | `/srv/smartfleet/deploy.env` |
 | `.env.prod.example`, `.env.staging.example` | The API settings and secrets of each environment | `/srv/smartfleet/.env.prod`, `.env.staging` |
 | `bootstrap.sh` | First-boot setup: Docker, Compose, git, the AWS CLI, the CloudWatch agent, 2 GB swap, the folders, `sf-compose` | EC2 "User data" |
 | `deploy.sh` | The deploy: API (build, checks, snapshot, migrations, restart, health) and office website; a live deploy also copies the public site | runs from `/srv/smartfleet/src` |
 | `rollback.sh` | Puts one API back on an earlier image still on the server (a release without a migration) | runs from `/srv/smartfleet/src` |
-| `site/` | The public site: `index.html` (the company page) and `app/index.html` (the download page). No APKs: those are put on the server by hand | copied to `/srv/smartfleet/site/apex/` by live deploys |
-| `web-check.sh`, `systemd/sf-web-check.*` | The hourly check of each public name's certificate (14+ days) and HTTPS answer; sends `Smartfleet/Web WebCheckOK` | `/usr/local/sbin/sf-web-check`, `/etc/systemd/system/` |
+| `site/` | The public site: `index.html` (the company page; a live deploy fills in the office help number) and `app/index.html` (the download page). No APKs: those are put on the server by hand | copied to `/srv/smartfleet/site/apex/` by live deploys |
+| `web-check.sh`, `systemd/sf-web-check.*` | The hourly check of each public name's certificate (14+ days) and HTTPS answer, and of the company page (no placeholder, no old email); sends `Smartfleet/Web WebCheckOK` | `/usr/local/sbin/sf-web-check`, `/etc/systemd/system/` |
 | `offsite-dump.sh`, `systemd/sf-offsite-dump.*` | The weekly encrypted `pg_dump` of the live database to the ops bucket | `/usr/local/sbin/sf-offsite-dump`, `/etc/systemd/system/` |
-| `check-caddy-site.sh` | Serves the public site with this Caddyfile in a local Caddy and checks its routes | any PC with Docker |
+| `check-caddy-site.sh` | Runs this Caddyfile in a local Caddy (no network) with the public site, a stand-in office website and API, and checks the routes and the headers of every kind of answer, errors and plain `http://` included | any PC with Docker |
 | `ssm-run.sh` | Runs a command such as `deploy.sh` on the server through Run Command (from the lead's PC, or the GitHub workflows) | the lead's PC, GitHub's runner |
 | `iam/` | The IAM policies, ready to paste (`iam/README.md`) | the IAM console |
 | `NEW_ACCOUNT_SETUP.md` | The console steps, in order | |
@@ -177,8 +177,8 @@ Sign in at `https://admin.<domain>` and `https://admin-staging.<domain>`. On sta
 
 **9. The server's own checks.** Install the hourly web check and the weekly off-site dump ([Web
 check](#web-check), [Off-site dump](#off-site-dump)), and add the `sf-web-check` alarm (`NEW_ACCOUNT_SETUP.md`,
-Step 20). Check the public site: `https://<domain>/` is the company page, `https://<domain>/app/` the download
-page.
+Step 20). Check the public site: `https://<domain>/` is the company page, with the office help number once
+Office phone is set (below), and `https://<domain>/app/` the download page.
 
 **9b. Deploys from GitHub (later, optional).** Set up the OIDC role, the environments and the repository
 variables (`NEW_ACCOUNT_SETUP.md`, Step 22b, and the table below). Run **Deploy → Staging** once on the same
@@ -231,6 +231,14 @@ bash /srv/smartfleet/src/infrastructure/aws/deploy.sh <staging|prod> <sha> [all|
   environment. It goes live in one step: `site/<admin|admin-staging>/current` moves to the new build.
 - A live deploy also copies the public site (`site/`) into `/srv/smartfleet/site/apex/`. It never deletes a
   file there and never touches an `.apk`.
+- On the way, the company page's contact line gets the office help number from the live API's own settings:
+  **Office phone** and **Office WhatsApp** in the office website (`support.phone`, `support.whatsApp`), each
+  taken only as `+92` and 10 digits. The number is never in the repository, which is public. Without a usable
+  Office phone the page goes out without a phone line, and the deploy log says why (it never prints the
+  number). If the settings can't be read at that moment, a served page that shows the number stays as it
+  was, with a warning. After the office changes either number, publish the page again: `deploy.sh prod <the live SHA> site`
+  (the live SHA is the `version` of `https://api.<domain>/api/v1/health`; `site` also rebuilds the office
+  website at that same commit).
 - Every deploy appends `<UTC time> <env> <previous image> -> <new image>` to `/srv/smartfleet/images.log`.
 
 **Rollback** (a release **without** a migration): put the API back on the image it ran before, which
@@ -266,7 +274,21 @@ sf-compose pull caddy redis && sf-compose up -d caddy redis   # newer Caddy and 
 docker exec smartfleet-caddy caddy reload --config /etc/caddy/Caddyfile   # after editing the Caddyfile
 ```
 
-Copy a new Caddyfile with `cp` (it writes into the same file, which Caddy's container sees), then reload.
+A new Caddyfile from the repo: run `bash infrastructure/aws/check-caddy-site.sh` on a PC first (it runs that
+Caddyfile in a local Caddy and checks it). Then, on the server, keep the old one, copy the new one over it
+with `cp` (it writes into the same file, which Caddy's container sees; `mv` or `sed -i` make a new file it
+doesn't see), check it inside the container, and reload. A reload that fails keeps the old configuration.
+
+```bash
+cp -p /srv/smartfleet/Caddyfile /srv/smartfleet/Caddyfile.bak-$(date -u +%Y%m%d-%H%M%S)
+cp /srv/smartfleet/src/infrastructure/aws/Caddyfile /srv/smartfleet/Caddyfile
+docker exec smartfleet-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile   # "Valid configuration"
+docker exec smartfleet-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+To go back: `cp` the `.bak-…` file over `/srv/smartfleet/Caddyfile`, then the same validate and reload. Never
+delete or recreate the `caddy_data` volume (no `sf-compose down -v`): it holds the certificates, and Let's
+Encrypt allows only a few new ones a week.
 
 **Where the logs are**
 
@@ -287,10 +309,12 @@ Metrics (CloudWatch namespace `Smartfleet/EC2`): `mem_used_percent`, `swap_used_
 Route 53's HTTPS health checks don't fail on an expired certificate, and Let's Encrypt no longer emails before
 one expires. So the server checks itself, every hour at minute 5: for `api.`, `staging.`, `admin.`,
 `admin-staging.` and the bare domain, the certificate Caddy serves has 14 days or more left, and an HTTPS GET
-answers 200 (`/api/v1/health` on the APIs, `/` on the websites, `/app/` on the bare domain). It asks Caddy on
+answers 200 (`/api/v1/health` on the APIs, `/` on the websites, `/app/` on the bare domain). The company page
+(`/` on the bare domain) must also show no placeholder (`{{…}}`, which a live deploy replaces with the office
+help number) and not the old email address (`hello@…`, which had no mailbox). It asks Caddy on
 `127.0.0.1:443` with each name, so DNS and the outside network play no part, and curl checks the certificate
 chain. It sends `Smartfleet/Web WebCheckOK` = 1 (all passed) or 0, with the server role. Install it once, after
-Caddy has its certificates:
+Caddy has its certificates (and again after `web-check.sh` changes):
 
 ```bash
 dnf install -y openssl     # bootstrap.sh installs it; a server set up before that may lack it
@@ -298,13 +322,14 @@ install -m 0755 /srv/smartfleet/src/infrastructure/aws/web-check.sh /usr/local/s
 install -m 0644 /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.service \
   /srv/smartfleet/src/infrastructure/aws/systemd/sf-web-check.timer /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now sf-web-check.timer
-systemctl start sf-web-check.service && journalctl -u sf-web-check -n 15 --no-pager   # 10 "ok" lines, WebCheckOK=1
+systemctl start sf-web-check.service && journalctl -u sf-web-check -n 15 --no-pager   # 11 "ok" lines, WebCheckOK=1
 ```
 
 Then the alarm (`NEW_ACCOUNT_SETUP.md`, Step 20). When it fires, `journalctl -u sf-web-check` names the failing
-name and check: a certificate under 14 days (read `sf-compose logs caddy`: DNS, port 80, a rate limit), or an
-answer other than 200 (a stopped API, Caddy down). Stopping `api-staging` also makes it fire. Reinstall the two
-units after a server rebuild.
+name and check: a certificate under 14 days (read `sf-compose logs caddy`: DNS, port 80, a rate limit), an
+answer other than 200 (a stopped API, Caddy down), or a company page with a placeholder or the old email
+(publish it again: `deploy.sh prod <the live SHA> site`). Stopping `api-staging` also makes it fire. Reinstall
+the two units after a server rebuild.
 
 ## Off-site dump
 

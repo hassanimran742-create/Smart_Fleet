@@ -17,6 +17,13 @@
 # delivery link page at /c/<token> (CUSTOMER_PAGE §4-§5; PUBLIC_LINK_BASE_URL is the API host until a
 # short link domain is chosen).
 #
+# Every answer carries its site's security headers and no Server header, Caddy's own errors included (a
+# 404 or 405 from the file server, a 502 while an API restarts). A header block that deletes a header
+# (-Server) waits until the answer is written through the site's routes, and Caddy writes an error's
+# answer outside them; so each site imports its header snippet twice: in the site, and in handle_errors.
+# An error answer keeps its status and its empty body (handle_errors here only adds headers).
+# check-caddy-site.sh asks a local Caddy for the headers of each kind of answer.
+#
 # The link page sends its own security headers (Referrer-Policy no-referrer, X-Content-Type-Options,
 # X-Robots-Tag and a CSP with frame-ancestors 'none'), so the site-wide headers below skip /c/* rather
 # than override or duplicate them; HSTS applies everywhere. The access log replaces a link's token with
@@ -26,6 +33,25 @@
 # b1208 (contacts §2.13.3): the SMS company's inbound webhook (/api/v1/webhooks/messaging/<provider>/inbound) sends
 # its shared secret in X-Webhook-Secret (or Authorization, which Caddy redacts by default: keep log_credentials off);
 # the access log deletes that header.
+#
+# The API hosts' headers. The site that imports them defines @notLinkPage (every path but the link page's)
+# once: a site can't define a matcher twice, and its handle_errors sees the site's matchers. No Server
+# header; no X-Powered-By, should the API send it again (configure-app.ts turns it off); and no Via, which
+# Caddy's proxy adds to the API's answers and which names Caddy too.
+(api_headers) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+	header @notLinkPage {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	header {
+		-Server
+		-X-Powered-By
+		-Via
+	}
+}
+
 api.smartfleetpk.com {
 	reverse_proxy api-prod:3001 {
 		header_up X-Real-IP {remote_host}
@@ -47,12 +73,10 @@ api.smartfleetpk.com {
 		}
 	}
 
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 	@notLinkPage not path /c /c/*
-	header @notLinkPage {
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
+	import api_headers
+	handle_errors {
+		import api_headers
 	}
 }
 
@@ -77,21 +101,15 @@ staging.smartfleetpk.com {
 		}
 	}
 
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 	@notLinkPage not path /c /c/*
-	header @notLinkPage {
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
+	import api_headers
+	handle_errors {
+		import api_headers
 	}
 }
 
-# The office website: static files of a single-page app. deploy.sh builds them for each environment and
-# switches <folder>/current to the new build in one step (docker-compose.aws.yml mounts the folders).
-# The website calls its API on api. or staging., so it needs no proxy here.
-(office_website) {
-	encode zstd gzip
-
+# The office websites' headers, on their pages, their files and Caddy's errors.
+(office_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"
@@ -102,11 +120,21 @@ staging.smartfleetpk.com {
 		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
 		-Server
 	}
+}
+
+# The office website: static files of a single-page app. deploy.sh builds them for each environment and
+# switches <folder>/current to the new build in one step (docker-compose.aws.yml mounts the folders).
+# The website calls its API on api. or staging., so it needs no proxy here.
+(office_website) {
+	encode zstd gzip
+	import office_headers
 
 	# Vite puts a content hash in every file name under /assets, so a file there never changes: the
-	# browser may keep it a year. A missing one is a plain 404, never the app page.
+	# browser may keep it a year. Only a file that is there gets that (the file matcher): a missing one
+	# is a plain 404, never the app page.
 	handle /assets/* {
-		header Cache-Control "public, max-age=31536000, immutable"
+		@asset file
+		header @asset Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
 
@@ -116,6 +144,12 @@ staging.smartfleetpk.com {
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
+	}
+
+	# An error (a missing file's 404) is never kept by a browser or a cache: no-store.
+	handle_errors {
+		import office_headers
+		header Cache-Control "no-store"
 	}
 }
 
@@ -129,24 +163,12 @@ admin-staging.smartfleetpk.com {
 	import office_website
 }
 
-# The public site on the bare domain (docker-compose.aws.yml mounts /srv/smartfleet/site/apex):
-#   /        the company page (infrastructure/aws/site/index.html);
-#   /app/    the Android download page (site/app/index.html) and the APKs next to it (shop.apk, driver.apk).
-# deploy.sh copies the pages from the repo on every live deploy; the APKs are put in
-# /srv/smartfleet/site/apex/app/ by hand (DEPLOY_RUNBOOK.md) and are never in the repo. Old phones open
-# APP_UPDATE_URL, https://smartfleetpk.com/app/. no-cache under /app/: a replaced APK or page is fetched
-# again, never an old copy. The APK type is a named matcher: Caddy reads `header *.apk` as a header
-# called "*.apk", and a path like /*.apk never matches /app/shop.apk (in a path pattern, slashes count).
-smartfleetpk.com {
-	root * /srv/site/apex
-	redir /app /app/ 308
-	header /app/* Cache-Control "no-cache"
-	@apk path *.apk
-	header @apk Content-Type application/vnd.android.package-archive
-	# The pages load nothing from elsewhere (inline styles, a data: icon), so the policy allows only that:
-	# injected content on the page that serves the APKs can't load or send anything. The one script, the
-	# download page's ?app= line (site/app/index.html), runs by its sha256 alone: a changed script needs
-	# its new hash here (launch-public-site.spec.ts and check-caddy-site.sh check that they match).
+# The public site's headers, on its pages, the APKs and Caddy's errors. The pages load nothing from
+# elsewhere (inline styles, a data: icon), so the policy allows only that: injected content on the page
+# that serves the APKs can't load or send anything. The one script, the download page's ?app= line
+# (site/app/index.html), runs by its sha256 alone: a changed script needs its new hash here
+# (launch-public-site.spec.ts and check-caddy-site.sh check that they match).
+(public_site_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
@@ -156,11 +178,44 @@ smartfleetpk.com {
 		Content-Security-Policy "default-src 'none'; script-src 'sha256-o6rVcQZwSVAMJleA0j71FP041jMP8lBIk07Xtq21x5M='; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
+}
+
+# The public site on the bare domain (docker-compose.aws.yml mounts /srv/smartfleet/site/apex):
+#   /        the company page (infrastructure/aws/site/index.html);
+#   /app/    the Android download page (site/app/index.html) and the APKs next to it (shop.apk, driver.apk).
+# deploy.sh copies the pages from the repo on every live deploy, and fills the office help number into the
+# company page's contact line as it does; the APKs are put in /srv/smartfleet/site/apex/app/ by hand
+# (DEPLOY_RUNBOOK.md) and are never in the repo. Old phones open APP_UPDATE_URL,
+# https://smartfleetpk.com/app/. no-cache on the company page and under /app/: a changed contact line, a
+# replaced APK or page is fetched again, never an old copy. The APK type is a named matcher: Caddy reads
+# `header *.apk` as a header called "*.apk", and a path like /*.apk never matches /app/shop.apk (in a path
+# pattern, slashes count).
+smartfleetpk.com {
+	root * /srv/site/apex
+	redir /app /app/ 308
+	@companyPage path / /index.html
+	header @companyPage Cache-Control "no-cache"
+	header /app/* Cache-Control "no-cache"
+	@apk path *.apk
+	header @apk Content-Type application/vnd.android.package-archive
+	import public_site_headers
 	file_server
+	handle_errors {
+		import public_site_headers
+	}
+}
+
+# Plain http:// on the five names: a 308 to the same address on https://, as Caddy sends by itself for a
+# name it serves on HTTPS, but without the Server header that Caddy's own redirect always carries. Caddy
+# answers Let's Encrypt's HTTP challenges before any of these routes, so certificates are unaffected.
+http://api.smartfleetpk.com, http://staging.smartfleetpk.com, http://admin.smartfleetpk.com, http://admin-staging.smartfleetpk.com, http://smartfleetpk.com {
+	header -Server
+	redir https://{host}{uri} 308
 }
 
 # When a short link domain is chosen (CUSTOMER_PAGE §5), it serves only the link page and a robots.txt
-# that disallows everything; set PUBLIC_LINK_BASE_URL to it. Uncomment and replace the host:
+# that disallows everything; set PUBLIC_LINK_BASE_URL to it. Uncomment and replace the host, and add
+# http://<that host> to the http:// list above:
 #
 # REPLACE_SHORT_LINK_HOST {
 # 	@linkPage path /c /c/*
@@ -192,9 +247,20 @@ smartfleetpk.com {
 # 		}
 # 	}
 # 	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+# 	header {
+# 		-Server
+# 		-X-Powered-By
+# 		-Via
+# 	}
+# 	handle_errors {
+# 		header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+# 		header -Server
+# 	}
 # }
 
+# Any other name or a bare IP address on port 80: /health answers 200, everything else 404.
 :80 {
+	header -Server
 	respond /health 200
 	respond "Not found" 404
 }

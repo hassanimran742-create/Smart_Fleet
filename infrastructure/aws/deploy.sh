@@ -3,9 +3,10 @@
 #
 # Usage: deploy.sh <staging|prod> [git-ref] [all|api|site]
 #   git-ref  a branch, a tag or a full commit SHA (default main). The workflows pass the full SHA.
-#   all      the API, then the office website (the default)
+#   all      the API, then the office website (the default); prod also the public site
 #   api      the API only
-#   site     the office website only
+#   site     the office website only; prod also the public site, which reads the office help number
+#            again (after the office changes it: deploy.sh prod <the live SHA> site)
 #
 # The GitHub workflows run it through Session Manager (ssm-run.sh in this folder). By hand, in a
 # Session Manager root shell (sudo -i), check out the commit first, so that its own deploy.sh runs:
@@ -32,7 +33,8 @@
 # The website: build apps/admin-web for this environment in a throwaway node container, then switch
 # /srv/smartfleet/site/<admin|admin-staging>/current to the new build in one step. A live deploy then
 # copies the public site (infrastructure/aws/site: the company page and the app download page) into
-# /srv/smartfleet/site/apex, leaving the APKs there as they are.
+# /srv/smartfleet/site/apex, with the office help number from the live API in the company page's
+# contact line, leaving the APKs there as they are.
 #
 # Needs on the server (infrastructure/aws/README.md, "Fresh start on a new AWS account"):
 #   - bootstrap.sh has run (Docker, Compose, git, the AWS CLI, swap, the folders);
@@ -199,21 +201,145 @@ publish_site() {
   rm -rf "$work"
 }
 
+# The +92 number in one value of GET /api/v1/app/config, as `jq -c` writes it ("…" or null): printed
+# without its spaces when that leaves exactly +92 and ten digits; nothing, and status 1, for anything
+# else (null, a dash, a letter, a quote, or an escape such as a line break's \n).
+plus92_number() {
+  local quoted='^"([^"]*)"$' number='^\+92[0-9]{10}$' value
+  [[ $1 =~ $quoted ]] || return 1
+  value=${BASH_REMATCH[1]// /}
+  [[ $value =~ $number ]] || return 1
+  printf '%s' "$value"
+}
+
+# The company page's contact line (owner, 2026-12-12): the office help number, never in the repository,
+# which is public. The page (site/index.html) has three ready lines, each marked data-help, with
+# {{PHONE}}, {{PHONE_PLUS92}}, {{WHATSAPP}} and {{WHATSAPP_DIGITS}} where the numbers go. This keeps the
+# one line that fits the live API's own settings (GET /api/v1/app/config: support.phone and
+# support.whatsApp, "Office phone" and "Office WhatsApp" in the office website), fills it in, and drops
+# the other two:
+#   call-or-whatsapp    both set, to the same number: "call or WhatsApp 0300 1234567", Call and WhatsApp links
+#   call-and-whatsapp   both set, to different numbers: "call 0300 1234567 or WhatsApp 0300 9876543"
+#   call                support.whatsApp not set (or not a +92 number): "call 0300 1234567", a Call link
+# Without a usable support.phone (it is not set, or it is not a +92 number) none of them stays: the page
+# goes out without a phone line, with a warning; never with a placeholder, and never with the old email
+# address (it had no mailbox). Settings that can't be read (no answer, not JSON, no jq) are no reason to
+# take the number off the page: when the page Caddy serves has a Call link (tel:+92…), it goes out again
+# as it is, with a warning; otherwise (a new server, or a page with no number to keep) the page goes out
+# without a phone line, as above. The values are untrusted: one counts only when, without its spaces, it
+# is exactly +92 and ten digits (plus92_number), and only those characters reach the page; nothing from
+# the API is run or given to sed. The numbers never go to this script's output: the end of a deploy log
+# is shown in GitHub's run log, which is public with the repository.
+# $1: the page, rewritten in place; $2: the body of GET /api/v1/app/config (empty when unread); $3: the
+# company page Caddy serves now (no file on a new server).
+# Status 1, and the page as it was, when a placeholder would be left (one this doesn't know) or the page
+# can't be written.
+fill_help_number() {
+  local page=$1 config=$2 served=${3:-} out="" phone_json="" whatsapp_json="" phone="" whatsapp="" keep="" why="" fix=""
+  local line kept=no unread=no from=$page shown_phone="" shown_whatsapp="" two_lines=$'^([^\n]*)\n([^\n]*)$'
+  if ! command -v jq >/dev/null; then
+    why="jq is not installed"
+    fix="dnf install -y jq"
+    unread=yes
+  else
+    # One JSON value per line, "…" or null: jq escapes any line break inside a value, so it can't spill
+    # into the next. Anything but exactly two lines (not JSON, two documents, no answer) is unreadable.
+    # jq.exe on Windows (the tests) ends its lines with CR LF; a CR inside a value is escaped too.
+    out=$(jq -c '.support.phone, .support.whatsApp' <<<"$config" 2>/dev/null) || out=""
+    out=${out//$'\r'/}
+    if [[ $out =~ $two_lines ]]; then
+      phone_json=${BASH_REMATCH[1]}
+      whatsapp_json=${BASH_REMATCH[2]}
+    else
+      why="the live API's settings (GET /api/v1/app/config) could not be read"
+      fix="see that the live API answers (sf-compose logs api-prod)"
+      unread=yes
+    fi
+  fi
+  # A refused value leaves its variable empty (plus92_number prints nothing then).
+  if [ -z "$why" ]; then
+    fix="set Office phone (+92 and 10 digits) in the office website's settings"
+    if phone=$(plus92_number "$phone_json"); then
+      if whatsapp=$(plus92_number "$whatsapp_json"); then
+        if [ "$whatsapp" = "$phone" ]; then keep=call-or-whatsapp; else keep=call-and-whatsapp; fi
+      else
+        keep=call
+        if [ "$whatsapp_json" != null ]; then
+          echo "==> [$ENV] warning: Office WhatsApp (support.whatsApp) on the live API is not +92 and 10 digits: the company page offers a call only"
+        fi
+      fi
+    elif [ "$phone_json" = null ]; then
+      why="Office phone (support.phone) is not set on the live API"
+    else
+      why="Office phone (support.phone) on the live API is not +92 and 10 digits"
+    fi
+  fi
+  # +923001234567 is shown as 0300 1234567; wa.me takes the digits only (923001234567).
+  if [ -n "$phone" ]; then shown_phone="0${phone:3:3} ${phone:6}"; fi
+  if [ -n "$whatsapp" ]; then shown_whatsapp="0${whatsapp:3:3} ${whatsapp:6}"; fi
+  # Unread settings keep the served page's number: that page goes through the same loop (no data-help line
+  # is left in it) and the same placeholder check.
+  if [ "$unread" = yes ] && [ -f "$served" ] && grep -qF 'href="tel:+92' "$served"; then from=$served; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ $line == *' data-help="'* ]]; then
+      if [ -z "$keep" ] || [[ $line != *" data-help=\"$keep\""* ]]; then continue; fi
+      line=${line/" data-help=\"$keep\""/}
+      line=${line//'{{PHONE}}'/"$shown_phone"}
+      line=${line//'{{PHONE_PLUS92}}'/"$phone"}
+      # Filled only when there is a WhatsApp number: one left in the call line by mistake stays a
+      # placeholder, and the check below stops the page.
+      if [ -n "$whatsapp" ]; then
+        line=${line//'{{WHATSAPP}}'/"$shown_whatsapp"}
+        line=${line//'{{WHATSAPP_DIGITS}}'/"${whatsapp#+}"}
+      fi
+      kept=yes
+    fi
+    printf '%s\n' "$line"
+  done < "$from" > "$page.filled" || { rm -f "$page.filled"; return 1; }
+  if grep -qF '{{' "$page.filled"; then
+    echo "==> [$ENV] warning: the company page would show a placeholder ({{…}}) that this script doesn't fill in: the public site is unchanged"
+    rm -f "$page.filled"
+    return 1
+  fi
+  mv -f "$page.filled" "$page" || return 1
+  if [ "$from" = "$served" ]; then
+    echo "==> [$ENV] warning: $why: the company page stays as it was, with the help number it shows. To update it: $fix, then deploy.sh prod <the live SHA> site"
+  elif [ -n "$why" ]; then
+    echo "==> [$ENV] warning: $why: the company page goes out without a phone line. To add it: $fix, then deploy.sh prod <the live SHA> site"
+  elif [ "$kept" != yes ]; then
+    echo "==> [$ENV] warning: site/index.html has no data-help=\"$keep\" line: the company page goes out without a phone line"
+  elif [ "$keep" = call ]; then
+    echo "==> [$ENV] the company page shows the office help number (Office phone), with a Call link"
+  else
+    echo "==> [$ENV] the company page shows the office help number (Office phone and Office WhatsApp), with Call and WhatsApp links"
+  fi
+}
+
 # The public site on the bare domain (live deploys only): the company page at / and the Android
 # download page at /app/, from infrastructure/aws/site at $FULL_SHA, copied into $BASE/site/apex
-# (docker-compose.aws.yml mounts it; the Caddyfile's $DOMAIN block serves it). It only adds and
+# (docker-compose.aws.yml mounts it; the Caddyfile's $DOMAIN block serves it). The company page gets
+# the office help number first (fill_help_number), read from the live API at that moment: after the
+# office changes it, `deploy.sh prod <the live SHA> site` publishes the page again. When the settings
+# can't be read then, a served page that shows the number goes out again as it is. It only adds and
 # replaces files, never deletes one, and never touches an .apk: the APKs are put in
 # $BASE/site/apex/app/ by hand (DEPLOY_RUNBOOK.md) and are never in the repo.
 publish_apex() {
   local dest="$BASE/site/apex"
   local work="$BASE/tmp/apex-$ENV"
-  local rel
+  local rel config
   rm -rf "$work"
   mkdir -p "$work" "$dest/app" || return 1
   link_apk_folder || true
   git -C "$REPO_DIR" archive "$FULL_SHA" infrastructure/aws/site | tar -x -C "$work" || return 1
   if [ ! -f "$work/infrastructure/aws/site/index.html" ] || [ ! -f "$work/infrastructure/aws/site/app/index.html" ]; then
     echo "==> [$ENV] warning: infrastructure/aws/site has no index.html or app/index.html; the public site is unchanged"
+    rm -rf "$work"
+    return 1
+  fi
+  # The live API's public settings, asked inside its container as the health check does. Empty when it
+  # doesn't answer 200 within 30 s: the served company page then keeps the number it shows (fill_help_number).
+  config=$(timeout 30 docker exec "$CONTAINER" wget -qO- "http://localhost:$PORT/api/v1/app/config" 2>/dev/null) || config=""
+  if ! fill_help_number "$work/infrastructure/aws/site/index.html" "$config" "$dest/index.html"; then
     rm -rf "$work"
     return 1
   fi
@@ -226,6 +352,11 @@ publish_apex() {
   done < <(cd "$work/infrastructure/aws/site" && find . -type f ! -name '*.apk' -print0)
   chmod a+rx "$dest" "$dest/app"
   rm -rf "$work"
+  # The company page as Caddy now serves it: never a placeholder (web-check.sh also checks every hour).
+  if grep -qF '{{' "$dest/index.html"; then
+    echo "==> [$ENV] WARNING: https://$DOMAIN/ shows a placeholder ({{…}}): publish it again with deploy.sh prod $FULL_SHA site"
+    return 1
+  fi
   if ! grep -qxF "$DOMAIN {" "$BASE/Caddyfile" 2>/dev/null; then
     echo "==> [$ENV] warning: $BASE/Caddyfile has no '$DOMAIN {' block: copy the repo's Caddyfile and match DOMAIN"
   fi

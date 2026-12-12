@@ -34,8 +34,8 @@ export function corsOptions(origins: readonly string[]): CorsOptions {
  * The HTTP set-up shared by main.ts and API tests, so tests see the same routes and headers:
  * the `/api/v1` prefix (from Inc 2 the customer's link page `/c/…` is outside it, CUSTOMER_PAGE §5),
  * CORS, `trust proxy` (the API runs behind Caddy, so `req.ip` is the client's for rate limits and
- * audit rows) and BigInt JSON. The global filter, pipe and interceptors are providers of AppModule
- * and need nothing here.
+ * audit rows), no `X-Powered-By: Express` header, and BigInt JSON. The global filter, pipe and
+ * interceptors are providers of AppModule and need nothing here.
  *
  *   const app = moduleRef.createNestApplication();
  *   configureApp(app);
@@ -48,6 +48,9 @@ export function configureApp(app: INestApplication): INestApplication {
     use?: (path: string, ...handlers: RequestHandler[]) => void;
   };
   instance.set?.('trust proxy', 1);
+  // Express names itself on every answer (X-Powered-By: Express) unless told not to; that only helps a
+  // scanner. Caddy's API sites strip the header too (infrastructure/aws/Caddyfile, api_headers).
+  instance.set?.('x-powered-by', false);
   // The customer's page posts a few hundred bytes (answer, comment, v): its bodies get their own small
   // limit, read before Nest's own parsers (which then skip a parsed body). A refusal is drawn as a page.
   // The parsers are wrapped: Nest skips its own app-wide parsers when it finds a layer named jsonParser or
