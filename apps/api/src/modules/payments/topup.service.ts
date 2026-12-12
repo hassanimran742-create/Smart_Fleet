@@ -93,6 +93,8 @@ export async function approvedTopupsInRange(
  * is the wallet credited, once, through WalletService. Nothing here writes a balance or a ledger row.
  * b1208 (change 9, uploads.md §2): a request can be sent without its screenshot, but the office can't approve
  * it until the shop adds one (`addProof`), unless the tech team's CLI switch `topup.proofRequired` is off.
+ * 2026-12-12 (the owner: no bank details in the apps): no company account is needed. While `topup.account` is
+ * unset, topup-info says `account: null` and the shop pays the office in the usual way; nothing else changes.
  */
 @Injectable()
 export class TopupService {
@@ -109,10 +111,10 @@ export class TopupService {
   // ---------------------------------------------------------------------------------------------
   // Distributor
 
-  /** `GET /payments/topup-info`: where to pay and the limits now; 503 while no company account is set. */
+  /** `GET /payments/topup-info`: where to pay (`account` null while none is set) and the limits now. */
   async info(distributorId: string): Promise<TopupInfoDto> {
-    const account = await this.bank.account();
-    const [summary, limits, quick, checkingHours, supportPhone, supportHours] = await Promise.all([
+    const [account, summary, limits, quick, checkingHours, supportPhone, supportHours] = await Promise.all([
+      this.bank.account(),
       this.wallet.summary(distributorId),
       this.limits(),
       this.settings.get('topup.quickAmountsPaisa'),
@@ -155,8 +157,9 @@ export class TopupService {
   }
 
   /**
-   * Legacy `POST /payments/topup` for the installed app: BANK_MANUAL only, rules 1–5 of the new route,
-   * no payer name, and the old answer `{ paymentId, formFields: { instructions } }`.
+   * Legacy `POST /payments/topup` for the installed app: BANK_MANUAL only, rules 1–4 of the new route,
+   * no payer name, and the old answer `{ paymentId, formFields: { instructions } }` (the bank lines only
+   * while a company account is set).
    */
   async legacyTopup(actor: UserActor, body: TopupInput, idempotencyKey?: string): Promise<Repeatable<InitiateTopupResponse>> {
     if (body.provider !== 'BANK_MANUAL') throw new AppError('PAYMENT_WEBHOOK_DISABLED');
@@ -484,12 +487,13 @@ export class TopupService {
   // Internals
 
   /**
-   * Rules 1–7 of `POST /payments/topup-requests` (API_CONTRACT §7.9), after the body schema and the
-   * Idempotency-Key lookup: the account, the distributor ACTIVE, the limits, the cap, the pending count,
-   * the proof file, then the insert and the `topup.request` audit row. The checks run under the
-   * distributor's row lock (taken first, before the request is numbered), so two requests can't both
-   * slip under a limit, and a twin with the same key is replayed without using up a number. A refused
-   * request writes nothing and leaves the Idempotency-Key free.
+   * Rules 1–6 of `POST /payments/topup-requests` (API_CONTRACT §7.9), after the body schema and the
+   * Idempotency-Key lookup: the distributor ACTIVE, the limits, the cap, the pending count, the proof
+   * file, then the insert and the `topup.request` audit row. The checks run under the distributor's row
+   * lock (taken first, before the request is numbered), so two requests can't both slip under a limit,
+   * and a twin with the same key is replayed without using up a number. A refused request writes nothing
+   * and leaves the Idempotency-Key free. 2026-12-12: no company account is needed (the old first rule,
+   * 503 TOPUP_ACCOUNT_NOT_CONFIGURED while `topup.account` was unset, is gone).
    */
   private async createPending(
     actor: UserActor,
@@ -502,7 +506,6 @@ export class TopupService {
       const existing = await this.findRequest(this.prisma, distributorId, idempotencyKey);
       if (existing) return { payment: this.sameRequest(existing, request), repeated: true };
     }
-    await this.bank.account();
 
     try {
       return await this.prisma.$transaction(async (tx) => {

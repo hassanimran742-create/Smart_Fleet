@@ -147,6 +147,8 @@ const CATALOGUE = {
   TOPUP_BANK_REFERENCE_USED: [409, 'Already used for {{paymentShortCode}} ({{distributorName}}). Check it, or reject as a duplicate.'],
   TOPUP_BANK_TIME_IN_FUTURE: [400, "The bank time can't be in the future."],
   TOPUP_AMOUNT_MISMATCH: [409, 'Amounts must match. Reject and ask for a new request.'],
+  // No longer sent since 2026-12-12 (top-ups need no company account: topup-info answers `account: null`); kept,
+  // with its status and English, for older apps and servers.
   TOPUP_ACCOUNT_NOT_CONFIGURED: [503, "Top-ups aren't open yet. Call the office."],
   PAYMENT_WEBHOOK_DISABLED: [410, 'Online payments are switched off.'],
   WALLET_INSUFFICIENT_BALANCE: [409, 'Not enough balance. This needs {{required}} and you have {{balance}}. Add money to continue.'],

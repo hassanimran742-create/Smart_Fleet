@@ -49,7 +49,7 @@ import {
 } from './api';
 import { ProofViewer } from './ProofViewer';
 import { RejectModal } from './RejectModal';
-import { channelWords, waitingForProof } from './words';
+import { accountWords, channelWords, waitingForProof } from './words';
 import './topups.css';
 
 const route = getRouteApi('/topups/$paymentId');
@@ -389,8 +389,8 @@ function TopupReview({ payment, onClose, refetch }: ReviewProps) {
       <div className="sf-topups__columns">
         <SentDetails payment={payment} distributor={distributor} onOpenProof={() => setViewingProof(true)} />
         {pending && waiting ? (
-          // b1208 (uploads §2.7): the account line stays (the office can look the payment up meanwhile); the bank
-          // fields wait for the screenshot, so nothing typed can be lost.
+          // b1208 (uploads §2.7): the account line, when a company account is set, stays (the office can look the
+          // payment up meanwhile); the bank fields wait for the screenshot, so nothing typed can be lost.
           <section className="sf-topups__section" aria-labelledby={`sf-topup-bank-${payment.id}`}>
             <h3 id={`sf-topup-bank-${payment.id}`} className="sf-topups__section-title">
               {t('drawer.bank.title')}
@@ -523,17 +523,10 @@ function checkBankDetails(
   };
 }
 
-/** "Smart Fleet (Pvt) Ltd · Test Bank · ending 0000", or that the account isn't set. */
+/** "Smart Fleet (Pvt) Ltd · Test Bank · ending 0000"; nothing while no company account is set (`accountWords`). */
 function AccountLine({ rules }: { rules: TopupRules }) {
-  const { t } = useTranslation('topups');
-  const account = rules.account;
-  if (!account) return <p className="sf-topups__account">{t('drawer.bank.accountMissing')}</p>;
-  const last4 = (account.accountNumber || account.iban).replace(/\s+/g, '').slice(-4);
-  return (
-    <p className="sf-topups__account">
-      {t('drawer.bank.account', { accountTitle: account.accountTitle, bankName: account.bankName, last4 })}
-    </p>
-  );
+  const line = accountWords(rules.account);
+  return line ? <p className="sf-topups__account">{line}</p> : null;
 }
 
 /**

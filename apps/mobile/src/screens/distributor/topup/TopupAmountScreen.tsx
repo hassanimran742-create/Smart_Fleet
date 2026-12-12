@@ -98,6 +98,8 @@ export function TopupAmountScreen() {
   // With the "No connection" banner up, the chips come from the app config at once (as after the
   // retries), not after a skeleton that never fills.
   const firstLoad = info.data === undefined && info.isPending && !noConnection;
+  // Only a server from before 2026-12-12 sends this (top-ups then closed without a company account); a newer
+  // one answers `account: null`, and step 2 says to pay the office in the usual way.
   const notConfigured = info.data === undefined && info.error?.code === 'TOPUP_ACCOUNT_NOT_CONFIGURED';
   // A chip's problem shows under the chips; a typed amount's under its field.
   const chipsLine = pressed ? (choice.kind === 'none' ? t('topup.amount.pick') : choice.kind === 'chip' ? limitError : null) : null;

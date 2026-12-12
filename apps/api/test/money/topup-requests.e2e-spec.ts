@@ -1,8 +1,10 @@
 /**
  * The shop's side of manual top-ups (API_CONTRACT §7.9): top-up info, "tell us you paid" requests with
- * their rules in a fixed order, idempotent retries and who may see what. TOP-001 to TOP-008 and TOP-028.
+ * their rules in a fixed order, idempotent retries and who may see what. TOP-001 to TOP-008, TOP-028 and TOP-040.
  * b1208 (change 9): a request carries `hasProof`/`needsProof`, the shop's ADD_PROOF, and the office can approve
  * only once the screenshot is there.
+ * 2026-12-12 (the owner: no bank details in the apps): top-ups need no company account. While `topup.account` is
+ * unset, topup-info answers `account: null` and requests are made and approved as with one (TOP-001, TOP-040).
  */
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -75,10 +77,10 @@ describeDb('money: top-up requests', () => {
     return file.id;
   }
 
-  it('TOP-001 top-up info comes from settings, and top-ups are closed while no company account is set', async () => {
+  it('TOP-001 top-up info comes from settings; with no company account it answers account null, and nothing else changes', async () => {
     // Step 1.
     const info = await http().get('/api/v1/payments/topup-info').set(shop()).expect(200);
-    expect(info.body).toEqual({
+    const withAccount = {
       account: { ...DUMMY_COMPANY_ACCOUNT },
       limits: { minPaisa: '50000', maxPaisa: '5000000', maxNowPaisa: null },
       quickAmountsPaisa: ['200000', '500000', '1000000'],
@@ -87,24 +89,62 @@ describeDb('money: top-up requests', () => {
       support: { phone: null, hours: '9am–9pm' },
       pending: { count: 0, totalPaisa: '0' },
       training: false,
-    });
+    };
+    expect(info.body).toEqual(withAccount);
     // Step 2.
     expect((await http().get('/api/v1/payments/topup-info').set(office()).expect(403)).body.code).toBe('PERMISSION_DENIED');
-    // Step 3.
+    // Step 3: the CLI clears the account (the live state since 2026-12-12): no bank account is shown, never a 503
+    // TOPUP_ACCOUNT_NOT_CONFIGURED.
     await setCompanyAccount(app, null);
-    const closed = [
-      await http().get('/api/v1/payments/topup-info').set(shop()),
-      await request(tellUs(500000)),
-      await http().post('/api/v1/payments/topup').set(shop()).send({ amountPaisa: 500000, provider: 'BANK_MANUAL' }),
-    ];
-    for (const res of closed) {
-      expect({ status: res.status, code: res.body.code, message: res.body.message }).toEqual({
-        status: 503,
-        code: 'TOPUP_ACCOUNT_NOT_CONFIGURED',
-        message: "Top-ups aren't open yet. Call the office.",
-      });
-    }
+    const none = await http().get('/api/v1/payments/topup-info').set(shop()).expect(200);
+    expect(none.body).toEqual({ ...withAccount, account: null });
     expect(await db().payment.count()).toBe(0);
+    // The CLI sets it again: the shop sees it at once, as before.
+    await setCompanyAccount(app);
+    expect((await http().get('/api/v1/payments/topup-info').set(shop()).expect(200)).body).toEqual(withAccount);
+  });
+
+  it('TOP-040 with no company account a request is made, then the office approves it against its screenshot and the wallet is credited', async () => {
+    await setCompanyAccount(app, null);
+    const bank = (bankReference: string) => ({ bankReference, bankAmountPaisa: 500000, bankTime: minutesAgo(2) });
+    // Step 1: "tell us you paid", sent without the screenshot: saved, and it waits for one.
+    const sent = await request(tellUs(500000, { payerChannel: 'EASYPAISA_APP' })).expect(201);
+    expect(sent.body).toMatchObject({
+      shortCode: 'AG-T001',
+      status: 'PENDING',
+      stage: 'BEING_CHECKED',
+      amountPaisa: '500000',
+      payerChannel: 'EASYPAISA_APP',
+      hasProof: false,
+      needsProof: true,
+      allowedActions: ['ADD_PROOF'],
+    });
+    expect((await http().get('/api/v1/payments/topup-info').set(shop()).expect(200)).body).toMatchObject({
+      account: null,
+      pending: { count: 1, totalPaisa: '500000' },
+    });
+    // Step 2: the office can't approve it before the screenshot comes (topup.proofRequired stays on); nothing moves.
+    const waiting = await http().post(`/api/v1/payments/${sent.body.id}/approve`).set(office()).send(bank('FT-0040-0001')).expect(409);
+    expect(waiting.body).toMatchObject({ code: 'TOPUP_PROOF_REQUIRED', message: "Waiting for the shop's screenshot." });
+    expect(await db().ledgerEntry.count({ where: { paymentId: sent.body.id } })).toBe(0);
+    // Step 3: the shop adds its payment screenshot.
+    const fileId = await uploadedPicture(std.DA.userId, std.DA.id);
+    const added = await http().post(`/api/v1/payments/${sent.body.id}/proof`).set(shop()).send({ proofFileId: fileId }).expect(200);
+    expect(added.body).toMatchObject({ status: 'PENDING', hasProof: true, needsProof: false });
+    // Step 4: the office approves it against that screenshot: the wallet is credited once, and the request is added.
+    const approved = await http().post(`/api/v1/payments/${sent.body.id}/approve`).set(office()).send(bank('FT-0040-0002')).expect(200);
+    expect(approved.body).toMatchObject({
+      payment: { id: sent.body.id, status: 'SUCCESS', stage: 'ADDED', creditedPaisa: '500000', allowedActions: [] },
+      wallet: { balancePaisa: '1000000', pendingTopupCount: 0 },
+      amountDiffered: false,
+    });
+    expect((await auditRows('topup.approve'))[0].diff).toMatchObject({ shortCode: 'AG-T001', creditedPaisa: '500000', proofFileId: fileId });
+    expect(await db().ledgerEntry.count({ where: { paymentId: sent.body.id } })).toBe(1);
+    expect((await http().get(`/api/v1/payments/${sent.body.id}`).set(shop()).expect(200)).body).toMatchObject({ stage: 'ADDED', creditedPaisa: '500000' });
+    // Step 5: a request sent with its screenshot is approved straight away, still with no account.
+    const withShot = await request(tellUs(200000, { proofFileId: await uploadedPicture(std.DA.userId, std.DA.id) })).expect(201);
+    await http().post(`/api/v1/payments/${withShot.body.id}/approve`).set(office()).send({ ...bank('FT-0040-0003'), bankAmountPaisa: 200000 }).expect(200);
+    expect((await http().get('/api/v1/wallet').set(shop()).expect(200)).body).toMatchObject({ balancePaisa: '1200000', pendingTopupCount: 0 });
   });
 
   it('TOP-002 telling the app you paid creates one request being checked, with no money moved', async () => {

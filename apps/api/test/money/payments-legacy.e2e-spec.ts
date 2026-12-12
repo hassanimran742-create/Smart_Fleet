@@ -4,6 +4,8 @@
  * company account that only the logged CLI can change. TOP-025, TOP-026 and TOP-027.
  * b1208 (change 9): the legacy bank-proof runs the rules of `POST /payments/:id/proof` (audited, repeat-safe), so
  * the 0.1.0 app adds its receipt later and the office then approves (TOP-035).
+ * 2026-12-12 (the owner: no bank details in the apps): the legacy top-up works with no company account too, its
+ * instructions leaving out the bank lines (TOP-041).
  */
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -189,6 +191,32 @@ describeDb('money: legacy payment routes', () => {
     expect(approved.body.payment).toMatchObject({ status: 'SUCCESS', hasProof: true, needsProof: false, allowedActions: [] });
     expect((await auditRows('topup.approve'))[0].diff).toMatchObject({ proofFileId: up.body.fileId });
     expect(await balanceOf(std.DA.id)).toBe(1_000_000n);
+  });
+
+  it('TOP-041 the legacy top-up with no company account: made as before, its instructions without the bank lines', async () => {
+    await setCompanyAccount(app, null);
+    // Step 1.
+    const started = await http().post('/api/v1/payments/topup').set(shop()).send({ amountPaisa: 500000, provider: 'BANK_MANUAL' }).expect(201);
+    expect(Object.keys(started.body).sort()).toEqual(['formFields', 'paymentId']);
+    expect(started.body.formFields.instructions).toBe(
+      ['Pay Rs 5,000 to the office in the usual way.', '', 'Use reference: AG-T001', 'Then upload your receipt below.'].join('\n'),
+    );
+    const row = await db().payment.findUniqueOrThrow({ where: { id: started.body.paymentId } });
+    expect(row).toMatchObject({ provider: 'BANK_MANUAL', status: 'PENDING', payerName: null, providerTxnId: null, requestNo: 1 });
+    expect((await auditRows('topup.request')).map((audit) => audit.resourceId)).toEqual([row.id]);
+    // Step 2: once the CLI sets a company account, the instructions name it again, as before.
+    await setCompanyAccount(app);
+    const again = await http().post('/api/v1/payments/topup').set(shop()).send({ amountPaisa: 500000, provider: 'BANK_MANUAL' }).expect(201);
+    expect((again.body.formFields.instructions as string).split('\n')).toEqual([
+      'Transfer Rs 5,000 to:',
+      `Bank: ${DUMMY_COMPANY_ACCOUNT.bankName}`,
+      `Account title: ${DUMMY_COMPANY_ACCOUNT.accountTitle}`,
+      `IBAN: ${DUMMY_COMPANY_ACCOUNT.iban}`,
+      `Account number: ${DUMMY_COMPANY_ACCOUNT.accountNumber}`,
+      '',
+      'Use reference: AG-T002',
+      'Then upload your receipt below.',
+    ]);
   });
 
   it('TOP-026 the old office list keeps its shape, office only, and its "Rejected" filter finds new rejections', async () => {

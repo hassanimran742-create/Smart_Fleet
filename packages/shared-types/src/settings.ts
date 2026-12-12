@@ -116,7 +116,7 @@ export interface SettingValueMap {
   'topup.maxPendingPerDistributor': number;
   'topup.onAmountMismatch': TopupAmountMismatchPolicy;
   'topup.checkingHours': CheckingHours;
-  /** Set only by the settings CLI; null until configured (`TOPUP_ACCOUNT_NOT_CONFIGURED`). */
+  /** Set only by the settings CLI; optional since 2026-12-12: null shows no bank account (top-ups still work). */
   'topup.account': TopupAccount | null;
   'topup.secondApproval': TopupSecondApproval;
   /**

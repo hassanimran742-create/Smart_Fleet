@@ -647,7 +647,11 @@ function RefillCostBlock({ row }: { row: AnySettingRow | undefined }) {
   );
 }
 
-/** Company account: read only, changed by the tech team on the owner's request (ADR-09). */
+/**
+ * Company account: read only, changed by the tech team on the owner's request (ADR-09). Unset is a normal state
+ * since 2026-12-12 (the owner: no bank details in the apps): shops are shown no bank account and send a screenshot
+ * of their payment, so it reads as a plain value, not a warning.
+ */
 function AccountBlock({ row }: { row: AnySettingRow | undefined }) {
   const { t } = useTranslation('settings');
   const account = row?.key === 'topup.account' ? (row.value as TopupAccount | null) : null;
@@ -661,7 +665,8 @@ function AccountBlock({ row }: { row: AnySettingRow | undefined }) {
     return (
       <div className="sf-settings__row">
         {note}
-        <InlineAlert tone="warning">{t('account.missing')}</InlineAlert>
+        <p className="sf-settings__readonly-value">{t('account.none')}</p>
+        {row ? <RowMeta row={row} unsaved={false} /> : null}
       </div>
     );
   }

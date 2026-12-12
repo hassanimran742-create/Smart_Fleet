@@ -1,4 +1,4 @@
-import type { PayerChannel, PaymentDto } from '@smartfleet/shared-types';
+import type { PayerChannel, PaymentDto, TopupAccount } from '@smartfleet/shared-types';
 import i18n from '../../i18n';
 
 /** How the distributor says they paid, in words ("Easypaisa"); null when they didn't say. */
@@ -21,4 +21,15 @@ export function paidFromWords(payment: Pick<PaymentDto, 'payerName' | 'payerChan
   const channel = channelWords(payment.payerChannel);
   if (name && channel) return i18n.t('topups:paidFrom', { name, channel });
   return name ?? channel ?? i18n.t('topups:table.none');
+}
+
+/**
+ * The review drawer's company account line, "Smart Fleet (Pvt) Ltd · Test Bank · ending 0000"; null while setting
+ * `topup.account` is unset. Since 2026-12-12 that is normal (the owner shows no bank details): shops pay the office
+ * in the usual way and send a screenshot, so the drawer shows no line and no warning.
+ */
+export function accountWords(account: TopupAccount | null): string | null {
+  if (!account) return null;
+  const last4 = (account.accountNumber || account.iban).replace(/\s+/g, '').slice(-4);
+  return i18n.t('topups:drawer.bank.account', { accountTitle: account.accountTitle, bankName: account.bankName, last4 });
 }

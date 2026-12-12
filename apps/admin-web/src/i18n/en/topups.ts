@@ -94,8 +94,8 @@ export const topups = {
     bank: {
       title: 'In the company bank app',
       never: 'Never copy from the screenshot or WhatsApp.',
+      /** Only while a company account is set; none is a normal state since 2026-12-12 (no line, no warning). */
       account: '{{accountTitle}} · {{bankName}} · ending {{last4}}',
-      accountMissing: "The company account isn't set. Ask the tech team.",
       reference: 'Bank reference',
       referenceHint: 'Each reference can be used once.',
       amount: 'Amount',

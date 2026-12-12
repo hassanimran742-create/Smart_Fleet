@@ -9,7 +9,10 @@ export interface TopupLimits {
   maxPaisa: bigint;
 }
 
-/** TOPUP_AMOUNT_TOO_SMALL / _TOO_LARGE `{minPaisa, maxPaisa}` outside the limits (API_CONTRACT §7.9 rule 3). */
+/**
+ * TOPUP_AMOUNT_TOO_SMALL / _TOO_LARGE `{minPaisa, maxPaisa}` outside the limits (API_CONTRACT §7.9: rule 2 of a
+ * request, rule 4 of an approval).
+ */
 export function assertTopupAmount(amountPaisa: bigint, limits: TopupLimits): void {
   const details = { minPaisa: limits.minPaisa.toString(), maxPaisa: limits.maxPaisa.toString() };
   if (amountPaisa < limits.minPaisa) throw new AppError('TOPUP_AMOUNT_TOO_SMALL', details);

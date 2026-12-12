@@ -54,7 +54,7 @@ function asRepeat<T>(result: Repeatable<T>): T | IdempotentResponse<T> {
 export class PaymentsController {
   constructor(private readonly topups: TopupService) {}
 
-  /** `GET /payments/topup-info` (DISTRIBUTOR exact): the company account, limits and pending requests. */
+  /** `GET /payments/topup-info` (DISTRIBUTOR exact): the company account (or null), limits and pending requests. */
   @Get('topup-info')
   @ExactRoles(UserRole.DISTRIBUTOR)
   info(@CurrentUser() user: AuthContext): Promise<TopupInfoDto> {

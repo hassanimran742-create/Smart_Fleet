@@ -163,7 +163,7 @@ describeDb('api-orders: delivery costs', () => {
 
   it('FEE-004 a suspended shop cannot ask for a top-up, while office money actions still work', async () => {
     const { std, db } = f;
-    // Top-ups need the company account (rule 1 of POST /payments/topup-requests); set as the settings CLI does.
+    // A company account, set as the settings CLI does. Top-ups no longer need one (2026-12-12); it changes nothing here.
     await app
       .get(SettingsService)
       .set('topup.account', { ...DUMMY_COMPANY_ACCOUNT }, systemActor('cli:settings'), 'Orders test setup', { allowNotEditable: true });

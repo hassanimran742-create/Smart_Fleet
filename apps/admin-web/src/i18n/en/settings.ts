@@ -210,7 +210,8 @@ export const settings = {
     bank: 'Bank',
     iban: 'IBAN',
     copyIban: 'Copy IBAN',
-    missing: "Not set yet. Distributors can't top up until the tech team sets it.",
+    /** 2026-12-12: no account set is normal (the owner shows no bank details); top-ups work without it. */
+    none: 'Shops see no bank account. They send a screenshot of their payment.',
   },
 
   bar: {

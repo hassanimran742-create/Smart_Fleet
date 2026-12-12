@@ -6,6 +6,7 @@ import type { PaymentDto, TopupAccount, TopupInfoDto } from '@smartfleet/shared-
 import { formatRs, toRupeesInput } from '@smartfleet/shared-utils';
 import type { ApiError } from '../../../api/errors';
 import { qk } from '../../../api/keys';
+import { useOfficeContact } from '../../../hooks/useAppConfig';
 import type { PayChannel } from '../../../navigation/DistributorStack';
 import {
   Button,
@@ -31,11 +32,16 @@ function groupIban(iban: string): string {
 }
 
 /**
- * S4 Add money, step 2 of 3 (shop spec §G): "Pay Rs 5,000" with a copy button for the amount, the
- * channel (Easypaisa or Bank app, as last time), the company account with "Check this name before
- * sending." and Copy IBAN, the path to follow in that app, and the WhatsApp warning. The account is
- * always fresh from `GET /payments/topup-info`, never from storage; on a test server it is whatever
- * the CLI set there, under the training strip.
+ * S4 Add money, step 2 of 3 (shop spec §G): "Pay Rs 5,000" with a copy button for the amount, and the
+ * channel (Easypaisa or Bank app, as last time), which goes with the request so the office knows where
+ * to look. With a company account (`topup.account`): the account with "Check this name before sending."
+ * and Copy IBAN, then the path to follow in that app, then the WhatsApp warning ("We never send account
+ * numbers on WhatsApp."). Without one (`account: null`; since 2026-12-12 the owner shows no bank details):
+ * only the one line "Pay the office in the usual way." and, when the office has a phone, "Call office"; no
+ * WhatsApp warning, since the office may then share payment details on WhatsApp. "I've paid" is enabled once
+ * topup-info has answered, with or without an account. The account is always fresh from
+ * `GET /payments/topup-info`, never from storage; on a test server it is whatever the CLI set there, under the
+ * training strip.
  */
 export function TopupHowToPayScreen() {
   const { t } = useTranslation();
@@ -51,7 +57,6 @@ export function TopupHowToPayScreen() {
   });
   const [picked, setPicked] = useState<PayChannel | null>(params.payerChannel ?? null);
   const channel: PayChannel = picked ?? (mine.data?.[0]?.payerChannel === 'BANK_APP' ? 'BANK_APP' : 'EASYPAISA_APP');
-  const account = info.data?.account;
 
   const copy = (value: string) => {
     Clipboard.setString(value);
@@ -71,7 +76,7 @@ export function TopupHowToPayScreen() {
             })
           }
           size="lg"
-          disabled={!account}
+          disabled={!info.data}
         />
       }
     >
@@ -98,15 +103,45 @@ export function TopupHowToPayScreen() {
               value={channel}
               onChange={setPicked}
             />
-            <AccountCard account={data.account} onCopyIban={() => copy(data.account.iban.replace(/\s+/g, ''))} />
-            <PathLine channel={channel} bank={data.account.bankName} />
-            <Text variant="caption" tone="secondary">
-              {t('topup.howToPay.noWhatsApp')}
-            </Text>
+            {data.account ? <CompanyAccount account={data.account} channel={channel} onCopy={copy} /> : <UsualWay />}
           </View>
         )}
       </QueryBoundary>
     </Screen>
+  );
+}
+
+/**
+ * With a company account: the account card, then the path to follow in the app picked, then the WhatsApp warning.
+ * The warning is only here: without an account the office may share payment details on WhatsApp (its help number).
+ */
+function CompanyAccount({ account, channel, onCopy }: { account: TopupAccount; channel: PayChannel; onCopy: (value: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <AccountCard account={account} onCopyIban={() => onCopy(account.iban.replace(/\s+/g, ''))} />
+      <PathLine channel={channel} bank={account.bankName} />
+      <Text variant="caption" tone="secondary">
+        {t('topup.howToPay.noWhatsApp')}
+      </Text>
+    </>
+  );
+}
+
+/**
+ * Without a company account: the one line, and "Call office" while the office has a phone (the app config's
+ * `support.phone`, else the one kept from the last good answer), as every "Call office" button.
+ */
+function UsualWay() {
+  const { t } = useTranslation();
+  const office = useOfficeContact();
+  return (
+    <View style={styles.usual}>
+      <Text variant="bodyStrong">{t('topup.howToPay.usualWay')}</Text>
+      {office.phone ? (
+        <Button label={t('common.actions.callOffice')} onPress={office.call} icon="call" variant="secondary" fullWidth={false} />
+      ) : null}
+    </View>
   );
 }
 
@@ -161,4 +196,5 @@ const styles = StyleSheet.create({
   check: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'stretch' },
   path: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: space.xs },
   piece: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginEnd: space.xs },
+  usual: { gap: space.sm, alignItems: 'flex-start' },
 });

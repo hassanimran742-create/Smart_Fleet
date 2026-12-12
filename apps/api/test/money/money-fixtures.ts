@@ -25,7 +25,10 @@ export async function setSetting<K extends SettingKey>(app: INestApplication, k:
   await app.get(SettingsService).set(k, value, systemActor('cli:settings'), 'Money test setup', { allowNotEditable: true });
 }
 
-/** The dummy company account of the standard data, or null to close top-ups. */
+/**
+ * The dummy company account of the standard data, or null: no bank account is shown (top-ups still work, since
+ * 2026-12-12).
+ */
 export function setCompanyAccount(app: INestApplication, account: TopupAccount | null = DUMMY_COMPANY_ACCOUNT): Promise<void> {
   return setSetting(app, 'topup.account', account ? { ...account } : null);
 }

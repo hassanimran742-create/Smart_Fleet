@@ -50,6 +50,15 @@ export const topup = {
       transfer: 'Transfer',
     },
     pasteIban: 'Paste IBAN',
+    /**
+     * 2026-12-12: in place of the account card and the path while no company account is set (`account: null`);
+     * "Call office" follows it when the office has a phone.
+     */
+    usualWay: 'Pay the office in the usual way.',
+    /**
+     * Only after the company account and its path: without an account the office may share payment details on
+     * WhatsApp (its help number), so the line could be untrue.
+     */
     noWhatsApp: 'We never send account numbers on WhatsApp.',
     paid: "I've paid",
   },

@@ -54,7 +54,10 @@ export type PaymentAction = (typeof PAYMENT_ACTIONS)[number];
 export const ADMIN_TOPUP_TABS = ['to-check', 'approved', 'rejected', 'all'] as const;
 export type AdminTopupTab = (typeof ADMIN_TOPUP_TABS)[number];
 
-/** The company bank account shown to distributors (setting `topup.account`, set only by the CLI). */
+/**
+ * The company bank account shown to distributors (setting `topup.account`, set only by the CLI). Optional since
+ * 2026-12-12 (the owner: no bank details in the apps): while it is unset, no bank account is shown.
+ */
 export interface TopupAccount {
   accountTitle: string;
   bankName: string;
@@ -136,7 +139,12 @@ export interface PaymentDto {
 
 /** `GET /payments/topup-info` (distributor). */
 export interface TopupInfoDto {
-  account: TopupAccount;
+  /**
+   * The company account to pay, or null while `topup.account` is unset: then no bank account is shown, and the
+   * shop pays the office in the usual way and sends the payment screenshot (2026-12-12). A server from before
+   * that change answered 503 TOPUP_ACCOUNT_NOT_CONFIGURED instead of null.
+   */
+  account: TopupAccount | null;
   /** `maxNowPaisa` is the most that fits under the wallet cap now; null without a cap. */
   limits: { minPaisa: Paisa; maxPaisa: Paisa; maxNowPaisa: Paisa | null };
   quickAmountsPaisa: Paisa[];
@@ -144,7 +152,7 @@ export interface TopupInfoDto {
   checkingHours: CheckingHours;
   support: { phone: string | null; hours: string | null };
   pending: { count: number; totalPaisa: Paisa };
-  /** True on the training server: dummy account details, no real money. */
+  /** True on the training server: no real money, and any account shown is a dummy. */
   training: boolean;
 }
 

@@ -3,8 +3,9 @@ import type { TopupAccount } from '@smartfleet/shared-types';
 /**
  * How money reaches the company (API_CONTRACT §5.7, ADR-20). Nothing outside a provider knows which
  * one is live.
- * - MANUAL_REVIEW (the pilot's manual bank top-up): the distributor pays the company account, then the
- *   office approves the request against the company bank app.
+ * - MANUAL_REVIEW (the pilot's manual bank top-up): the distributor pays the office (the company account
+ *   when `topup.account` is set, else in the usual way) and sends the payment screenshot, then the office
+ *   approves the request against the company bank app.
  * - GATEWAY (Easypaisa later): `initiate`, then a verified callback, and `inquire` always before a credit.
  * Every credit, whichever the provider, goes through TopupService and WalletService.creditTopup.
  */
@@ -14,7 +15,8 @@ export type PaymentProviderCode = 'BANK_MANUAL' | 'EASYPAISA' | 'JAZZCASH';
 
 /** What the distributor needs to pay a manual top-up. */
 export interface PaymentInstructions {
-  account: TopupAccount;
+  /** Null while `topup.account` is unset: no bank account is shown. */
+  account: TopupAccount | null;
   /** The plain-English steps the installed 0.1.0 app shows as `formFields.instructions`. */
   text: string;
 }
