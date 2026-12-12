@@ -1,6 +1,6 @@
 # Smart Fleet pilot test cases
 
-**Date:** 2026-12-11 · **Cases:** 732 (P1 331 · P2 359 · P3 42) · **Branch:** `pilot/happy-path`
+**Date:** 2026-12-12 · **Cases:** 740 (P1 336 · P2 362 · P3 42) · **Branch:** `pilot/happy-path`
 
 These cases test the whole Smart Fleet pilot as the docs in this folder describe it, Increments 1 to 3 and the owner's changes of 8 Dec 2026: money and expenses, orders and drivers, the one-holder rule, cylinder identity, customer confirmation, refills, day-end, setup, quality and migrations, and the rehearsal day.
 
@@ -13,9 +13,9 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
 - [What changed on 8 Dec 2026](#what-changed-on-8-dec-2026)
 - Cases by area:
   - [FND · Platform foundations](#fnd--platform-foundations) (46)
-  - [SEC · Security and roles](#sec--security-and-roles) (42)
+  - [SEC · Security and roles](#sec--security-and-roles) (45)
   - [WAL · Wallet and history](#wal--wallet-and-history) (26)
-  - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (39)
+  - [TOP · Manual bank top-ups](#top--manual-bank-top-ups) (43)
   - [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) (20)
   - [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) (30)
   - [CUS · Customers and zones](#cus--customers-and-zones) (20)
@@ -34,7 +34,7 @@ These cases test the whole Smart Fleet pilot as the docs in this folder describe
   - [DAY · Day-end Excel](#day--day-end-excel) (28)
   - [SET · Pilot setup and reset](#set--pilot-setup-and-reset) (15)
   - [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) (38)
-  - [MIG · Migrations and data safety](#mig--migrations-and-data-safety) (25)
+  - [MIG · Migrations and data safety](#mig--migrations-and-data-safety) (26)
   - [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) (20)
 - [Traceability](#traceability)
 - [Spec questions and how they were settled](#spec-questions-and-how-they-were-settled)
@@ -284,9 +284,9 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | Area | Cases | P1 | P2 | P3 | Inc 1 | Inc 2 | Inc 3 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [FND · Platform foundations](#fnd--platform-foundations) | 46 | 15 | 27 | 4 | 40 | 5 | 1 |
-| [SEC · Security and roles](#sec--security-and-roles) | 42 | 32 | 10 | 0 | 40 | 1 | 1 |
+| [SEC · Security and roles](#sec--security-and-roles) | 45 | 34 | 11 | 0 | 43 | 1 | 1 |
 | [WAL · Wallet and history](#wal--wallet-and-history) | 26 | 13 | 11 | 2 | 26 | 0 | 0 |
-| [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 39 | 21 | 17 | 1 | 39 | 0 | 0 |
+| [TOP · Manual bank top-ups](#top--manual-bank-top-ups) | 43 | 23 | 19 | 1 | 43 | 0 | 0 |
 | [PRC · Delivery prices and quotes](#prc--delivery-prices-and-quotes) | 20 | 14 | 5 | 1 | 20 | 0 | 0 |
 | [FEE · Delivery cost on orders](#fee--delivery-cost-on-orders) | 30 | 20 | 9 | 1 | 27 | 2 | 1 |
 | [CUS · Customers and zones](#cus--customers-and-zones) | 20 | 5 | 14 | 1 | 14 | 6 | 0 |
@@ -305,31 +305,31 @@ Money moves only four ways: an approved top-up (approved only once its screensho
 | [DAY · Day-end Excel](#day--day-end-excel) | 28 | 16 | 10 | 2 | 0 | 0 | 28 |
 | [SET · Pilot setup and reset](#set--pilot-setup-and-reset) | 15 | 10 | 4 | 1 | 2 | 0 | 13 |
 | [UXQ · UI and UX quality](#uxq--ui-and-ux-quality) | 38 | 1 | 30 | 7 | 31 | 6 | 1 |
-| [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 25 | 23 | 2 | 0 | 19 | 5 | 1 |
+| [MIG · Migrations and data safety](#mig--migrations-and-data-safety) | 26 | 24 | 2 | 0 | 20 | 5 | 1 |
 | [RHS · Rehearsal day (dry run)](#rhs--rehearsal-day-dry-run) | 20 | 20 | 0 | 0 | 0 | 0 | 20 |
-| **Total** | **732** | **331** | **359** | **42** | **353** | **282** | **97** |
+| **Total** | **740** | **336** | **362** | **42** | **361** | **282** | **97** |
 
 ### Cases by type
 
 | Type | Who runs it | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 86 | 20 | 52 | 14 |
-| AUTO-API | Developers and CI: HTTP against a real test database | 473 | 270 | 192 | 11 |
-| MAN-SHOP | A tester with the shop app on a phone | 64 | 15 | 44 | 5 |
+| AUTO-UNIT | Developers and CI: a pure function, or a service with mocks | 88 | 22 | 52 | 14 |
+| AUTO-API | Developers and CI: HTTP against a real test database | 475 | 271 | 193 | 11 |
+| MAN-SHOP | A tester with the shop app on a phone | 65 | 16 | 44 | 5 |
 | MAN-DRIVER | A tester with the driver app on a phone | 33 | 8 | 21 | 4 |
-| MAN-WEB | An office user on the website | 56 | 8 | 40 | 8 |
+| MAN-WEB | An office user on the website | 57 | 8 | 41 | 8 |
 | MAN-PAGE | A tester playing the customer, in a phone browser | 8 | 1 | 7 | 0 |
-| MAN-OPS | Engineering or operations: bank app, command line, server or database | 12 | 9 | 3 | 0 |
-| **Total** |  | **732** | **331** | **359** | **42** |
+| MAN-OPS | Engineering or operations: bank app, command line, server or database | 14 | 10 | 4 | 0 |
+| **Total** |  | **740** | **336** | **362** | **42** |
 
 ### Cases by increment
 
 | Increment | What it covers | Cases | P1 | P2 | P3 |
 |---|---|---:|---:|---:|---:|
-| Inc 1 | Foundations, money and expenses | 353 | 167 | 168 | 18 |
+| Inc 1 | Foundations, money and expenses | 361 | 172 | 171 | 18 |
 | Inc 2 | Driver flow on scans, store receive and customer confirmation | 282 | 108 | 154 | 20 |
 | Inc 3 | Refills on scans, day-end, pilot setup and the rehearsal day | 97 | 56 | 37 | 4 |
-| **Total** |  | **732** | **331** | **359** | **42** |
+| **Total** |  | **740** | **336** | **362** | **42** |
 
 ## What changed on 8 Dec 2026
 
@@ -445,11 +445,11 @@ Note: Each request carries one fault only, because the docs don't say which chec
 
 **P1** · MAN-OPS · Inc 1 · Role: OPS (engineer on the test server)
 
-Before: Test server after the Inc 1 deploy. topup.account is not set. You can open a shell in the API container. DA is signed in on the shop app. SA1 is signed in on the website.
+Before: Test server after the Inc 1 deploy. topup.account is not set, and the office phone (support.phone) is. You can open a shell in the API container. DA is signed in on the shop app 1.2.0. SA1 is signed in on the website.
 
 Steps:
 
-1. On the phone, as DA, tap Add money.
+1. On the phone, as DA, tap Add money, pick Rs 5,000 and tap Next. Read the screen, then go back to Home.
 2. In the API container, run the settings CLI (scripts/set-setting.ts) for topup.account with the value { accountTitle: "Smart Fleet (Pvt) Ltd", bankName: \<test bank>, iban: "PK00TEST0000000000000000", accountNumber: \<test number> }, without --reason.
 3. Run the same command again, adding --reason "Owner's written request, dummy test account".
 4. On the phone, go back and tap Add money again. Tap the "Rs 5,000" chip, tap Next and look at How to pay.
@@ -457,14 +457,14 @@ Steps:
 
 Expect:
 
-- Step 1: the screen says "Top-ups aren't open yet. Call the office." with "Call office", and Next stays blocked.
+- Step 1: the amount step works as usual. How to pay shows "Pay Rs 5,000" with its copy button, Easypaisa / Bank app, the line "Pay the office in the usual way.", "Call office" (the office phone is set). It shows no account card and no "We never send account numbers on WhatsApp.". "I've paid" can be tapped.
 - Step 2: the CLI refuses with a one-line message that a reason is needed. Nothing is saved.
 - Step 3: the CLI says the setting was saved.
-- Step 4: "Pay Rs 5,000" with a copy button beside it (no separate "Copy amount" button); the account card shows the name "Smart Fleet (Pvt) Ltd" in bold with "Check this name before sending." and the IBAN in groups of 4 ("PK00 TEST 0000 0000 0000 0000") with "Copy IBAN".
+- Step 4: "Pay Rs 5,000" with a copy button beside it (no separate "Copy amount" button); the account card shows the name "Smart Fleet (Pvt) Ltd" in bold with "Check this name before sending." and the IBAN in groups of 4 ("PK00 TEST 0000 0000 0000 0000") with "Copy IBAN"; under it the path line and "We never send account numbers on WhatsApp.".
 - Step 5: Company account is shown read-only, with no edit control. The Activity log has a row for the change with Who "System" and Why the reason from step 3.
 - In the database, that audit row has action setting.update, actor_kind SYSTEM, actor_user_id NULL and actor_label "cli:settings".
 
-Spec: ADR-09; API_CONTRACT §2.3 (TOPUP_ACCOUNT_NOT_CONFIGURED), §5.2, §5.3, §6 (topup.account), §7.9, §8.5 (step 5); UX_MOBILE S3, S4; UX_ADMIN §2.8 (Company account), §2.9; Appendix B (setting.update)
+Spec: ADR-09; API_CONTRACT §2.3, §5.2, §5.3, §6 (topup.account), §7.9, §8.5 (step 5); UX_MOBILE S3, S4; UX_ADMIN §2.8 (Company account), §2.9; Appendix B (setting.update)
 
 Note: The CLI's exact command line isn't documented; use the script's help text. The bank name and account number are dummy values (the standard data fixes only the title and IBAN). Grouping the IBAN by 4 is from UX_MOBILE S4.
 
@@ -1439,7 +1439,7 @@ Note: Batch 2026-12-08, change 8. The old number helpers (formatNo, parseCylinde
 
 ## SEC · Security and roles
 
-Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts, and [launch] no app screen other apps can open and which drivers a shop sees. 42 cases: P1 32 · P2 10 · P3 0.
+Sign-in, tokens and sessions, locked roles, exact roles, ownership (another shop's data gives 404), the driver socket, secrets that never leave, CORS, boot guards, switched-off modules and user accounts, and [launch] no app screen other apps can open and which drivers a shop sees; [2026-12-12] no plain http in the APKs, every site's security headers, and the company page's help number. 45 cases: P1 34 · P2 11 · P3 0.
 
 ### SEC-001 · A distributor signs in with the phone typed in any normal form
 
@@ -2167,7 +2167,7 @@ Spec: UX_ADMIN §0 (A15), §2.10 (Session)
 
 Note: The server-side tokens last 12 hours (access) and 30 days (refresh) (API_CONTRACT §7.1); this case checks only the website's idle timer.
 
-### SEC-031 · Tracking shows the shop its driver's position only while its order is on the way
+### SEC-031 · Tracking shows the shop its driver's position only while its order is with that driver, from the assignment
 
 **P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA), SUPER_ADMIN (SA1), DRIVER (DR1, DR2)
 
@@ -2175,21 +2175,21 @@ Before: Standard test data with cylinders. DR1 and DR2 report positions (PATCH /
 
 Steps:
 
-1. As DA, place X1; as SA1, assign DR1. DR1 reports a position. As DA and as SA1, GET /orders/\<X1>/tracking.
-2. DR1 departs the store stop, then reports a position. As DA, GET /orders/\<X1> and /orders/\<X1>/tracking.
+1. As DA, place X1; as SA1, assign DR1. DR1 reports a position. As DA, GET /orders/\<X1> and /orders/\<X1>/tracking; as SA1, GET the tracking.
+2. DR1 loads X1 and departs the store stop. As DA, GET /orders/\<X1> and the tracking. DR1 reports a new position; as DA, GET the tracking.
 3. DR1 taps Delivered, then reports a position at Hina's address (Bilal Gas's customer). As DA, GET the tracking again.
-4. Place three more orders: one cancelled before loading, one failed after leaving the store, one reassigned from DR1 to DR2 before loading. As DA, GET each tracking; then DR2 departs the store stop and reports a position, and DA reads the reassigned one again.
+4. Place three more orders: one cancelled before loading, one failed after leaving the store, one reassigned from DR1 to DR2 before loading. As DA, GET each tracking. For the reassigned one: DR1 reports, GET; DR2 reports, GET; DR2 loads it and departs the store stop, GET.
 
 Expect:
 
-- Step 1: DA gets the same keys as before (orderId, status, destination, driver, driverLocation, tripId, paymentStatus, deliveryFeePaisa), with driverLocation null while ASSIGNED; SA1 gets the position.
-- Step 2: stage ON_THE_WAY with TRACK offered, and DA gets DR1's position.
+- Step 1: stage DRIVER_ASSIGNED, no TRACK. DA gets the same keys as before (orderId, status, destination, driver, driverLocation, tripId, paymentStatus, deliveryFeePaisa), with driverLocation DR1's report (status ASSIGNED); SA1 gets the position.
+- Step 2: stage ON_THE_WAY with TRACK offered; DA still gets DR1's position, then the new one.
 - Step 3: status DELIVERED and driverLocation null; the driver card and the destination are still sent.
-- Step 4: the cancelled and the failed order give driverLocation null; the reassigned one names DR2 with driverLocation null until DR2 departs the store, then DR2's position, never DR1's.
+- Step 4: the cancelled and the failed order give driverLocation null. The reassigned one names DR2 with driverLocation null right after the move (DR2's report is from before it) and after DR1's report; then DR2's new position, before loading and after leaving the store (status IN_TRANSIT); never DR1's.
 
 Spec: API_CONTRACT §1.6 (TRACK), §3.2, §7.6 (GET /orders/:id/tracking), Appendix A; UX_MOBILE S11 · Test file: `apps/api/test/orders/review-fixes.e2e-spec.ts`
 
-Note: Regression case for review finding security-01 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV security-01 …". [launch] The card follows the shop's drivers rule (SEC-042): no position from before loading, and none while the driver also works for another distributor. Confirming test: apps/api/test/review/security/office-socket-and-tracking.e2e-spec.ts.
+Note: Regression case for review finding security-01 (CHANGELOG, "Review fixes, 2026-10-23"); its tests are named "REV security-01 …". [launch] The card follows the shop's drivers rule (SEC-042): from the office's assignment (the owner, 2026-12-12; before, only on the way), no position from before the assignment, and none while the driver also works for another distributor. Confirming test: apps/api/test/review/security/office-socket-and-tracking.e2e-spec.ts.
 
 ### SEC-032 · An open office socket on /drivers ends with its session or its token, and a driver's socket is re-checked on every message
 
@@ -2425,7 +2425,7 @@ Spec: UX_MOBILE §7.0 (the 1.0.0 APKs); apps/mobile/app.config.ts
 
 Note: Launch, 2026-12-11. expo-image-picker brings the CanHub cropper, whose manifest declares its crop screen exported="true" with no permission, so any app on the phone could open it inside ours. The apps never crop (expo-image-picker opens it only with allowsEditing, which the apps never pass), so app.config.ts removes it from both manifests (tools:node="remove"). The config side is also unit-tested (mobile-launch-config.spec.ts, "SEC-041 …").
 
-### SEC-042 · "Your drivers" and the order card show a shop only the drivers out with its own orders or refills, with no position while they also work for another shop; only the shop may ask
+### SEC-042 · "Your drivers" and the order card show a shop only the drivers with its own orders or refills, with no position while they also work for another shop; only the shop may ask
 
 **P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA, DB), DRIVER (DR1, DR2), SUPER_ADMIN (SA1)
 
@@ -2434,32 +2434,108 @@ Before: Standard test data with cylinders: Ahmed Gas's store at 31.52, 74.22 and
 Steps:
 
 1. GET /api/v1/distributor/drivers with no token, as SA1 and as DR1. As DA and as DB, GET it with nothing under way. Call DistributorHomeController.drivers() with a DISTRIBUTOR actor that has no distributor id.
-2. As DA, place X1 (Sana); as SA1, assign DR1. DR1 reports by the store. As DA, GET the drivers; DR1 makes one load scan; GET them again and GET /orders/\<X1>/tracking.
-3. DR1 loads the rest and taps "Done loading". As DA, GET the drivers and X1's tracking.
-4. DR1 reports on the road. As DA, GET the drivers and X1's tracking; as SA1, GET X1's tracking.
+2. As DA, place X1 (Sana); as SA1, assign DR1. As DA, GET /api/v1/distributor/drivers and X1's tracking; as SA1, X1's tracking.
+3. DR1 reports by the store. As DA, GET the drivers and X1's tracking. DR1 makes one load scan; as DA, GET X1, the drivers and X1's tracking.
+4. DR1 loads the rest, taps "Done loading" and reports on the road. As DA, GET the drivers and X1's tracking; as SA1, X1's tracking.
 5. As DB, place Y1 (1 × 11.8 kg for Hina); as SA1, assign DR2. DR2 loads BG-X-01, taps "Done loading" and reports near Hina. As DA and as DB, GET the drivers.
-6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 reports on the road; as DA, GET the drivers and X1's tracking. DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads. Move Y2's trip's started_at 13 hours back; DR1 reports near Hina; as DA, GET the drivers and X1's tracking.
-7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) without a new report. As DA, GET the drivers and X1's tracking; as DB, GET the drivers. DR1 reports near Hina, then on the road; as DA, GET the drivers and X1's tracking after each. Move Y2's delivered_at to 100 s, then to 130 s, before his last report; after each, as DA, GET the drivers and X1's tracking. As DB, GET the drivers.
-8. Separately: place X3; as SA1, assign DR1. DR1 sends the 0.1.0 app's PATCH /orders/\<X3>/status { status: "IN_TRANSIT" } with nothing loaded, then reports. As DA, GET X3, the drivers and X3's tracking; as SA1, X3's tracking.
-9. Separately: X1 on the way with DR1. A DB order for Hina goes to DR1 (its own trip), is loaded and goes on the way; DR1 reports near Hina; as DA, GET the drivers and X1's tracking. DR1 taps "Could not deliver" without a new report; GET. He reports on the road; GET. Move its failed_at to 100 s, then to 130 s, before his report; GET after each. Then the same with another DB order that Bilal Gas cancels on the way (cancelled_at).
+6. As DB, place Y2 for Hina; as SA1, assign DR1 (a second trip, from Bilal Gas's store). DR1 reports on the road; as DA, GET the drivers and X1's tracking; as DB, GET the drivers and Y2's tracking. DR1 loads BG-X-02 and reports at Bilal Gas's store. As DA and as DB, GET the drivers, and as DA X1's tracking. Then DR1 taps "Done loading" for Y2 and reports there again: the same reads, and as DB Y2's tracking. Move Y2's trip's started_at 13 hours back; DR1 reports near Hina; as DA, GET the drivers and X1's tracking.
+7. DR1 delivers Y2 (Bilal Gas's trip stays open, with no open order) without a new report. As DA, GET the drivers and X1's tracking; as DB, GET the drivers. DR1 reports near Hina, then on the road; as DA, GET the drivers and X1's tracking after each. Move Y2's delivered_at to 100 s, then to 130 s, before their last report; after each, as DA, GET the drivers and X1's tracking. As DB, GET the drivers.
+8. Separately: place X3; as SA1, assign DR1; DR1 reports by the store; as DA, GET the drivers. DR1 sends the 0.1.0 app's PATCH /orders/\<X3>/status { status: "IN_TRANSIT" } with nothing loaded, then reports on the road. As DA, GET X3, the drivers and X3's tracking; as SA1, X3's tracking. Move X3's assigned_at 13 hours back; as DA, GET the drivers and X3's tracking; as SA1, X3's tracking.
+9. Separately: X1 on the way with DR1. A DB order for Hina goes to DR1 (its own trip), is loaded and goes on the way; DR1 reports near Hina; as DA, GET the drivers and X1's tracking. DR1 taps "Could not deliver" without a new report; GET. They report on the road; GET. Move its failed_at to 100 s, then to 130 s, before their report; GET after each. Then the same with another DB order that Bilal Gas cancels on the way (cancelled_at).
+10. Separately: as DB, place Y for Hina; as SA1, assign DR1; DR1 loads BG-X-01, taps "Done loading" and reports near Hina. As SA1, assign X1 to DR1 (a trip of its own); DR1 reports near Hina again. As DA, GET the drivers and X1's tracking; as DB, GET the drivers. DR1 delivers Y without a new report; as DA, GET the drivers. DR1 reports on the road; as DA, GET the drivers and X1's tracking. Move Y's delivered_at to 130 s before that report; as DA, GET the drivers and X1's tracking; as DB, GET the drivers.
 
 Expect:
 
 - Step 1: 401 AUTH_TOKEN_INVALID with no token; 403 PERMISSION_DENIED for SA1 and DR1; DA gets { store: { lat: 31.52, lng: 74.22 }, drivers: [] } and DB its own store (31.52, 74.28) with drivers []; the actor without its distributor is refused with PERMISSION_DENIED.
-- Step 2: drivers [] while X1 is assigned and while it is loading (stage LOADING); its tracking driverLocation null.
-- Step 3: DR1 listed: name Kashif, his phone, position null (his last report is from before loading), orders [{ id X1, shortCode, customerName "Sana", stage ON_THE_WAY, distanceM null }], refills []. DA's tracking driverLocation null; SA1's is his last report.
-- Step 4: DR1's position is the report with ageSeconds 0–15, and X1's distanceM the distance from it to Sana's delivery spot, rounded to 100 m. Exactly these keys: store, drivers; id, name, phone, position, orders, refills; lat, lng, ageSeconds; an order's id, shortCode, customerName, stage, distanceM. DA's tracking driverLocation equals the list's { lat, lng }; SA1's is the stored report.
-- Step 5: DA lists only DR1 with X1. DB lists only DR2 (Imran) with Y1 (Hina, ON_THE_WAY), his position and its distance.
-- Step 6: right after the assignment (Y2's trip PLANNED, nothing tapped or scanned for it), DA's DR1 has the new position and X1's tracking agrees. After the load scan and after Y2's "Done loading", DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null. While Y2 is loading DB lists only DR2; after Y2's "Done loading", DB lists Imran with his position and Kashif with Y2 and position null (he still carries Ahmed Gas's X1), and Y2's tracking for DB is null. With Y2's trip started 13 hours ago, DA's DR1 still has position null and X1's tracking is null.
-- Step 7: right after the delivery, with no new report, DA's DR1 has position null and X1's distanceM null, and X1's tracking is null (his last report was at Hina's door); DB lists only DR2. After his reports near Hina and on the road, and with the delivery 100 s before his report: still null. With the delivery 130 s before his report, DA's DR1 has the road position and X1's distance again, and X1's tracking agrees; DB lists only DR2.
-- Step 8: X3 is ON_THE_WAY, but DA's drivers are [] and X3's tracking null; SA1's tracking has the report.
-- Step 9: for both ends, DA's DR1 has position null and X1's distanceM null while the DB order is open, right after it ends, after his report on the road and with the end 100 s before that report; with the end 130 s before it, the road position and X1's distance. X1's tracking agrees each time, and DA's answers never contain Hina, "BG-" or the point near Hina.
-- In every answer, DA's never contains Hina, "BG-", Imran, DR2's id, Y1, Y2 or the points reported at Bilal Gas's store or near Hina; DB's never contains Sana, "AG-", X1 or the points DR1 reported on Ahmed Gas's work.
+- Step 2: DR1 listed at once: name Kashif, their phone, position null (no report yet), orders [{ id X1, shortCode, customerName "Sana", stage DRIVER_ASSIGNED, distanceM null }], refills []. DA's and SA1's tracking driverLocation null.
+- Step 3: after the report: position = the report with ageSeconds 0–15, X1 still DRIVER_ASSIGNED with distanceM the distance from it to Sana's delivery spot, rounded to 100 m. Exactly these keys: store, drivers; id, name, phone, position, orders, refills; lat, lng, ageSeconds; an order's id, shortCode, customerName, stage, distanceM. DA's tracking equals the list's { lat, lng }; SA1's is the stored report. After the load scan: X1 is LOADING (also on GET /orders/\<X1>), the same entry and position, and the tracking agrees.
+- Step 4: X1 ON_THE_WAY with the road position and its distance; DA's tracking equals the list's; SA1's is the stored report.
+- Step 5: DA lists only DR1 with X1. DB lists only DR2 (Imran) with Y1 (Hina, ON_THE_WAY), their position and its distance.
+- Step 6: right after the assignment (Y2's trip PLANNED, nothing tapped or scanned for it), DA's DR1 has the new position and X1's tracking agrees; DB lists Imran with Y1 (ON_THE_WAY, their position and distance) and Kashif with Y2 (DRIVER_ASSIGNED, position null: Kashif is on the way with Ahmed Gas's X1), and Y2's tracking for DB is null. After the load scan, DA lists DR1 with X1 only, position null and X1's distanceM null, and X1's tracking is null; DB lists Imran and Kashif with Y2 LOADING, position null. After Y2's "Done loading", the same for DA; DB lists Imran with their position and Kashif with Y2 ON_THE_WAY and position null, and Y2's tracking for DB is null. With Y2's trip started 13 hours ago, DA's DR1 still has position null and X1's tracking is null.
+- Step 7: right after the delivery, with no new report, DA's DR1 has position null and X1's distanceM null, and X1's tracking is null (their last report was at Hina's door); DB lists only DR2. After their reports near Hina and on the road, and with the delivery 100 s before their report: still null. With the delivery 130 s before their report, DA's DR1 has the road position and X1's distance again, and X1's tracking agrees; DB lists only DR2.
+- Step 8: DR1 listed with X3 at DRIVER_ASSIGNED and the store report. After the tap X3 is ON_THE_WAY and DR1 is still listed with it, at ON_THE_WAY, with the road position and its distance; DA's tracking equals the list's; SA1's is the stored report. With X3 assigned 13 hours ago and tapped seconds ago: drivers [] and DA's tracking null, because the tap leaves the store stop open, so it doesn't count as leaving the store and never starts the 12 hours again; SA1's is still the stored report.
+- Step 9: for both ends, DA's DR1 has position null and X1's distanceM null while the DB order is open, right after it ends, after their report on the road and with the end 100 s before that report; with the end 130 s before it, the road position and X1's distance. X1's tracking agrees each time, and DA's answers never contain Hina, "BG-" or the point near Hina.
+- Step 10: DA lists DR1 at once with X1 at DRIVER_ASSIGNED, position null and distanceM null, and X1's tracking is null, while Y is open; DB still sees DR1 near Hina with Y ON_THE_WAY (Ahmed Gas's trip is only PLANNED). After the delivery, and after the road report in the 2 minutes after it: still null. With the delivery 130 s before the report: DR1's road position and X1's distance, still DRIVER_ASSIGNED, and X1's tracking agrees; DB lists nobody. DA's answers never contain Hina, "BG-", Y or the point near Hina.
+- In every answer, DA's never contains Hina, "BG-", Imran, DR2's id, Y1, Y2 or the points reported at Bilal Gas's store or near Hina; DB's never contains Sana, "AG-", X1 or the points DR1 reported on Ahmed Gas's work (DB lists Kashif from Y2's assignment, but X1 is open all along, so never with a position).
 - Every GET of the drivers and every tracking answer carries Cache-Control: no-store.
 
 Spec: ADR-01, ADR-12, ADR-29; API_CONTRACT §1.6 (TRACK), §3.1, §3.2, §7.3 (GET /distributor/drivers), §7.6 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
 
-Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map (UX_MOBILE S23). Drivers belong to no shop, so a shop sees a driver only while he carries its cylinders, from "Done loading", when the refund is gone (SEC-031, REV-SEC-02: a free cancel must not buy tracking). A driver doing two shops' work at once stays listed by both, each with only its own rows and no position, until one shop's work is done; "No location right now" never says why. [launch review] Another shop's work hides him however long it lasts, and a report from that work, or from the 2 minutes after it ended, never shows: before, his last report from the other shop's customer's door showed at once when that order ended. The hiding starts at his first tap or scan for the other shop, not at the assignment (ADR-29). The answers are no-store, so the phone's HTTP cache never keeps them. The unit test checks the mapping, the order card's lookup and that a hidden position is never selected.
+Note: Launch, 2026-12-11; changed 2026-12-12. The owner asked for the shop app to see its drivers on a map (UX_MOBILE S23). Drivers belong to no shop, so a shop sees a driver only while they have its work: from the office's assignment (the owner's answer of 2026-12-12 to ADR-29 question 2; before, from "Done loading", when the refund is gone). The owner accepts that a shop could place an order and watch its driver until it cancels for a full refund; the cancel ends it at once (SEC-031, REV-SEC-02). A driver doing two shops' work at once stays listed by both, each with only its own rows and no position, until one shop's work is done; "No location right now" never says why. A driver given the shop's order while still on another shop's open order is listed at once, with no position until 2 minutes after that order ends (step 10). [launch review] Another shop's work hides them however long it lasts, and a report from that work, or from the 2 minutes after it ended, never shows: before, their last report from the other shop's customer's door showed at once when that order ended. The hiding starts at their first tap or scan for the other shop, not at the assignment (ADR-29). The answers are no-store, so the phone's HTTP cache never keeps them. The unit test checks the mapping, the order card's lookup and that a hidden position is never selected.
+
+### SEC-043 · Neither APK allows plain http, also on Android 8.0 and 8.1
+
+**P2** · MAN-OPS · Inc 1 · Role: Ops (engineering, after an APK build)
+
+Before: The shop and driver APKs built from this commit by the build box (apps/mobile/scripts/android/build-apk.sh), production or staging, with their .build.txt records, and aapt2 (Android build-tools 34: in the build box, or the Android SDK on a PC).
+
+Steps:
+
+1. For each APK, print its manifest: aapt2 dump xmltree --file AndroidManifest.xml, then the APK's file name. Read the attribute lines right under "E: application".
+2. Open each APK's .build.txt and read "checks".
+
+Expect:
+
+- Step 1: under "E: application", each APK has the line "A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x010104ec)=false", and the output has no networkSecurityConfig attribute (0x01010527) anywhere.
+- Step 2: both records list "PASS  manifest refuses plain http, also on Android 8 (usesCleartextTraffic=false)" and "PASS  manifest has no networkSecurityConfig (it would override usesCleartextTraffic)", and say "checks (0 failed)".
+
+Spec: UX_MOBILE §7.0 (the 1.2.0 APKs); apps/mobile/app.config.ts · Test file: `apps/api/test/unit/ui/mobile-launch-config.spec.ts`
+
+Note: Launch, 2026-12-12. The 1.1.0 APK review found that the manifests did not set usesCleartextTraffic. Android 9 and newer refuse plain http to an app with targetSdk 28 or more, but Android 8.0 and 8.1 (the oldest the APKs install on) allow it unless the manifest says no. The apps call only https addresses, so this is defence in depth. app.config.ts writes the attribute for production and staging builds only; development builds keep the template's debug manifest, which allows plain http for Metro. Android 7.0 and newer read a network security config instead of the attribute, so there must be none. The config side and the build box's check are also unit-tested (mobile-launch-config.spec.ts: "the production and staging APKs refuse plain http, also on Android 8" and "the APK build box fails an APK that would allow plain http").
+
+### SEC-044 · Every site answers with its security headers and no Server header, Caddy's own errors included; the API never names Express
+
+**P1** · AUTO-UNIT · Inc 1 · Role: DEVELOPER
+
+Before: Static test of infrastructure/aws/Caddyfile and check-caddy-site.sh; a small Nest app with configureApp, no database.
+
+Steps:
+
+1. Read each HTTPS site block of the Caddyfile and the header snippet it imports.
+2. Read the office website's /assets rule and its handle_errors.
+3. Read the plain http:// block and the :80 block, and list the HTTPS site names.
+4. Ask the small app (with configureApp) for a route, a missing /api/v1 path and a /c/ path; then ask the same app built without configureApp.
+
+Expect:
+
+- Step 1: api., staging., the office websites (through office_website) and the bare domain each import their snippet in the site and again in handle_errors: api_headers, office_headers, public_site_headers. Each snippet removes Server; api_headers also removes X-Powered-By and Via, and leaves the link page (/c/\*) to its own headers (HSTS only from Caddy), its matcher @notLinkPage defined once in each site.
+- Step 2: Cache-Control "public, max-age=31536000, immutable" only through @asset file (a file that is there), the only "immutable" in the block; handle_errors imports office_headers and sets Cache-Control "no-store".
+- Step 3: http:// lists exactly the five HTTPS names and answers redir https://{host}{uri} 308 with header -Server; :80 has header -Server.
+- Step 4: no X-Powered-By on any of the three answers; without configureApp, X-Powered-By: Express.
+
+Spec: API_CONTRACT §1.2 (Returned: never X-Powered-By); infrastructure/aws/Caddyfile (api_headers, office_headers, public_site_headers); DEPLOY_RUNBOOK (The public site and the APKs) · Test file: `apps/api/test/unit/launch-public-site.spec.ts, apps/api/test/unit/configure-app-headers.spec.ts`
+
+Note: An outside check of the live site, 2026-12-12: Caddy's 404s without the security headers, Server: Caddy on every answer, a missing /assets/ file cached a year, X-Powered-By: Express on the API. check-caddy-site.sh (67 checks, MIG-026 step 1) asks a local Caddy for each kind of answer: pages, files, 404, 405, 502 and plain http.
+
+### SEC-045 · The company page's help number comes only from the live settings, as +92 and ten digits; nothing else reaches the page or runs
+
+**P1** · AUTO-UNIT · Inc 1 · Role: DEVELOPER
+
+Before: Unit test that runs deploy.sh's fill_help_number in bash, with jq (the server has it: bootstrap.sh), on a copy of infrastructure/aws/site/index.html, with fake GET /app/config answers using the test numbers +923001234567 and +923009876543, and in step 7 the page Caddy serves; static reads of the page, deploy.sh and web-check.sh. The bash cases skip on a PC without jq.
+
+Steps:
+
+1. Fill the page with Office phone and Office WhatsApp both +923001234567; then Office WhatsApp null; then +923009876543 as Office WhatsApp; then "+92 300 1234567" typed with spaces.
+2. With no page served yet, fill it with no answer, a 502 page, two JSON documents, a raw line break inside the value, Office phone null, an escaped line break after the number, 03001234567, +92-300-1234567, eleven digits, +91…, markup, a quote.
+3. Fill it with values that try to run a command (\$(touch pwned), backticks, ;touch pwned) as both numbers; then a good Office phone with such a value as Office WhatsApp.
+4. Add a placeholder the script doesn't know ({{SOMETHING_NEW}}) and fill again.
+5. Read the page in the repo.
+6. Run web-check.sh's company page step on the published page, a page with a placeholder, a page with the old email, and an HTTP error.
+7. Serve the page as step 1 published it with +923001234567, and fill again with no answer, a 502 page, two JSON documents and a raw line break. Then, with no answer, serve the old page (with its email) and a page without a phone line. Then, with the step 1 page served, fill with Office phone null, 03001234567 and +923009876543.
+
+Expect:
+
+- Step 1: one contact line each: "For business enquiries, call or WhatsApp 0300 1234567." with Call (tel:+923001234567) and WhatsApp (https://wa.me/923001234567); "For business enquiries, call 0300 1234567." with Call only; "For business enquiries, call 0300 1234567 or WhatsApp 0300 9876543." with both links; the typed spaces removed. No placeholder, no data-help, no email; the download line stays; the output names no number.
+- Step 2: no contact line; the download line stays; a warning says why ("could not be read", "is not set", "is not +92 and 10 digits") and "the company page goes out without a phone line".
+- Step 3: refused, nothing runs (no file "pwned"), nothing reaches the page; with the good Office phone: the call line only, and a warning that Office WhatsApp is not +92 and 10 digits.
+- Step 4: status 1 and the page as it was: the public site is not published.
+- Step 5: three ready lines (call-or-whatsapp, call-and-whatsapp, call), placeholders only there and only the four deploy.sh fills in; no phone number, no hello@, no mailto; outside links only tel: and https://wa.me/.
+- Step 6: ok for the published page; FAIL for the placeholder, the old email and the HTTP error; curl asks this server's Caddy by name, checks the certificate and fails on an HTTP error.
+- Step 7: the served page as it was, number included, with a warning that says "could not be read" and "the company page stays as it was"; with the old page or the page without a phone line served: no contact line and "the company page goes out without a phone line" (never the old email); the readable answers decide: no contact line, no contact line, then "For business enquiries, call 0300 9876543." with Call only. The output names no number.
+
+Spec: owner decision 2026-12-12 (the help number, not hello@); API_CONTRACT §6 (support.phone, support.whatsApp); DEPLOY_RUNBOOK (The public site and the APKs) · Test file: `apps/api/test/unit/launch-deploy-scripts.spec.ts, apps/api/test/unit/launch-public-site.spec.ts`
+
+Note: The repository is public: the number lives only in the live settings, and deploy.sh reads it at each live deploy (GET /api/v1/app/config inside the API container). jq reads the JSON; bash checks the JSON-encoded value, so an escape (\\n, \\") never passes; nothing goes to sed or eval.
 
 ## WAL · Wallet and history
 
@@ -3091,9 +3167,9 @@ Note: Regression case for review23 finding robustness-jobs-07 (CHANGELOG, "Inc 2
 
 ## TOP · Manual bank top-ups
 
-Top-up info and limits, telling the app you paid, the screenshot the office needs before approving (it can be added later), the office approval against the bank app, bank references used once, amount mismatches, rejects, and the payment webhook switched off. 39 cases: P1 21 · P2 17 · P3 1.
+Top-up info and limits, telling the app you paid, the screenshot the office needs before approving (it can be added later), the office approval against the bank app, bank references used once, amount mismatches, rejects, the payment webhook switched off, and [2026-12-12] top-ups with no company account. 43 cases: P1 23 · P2 19 · P3 1.
 
-### TOP-001 · Top-up info comes from settings, and top-ups are closed while no company account is set
+### TOP-001 · Top-up info comes from settings; with no company account it answers account null
 
 **P2** · AUTO-API · Inc 1 · Role: Distributor DA (API); engineer for the settings CLI
 
@@ -3103,15 +3179,17 @@ Steps:
 
 1. As DA, GET /payments/topup-info.
 2. As SA1, GET /payments/topup-info.
-3. With the settings CLI, set topup.account to null (with a reason). As DA, GET /payments/topup-info again; then POST /payments/topup-requests with a valid body and a new Idempotency-Key, and the legacy POST /payments/topup {amountPaisa: 500000, provider: 'BANK_MANUAL'}. Then restore the account with the CLI.
+3. With the settings CLI, set topup.account to null (with a reason). As DA, GET /payments/topup-info again. Then set the account back with the CLI and GET it once more.
 
 Expect:
 
 - Step 1: 200 with account {accountTitle 'Smart Fleet (Pvt) Ltd', iban 'PK00TEST0000000000000000', ...}, limits {minPaisa '50000', maxPaisa '5000000', maxNowPaisa null}, quickAmountsPaisa for Rs 2,000, Rs 5,000 and Rs 10,000, payerChannels ['EASYPAISA_APP', 'BANK_APP', 'OTHER'], checkingHours {from '09:00', to '21:00'}, support {phone, hours}, pending {count 0, totalPaisa '0'}, training false here (APP_ENV=test, as FND-001 expects; true only with APP_ENV=training).
 - Step 2: 403 PERMISSION_DENIED.
-- Step 3: all three calls give 503 TOPUP_ACCOUNT_NOT_CONFIGURED 'Top-ups aren't open yet. Call the office.', and no payment row is created (the shop app's Add money screen for this is the manual case FND-004).
+- Step 3: 200 with step 1's answer except account: null, never 503 TOPUP_ACCOUNT_NOT_CONFIGURED. No payment row is created. Once the account is set back, step 1's answer again. Requests and the legacy route without an account: TOP-040, TOP-041.
 
-Spec: ADR-09; API_CONTRACT §2.3, §5.2, §5.7, §6, §7.9; UX_MOBILE S3 · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: ADR-09; owner decision 2026-12-12; API_CONTRACT §2.3, §5.2, §5.7, §6, §7.9; UX_MOBILE S3, S4 · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts, apps/api/test/money/bank-manual-provider.spec.ts`
+
+Note: Since 2026-12-12 (no bank details in the apps), topup.account stays null on live.
 
 ### TOP-002 · Telling the app you paid creates one request being checked, with no money moved
 
@@ -3172,7 +3250,7 @@ Expect:
 - Someone else's or an unknown file: 404 FILE_NOT_FOUND 'We couldn't find this file. Upload it again.'
 - No payment row is created by any refused request.
 
-Spec: ADR-09; API_CONTRACT §2.3, §5.8 (assertUsable), §7.9 (rules 4-5) · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: ADR-09; API_CONTRACT §2.3, §5.8 (assertUsable), §7.9 (the body schema, rule 5) · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
 
 Note: Upload type, size and duplicate checks are in FND-015 and FND-016.
 
@@ -3195,7 +3273,7 @@ Expect:
 - With the limit at 1, DB's first is 201 and the second is 409 TOPUP_TOO_MANY_PENDING {count: 1}.
 - Refused requests create no payment row.
 
-Spec: API_CONTRACT §2.3, §6, §7.9 (rule 3); DECISIONS (defaults table) · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: API_CONTRACT §2.3, §6, §7.9 (rule 4); DECISIONS (defaults table) · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
 
 ### TOP-006 · Balance cap (wallet.maxBalancePaisa) limits new requests and approvals; no cap by default
 
@@ -3218,7 +3296,7 @@ Expect:
 - Approve with Rs 6,000: 409 TOPUP_WOULD_EXCEED_CAP (checked on the credited amount); the request stays PENDING. Approve with Rs 5,000: 200; balance Rs 10,000.
 - GET /app/config shows wallet.capPaisa while the cap is set.
 
-Spec: API_CONTRACT §2.3, §6, §7.9 (rules 2 and approve 6); UX_ADMIN §2.8 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-requests.e2e-spec.ts`
+Spec: API_CONTRACT §2.3, §6, §7.9 (rules 3 and approve 6); UX_ADMIN §2.8 · Test file: `apps/api/test/money/money-rules.spec.ts, apps/api/test/money/topup-requests.e2e-spec.ts`
 
 ### TOP-007 · A retried top-up request with the same Idempotency-Key creates one request
 
@@ -3286,7 +3364,7 @@ Expect:
 
 Spec: ADR-09; UX_MOBILE §2.2, §3.7, S2, S3, S4, S5; API_CONTRACT §7.9, §7.10
 
-Note: The hours line follows topup.checkingHours (default 09:00 to 21:00), written in 12-hour words. The channel picked on How to pay is the one sent; 'Other' is no longer offered.
+Note: The hours line follows topup.checkingHours (default 09:00 to 21:00), written in 12-hour words. The channel picked on How to pay is the one sent; 'Other' is no longer offered. Without a company account (the live state since 2026-12-12), step 3 reads as TOP-042.
 
 ### TOP-010 · Sending a top-up with no signal, then again, creates only one request
 
@@ -3985,6 +4063,98 @@ Expect:
 Spec: ADR-09; ADR-28; owner decision 2026-12-08 (change 9); API_CONTRACT §11.9, §7.9, §7.13; UX_ADMIN §2.1 · Test file: `apps/admin-web/src/features/today/__tests__/b1208-today.spec.ts, apps/api/test/b1208/money/topup-proof.e2e-spec.ts`
 
 Note: Batch 2026-12-08, change 9. "Oldest" counts only the requests the office can approve.
+
+### TOP-040 · With no company account, a top-up is made, the office approves it with its screenshot, and the wallet is credited
+
+**P1** · AUTO-API · Inc 1 · Role: Distributor DA and SA1 (API); engineer for the settings CLI
+
+Before: Standard test data. DA Rs 5,000, nothing being checked. topup.account set to null with the settings CLI (the live state). topup.proofRequired on (the default).
+
+Steps:
+
+1. As DA, POST /payments/topup-requests {amountPaisa: 500000, payerName: 'Ahmed Raza', payerChannel: 'EASYPAISA_APP'} with no screenshot and a new Idempotency-Key. Then GET /payments/topup-info.
+2. As SA1, POST /payments/\<id>/approve {bankReference: 'FT-0040-0001', bankAmountPaisa: 500000, bankTime: 2 minutes ago}.
+3. As DA, upload a screenshot (purpose TOPUP_PROOF) and POST /payments/\<id>/proof {proofFileId}.
+4. As SA1, approve again with bankReference 'FT-0040-0002'. As DA, GET /payments/\<id>.
+5. As DA, send a Rs 2,000 request with its screenshot. As SA1, approve it (bankReference 'FT-0040-0003', Rs 2,000). As DA, GET /wallet.
+
+Expect:
+
+- Step 1: 201 AG-T001, PENDING, BEING_CHECKED, payerChannel EASYPAISA_APP, hasProof false, needsProof true, allowedActions ['ADD_PROOF']. topup-info shows account null and pending {count 1, totalPaisa '500000'}.
+- Step 2: 409 TOPUP_PROOF_REQUIRED "Waiting for the shop's screenshot.". No ledger row.
+- Step 3: 200, still PENDING, with hasProof true and needsProof false.
+- Step 4: 200 with payment SUCCESS, ADDED, creditedPaisa '500000', allowedActions []; wallet balancePaisa '1000000', pendingTopupCount 0; amountDiffered false. There is one ledger row. The topup.approve audit diff has shortCode AG-T001, creditedPaisa '500000' and the screenshot's proofFileId. The shop sees the request as ADDED.
+- Step 5: the approval works with no account. The balance is Rs 12,000, with nothing being checked.
+
+Spec: ADR-09, ADR-28; owner decision 2026-12-12; API_CONTRACT §7.9, §11.9 · Test file: `apps/api/test/money/topup-requests.e2e-spec.ts`
+
+Note: Owner decision 2026-12-12: only the screenshot and the office's approval confirm a top-up; no bank details in the apps.
+
+### TOP-041 · The legacy top-up with no company account: instructions without the bank lines
+
+**P2** · AUTO-API · Inc 1 · Role: Distributor DA (API); engineer for the settings CLI
+
+Before: Standard test data. topup.account set to null with the settings CLI. DA has no top-up yet.
+
+Steps:
+
+1. As DA, POST /payments/topup {amountPaisa: 500000, provider: 'BANK_MANUAL'} (the installed 0.1.0 app's call).
+2. Set topup.account to the dummy account with the CLI. As DA, make the same call again.
+
+Expect:
+
+- Step 1: 201 {paymentId, formFields: {instructions}}. The instructions read, line by line: "Pay Rs 5,000 to the office in the usual way.", an empty line, "Use reference: AG-T001", "Then upload your receipt below.". They have no bank, title, IBAN or account-number line. The payment is BANK_MANUAL and PENDING, with payerName null, provider_txn_id NULL and request 1. There is one topup.request audit row.
+- Step 2: 201, with the instructions as before the change: "Transfer Rs 5,000 to:", "Bank: Test Bank", "Account title: Smart Fleet (Pvt) Ltd", "IBAN: PK00TEST0000000000000000", "Account number: 0000000000", an empty line, "Use reference: AG-T002", "Then upload your receipt below.".
+
+Spec: ADR-09; owner decision 2026-12-12; API_CONTRACT §5.7, §7.9 (Legacy routes), Appendix A · Test file: `apps/api/test/money/payments-legacy.e2e-spec.ts, apps/api/test/money/bank-manual-provider.spec.ts`
+
+Note: On live the update gate refuses the 0.1.0 app (426 APP_RESTART_TO_UPDATE). This keeps the route right for any server that still lets it in.
+
+### TOP-042 · Add money on the phone with no company account: one line, "Call office", then "I've paid"
+
+**P1** · MAN-SHOP · Inc 1 · Role: Distributor DA (shop app 1.2.0)
+
+Before: Test server with topup.account null (the live state) and support.phone set. DA is signed in on the shop app 1.2.0, with a balance of Rs 5,000 and nothing being checked. A screenshot picture is in the phone gallery.
+
+Steps:
+
+1. On Home, tap 'Add money'. Tap the 'Rs 5,000' chip, then 'Next'.
+2. Read the screen. Tap the copy icon beside 'Pay Rs 5,000'. Tap 'Bank app'. Tap 'Call office', then come back to the app.
+3. Tap "I've paid". Type the name, add the screenshot and tap 'Send for checking'.
+4. On the website, clear the office phone (Settings › Support › Office phone, with a reason). After 5 minutes, switch to another app and back on the phone (or lock and unlock it), then open Add money › Rs 5,000 › Next again.
+
+Expect:
+
+- Step 1: 'Step 2 of 3' opens, titled 'Pay Rs 5,000', with a copy icon beside the title.
+- Step 2: the screen shows 'Easypaisa' | 'Bank app' (Easypaisa picked), the line 'Pay the office in the usual way.', a 'Call office' button and "I've paid", which can be tapped. It shows no account name, IBAN, 'Copy IBAN', 'Check this name before sending.', path line or 'We never send account numbers on WhatsApp.'. 'Copied' shows after the copy, and the clipboard holds 5000. 'Call office' opens the phone's dialler with the office number.
+- Step 3: 'Tell us you paid' shows 'Rs 5,000 · Bank app'. The toast says 'Sent for checking', and the status screen shows the request being checked. The office sees it with its screenshot and 'Bank app'.
+- Step 4: the same screen without the 'Call office' button.
+
+Spec: ADR-09; owner decision 2026-12-12; UX_MOBILE S4, §3.2; API_CONTRACT §7.9 · Test file: `apps/api/test/unit/ui/mobile-topup-no-account.spec.ts`
+
+Note: With an account set, S4 is unchanged (TOP-009). The WhatsApp line shows only next to an account: without one the office may share payment details on WhatsApp. The shop app 1.1.0 needs the account on this step and closes without it. The same deploy raises app.minVersion.distributor to 1.2.0, so 1.1.0 shows its update screen instead. A unit test reads the screen's rules as a syntax tree (mobile-topup-no-account.spec.ts, "TOP-042 …").
+
+### TOP-043 · The office website with no company account: no warning, and top-ups are checked as usual
+
+**P2** · MAN-WEB · Inc 1 · Role: SUPER_ADMIN (Owner, website)
+
+Before: The office website is signed in as Owner. topup.account is null (the live state). Ahmed Gas sent a Rs 5,000 top-up with its screenshot.
+
+Steps:
+
+1. Open Settings › Company account.
+2. Open Top-ups › To check, and open the request.
+3. Approve it against the bank list or the bank app.
+
+Expect:
+
+- Step 1: the lock line "Only the tech team changes this, on the owner's request." and the plain line "Shops see no bank account. They send a screenshot of their payment.". There is no warning box, and nothing says top-ups are closed.
+- Step 2: the page has no account warning. The drawer's right side, "In the company bank app", shows "Never copy from the screenshot or WhatsApp." and the bank fields, and no account line.
+- Step 3: the approval works as in TOP-022.
+
+Spec: ADR-09; owner decision 2026-12-12; UX_ADMIN §2.2, §2.8 · Test file: `apps/admin-web/src/features/topups/__tests__/topup-no-account.spec.ts`
+
+Note: With an account set, both show it as before (OFF-009, TOP-022). A unit test checks the words and the account line (topup-no-account.spec.ts, "TOP-043 …").
 
 ## PRC · Delivery prices and quotes
 
@@ -6173,7 +6343,7 @@ Spec: ADR-12; owner decision 2026-12-08 (change 1); API_CONTRACT §11.1, §9.8, 
 
 Note: Batch 2026-12-08, change 1. An order is complete at its customer's door (Finish visit); it never waits for the unload or the trip's finish.
 
-### ORD-024 · "Your drivers": the driver shows from "Done loading" until the order is delivered, not delivered or cancelled, with a position only when fresh and from after loading
+### ORD-024 · "Your drivers": the driver shows from the office's assignment until the order is delivered, not delivered or cancelled, moved or sent back, with a position only when fresh and from after the assignment
 
 **P1** · AUTO-API · Inc 1 · Role: DISTRIBUTOR (DA), DRIVER (DR1, DR2), SUPER_ADMIN (SA1)
 
@@ -6181,61 +6351,61 @@ Before: Standard test data with cylinders. Drivers report with PATCH /drivers/:i
 
 Steps:
 
-1. X1 assigned to DR1, loaded and "Done loading"; DR1 reports. As DA, GET /api/v1/distributor/drivers. DR1 delivers X1 and reports again; GET the drivers and X1's tracking. The same with an X1 that gets "Could not deliver", and with one DA cancels on the way (no refund). Then an X1 assigned to DR1 and cancelled before loading (a full refund), DR1 reporting before and after.
-2. X2 assigned to DR1; DR1 reports; the office aborts the trip. Assign X2 to DR2; DR2 reports, loads X2, taps "Done loading" and reports. Assign X1 to DR1, then to DR2 before loading; DR1 reports; DR2 loads X1, taps "Done loading" and reports. GET the drivers after each. Then DR2 delivers X2 and reports; GET.
-3. X1 on the way with DR1; move its load_started_at and on_the_way_at 10 minutes back. DR1 reports (31.52345678, 74.22345678). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking. Set DR1's report time to 170 s ago, then 190 s ago, then NULL, and read again after each; DR1 reports again.
+1. X1 assigned to DR1, loaded and "Done loading"; DR1 reports. As DA, GET /api/v1/distributor/drivers. DR1 delivers X1 and reports again; GET the drivers and X1's tracking. The same with an X1 that gets "Could not deliver", and with one DA cancels on the way (no refund). Then an X1 assigned to DR1, who reports by the store: GET the drivers and its tracking (as DA and SA1); DA cancels it before loading (a full refund); GET; DR1 reports again; GET and its tracking.
+2. X2 assigned to DR1; DR1 reports; GET the drivers and X2's tracking. The office aborts the trip; read X2; GET the drivers and X2's tracking. Assign X1 to DR1; move its assigned_at 1 minute back; DR2 reports and their report time is set to 30 s ago; GET. As SA1, move X1 to DR2; read X1's assigned_at; GET the drivers and X1's tracking (DA and SA1). DR1 reports, then DR2; GET. Assign X2 to DR2 (it joins DR2's trip); GET. DR2 loads X2 and X1, taps "Done loading" and reports; GET. DR2 delivers X2 and reports; GET.
+3. X1 on the way with DR1; move its assigned_at, load_started_at and on_the_way_at 10 minutes back. DR1 reports (31.52345678, 74.22345678). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking. Set DR1's report time to 170 s ago, then 190 s ago, then NULL, and read again after each; DR1 reports again.
 4. In one database transaction with the session's time zone Asia/Karachi, write DR1's report time with now() and read the shop's drivers; the same with America/New_York.
-5. X1 on the way with DR1; set his report time 30 s before X1's load_started_at (under 3 minutes old). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking.
-6. X1 assigned to DR1, one load scan; X2 joins the trip; DR1 loads the rest, taps "Done loading" and reports. GET the drivers. Set X2's load_started_at to NULL; GET. Set the trip COMPLETED, GET, and back to IN_PROGRESS, GET. Move both orders' on_the_way_at and load_started_at 13 hours back; DR1 reports; GET, and X1's tracking as DA and SA1.
+5. X1 assigned to DR1; set DR1's report on the road 30 s before X1's assigned_at (under 3 minutes old). As DA, GET the drivers and X1's tracking; as SA1, X1's tracking. DR1 reports by the store; GET and X1's tracking. DR1 loads X1; set the report 30 s before the assignment again; GET and the tracking; DR1 taps "Done loading"; GET, and the tracking as DA and SA1.
+6. X1 assigned to DR1, one load scan; X2 joins the trip; GET. One more load scan; GET. DR1 loads the rest, taps "Done loading" and reports; GET. Set X2's load_started_at to NULL; GET. Set the trip COMPLETED, GET, and back to IN_PROGRESS, GET. Set both orders' assigned_at to 13 h ago and their on_the_way_at to 5 min ago; DR1 reports; GET, and X1's tracking as DA. Set assigned_at to 12 h 30 min ago and on_the_way_at to 11 h 59 min ago; GET. Set on_the_way_at to 12 h 1 min ago; GET, and X1's tracking as DA and SA1. Then another X1 assigned to DR2; DR2 reports by the store; GET; set its assigned_at to 12 h 1 min ago (it never left the store); GET and its tracking.
 
 Expect:
 
-- Step 1: DR1 listed with X1 while it is on the way; drivers [] once it is delivered, not delivered or cancelled on the way (refundedPaisa "0"), and its tracking null. The order cancelled before loading (refundedPaisa "25000") is never listed.
-- Step 2: [] while X2 is assigned to DR1, after the abort (X2 PENDING, no trip) and until DR2's "Done loading"; then only DR2 with X2. X1, moved before loading, never names DR1: DR2 shows with X2 and X1, in that order, and his position. Once X2 is delivered, DR2 shows at once with X1 only and his new position: the end of the shop's own order never hides him.
-- Step 3: position { lat: 31.5235, lng: 74.2235 } with ageSeconds 0–15, the same point on DA's card; SA1's card has 31.52345678, 74.22345678. At 170 s: still shown, ageSeconds 170–179. At 190 s: position null and X1's distanceM null, DR1 still listed with X1; DA's card null; SA1's card the last report. With no report time: position null. The next report shows him again.
+- Step 1: DR1 listed with X1 while it is on the way; drivers [] once it is delivered, not delivered or cancelled on the way (refundedPaisa "0"), and its tracking null. The order assigned and not loaded lists DR1 with it at DRIVER_ASSIGNED and the store report, and DA's tracking agrees (SA1's has the stored report); once cancelled (refundedPaisa "25000"), drivers [], also after DR1's next report, and its tracking null.
+- Step 2: DR1 listed with X2 at DRIVER_ASSIGNED and their report, the tracking agreeing. After the abort X2 is PENDING with no trip and no assigned_at, drivers [] and X2's tracking null. X1 on DR1 lists DR1. After the move, X1's assigned_at is about a minute later than before; only DR2 is listed, with X1 at DRIVER_ASSIGNED and position null (their report is from before the move); DA's tracking null, SA1's DR2's report. After the two reports, DR2 with their new position; DR1 never appears again in DA's answers. X2 joins DR2's trip (the same trip id, assigned_at set): one entry, X2 then X1, both DRIVER_ASSIGNED. After "Done loading": both ON_THE_WAY, in number order, with the new position. Once X2 is delivered, DR2 shows at once with X1 only and the new position: the end of the shop's own order never hides them.
+- Step 3: position { lat: 31.5235, lng: 74.2235 } with ageSeconds 0–15, the same point on DA's card; SA1's card has 31.52345678, 74.22345678. At 170 s: still shown, ageSeconds 170–179. At 190 s: position null and X1's distanceM null, DR1 still listed with X1; DA's card null; SA1's card the last report. With no report time: position null. The next report shows them again.
 - Step 4: in both zones DR1 is shown with ageSeconds 0.
-- Step 5: DR1 listed with X1, position null and distanceM null; DA's card null; SA1's card the report.
-- Step 6: one entry, DR1 with X1 then X2, each distanceM the distance from his report to that order's delivery spot rounded to 100 m; still listed with X2's load_started_at NULL; [] while the trip is COMPLETED and listed again once IN_PROGRESS; [] after 13 hours on the way, with DA's card null and SA1's card the last report.
+- Step 5: DR1 listed with X1 at DRIVER_ASSIGNED, position null and distanceM null; DA's card null; SA1's card the report. After the store report: shown with X1's distance, still DRIVER_ASSIGNED, and DA's card agrees. With the report from before the assignment again: position null at LOADING and at ON_THE_WAY, DA's card null, SA1's card that report.
+- Step 6: after the join, one entry: X1 LOADING, X2 DRIVER_ASSIGNED (it has no load stamp until the next load scan), no position; after that scan both LOADING; after "Done loading" and the report, X1 then X2, ON_THE_WAY, each distanceM the distance from the report to that order's delivery spot, rounded to 100 m; still listed with X2's load_started_at NULL; [] while the trip is COMPLETED and listed again once IN_PROGRESS; assigned 13 h ago but left 5 min ago, still listed (both ON_THE_WAY, the new position; DA's card the same point); assigned 12 h 30 min ago and left 11 h 59 min ago, still listed; left 12 h 1 min ago, drivers [], DA's card null, SA1's card the last report. The other X1 lists DR2 at DRIVER_ASSIGNED with their report; 12 h 1 min after its assignment, drivers [] and its tracking null.
 
 Spec: ADR-29; API_CONTRACT §1.4, §1.6, §7.3, §7.6, §7.7 · Test file: `apps/api/test/orders/shop-drivers.e2e-spec.ts, apps/api/test/unit/launch-shop-drivers.spec.ts`
 
-Note: Launch, 2026-12-11. "Your drivers" lists an order's driver from "Done loading" until the order ends, 12 hours at most (a trip nobody finished must not let a shop watch a driver overnight), and shows his position only when his phone reported it in the last 3 minutes and after loading began, so right after "Done loading" it may be missing for up to a minute. The shop's order card follows the same rule. An order that joined while loading and left on cylinders already on the van has no load time of its own and is still listed.
+Note: Launch, 2026-12-11; changed 2026-12-12 (the owner's answer to ADR-29 question 2). "Your drivers" lists an order's driver from the office's assignment until the order ends, is moved to another driver or is sent back to "needs driver", for 12 hours at most after the later of the assignment and leaving the store (a trip nobody finished must not let a shop watch a driver overnight; an order assigned the evening before and sent out in the morning is listed again once it leaves), and shows their position only when their phone reported it in the last 3 minutes and after the assignment. Until the trip starts the driver app shares only while it is on screen, so an assigned driver may read "No location right now". The shop's order card follows the same rule. An order that joined while loading and left on cylinders already on the van has no load time of its own and is still listed.
 
-### ORD-025 · Shop app: "Your drivers" on Home opens the drivers out with the shop's cylinders, on a map with the Maps key and as a list without it
+### ORD-025 · Shop app: "Your drivers" on Home opens the drivers with the shop's orders and refills, on a map with the Maps key and as a list without it
 
 **P2** · MAN-SHOP · Inc 1 · Role: DISTRIBUTOR (Ahmed Gas), DRIVER (Kashif, Imran)
 
-Before: Test server with this change. The shop app from this commit on a test phone, signed in as Ahmed Gas, in the build without the Maps key (SF_NO_MAP=1, like the 1.0.x APKs) and, once a key exists, in the build with it. Kashif's driver app on a second phone, on duty, battery "Unrestricted"; Imran's driver app on an Android 8.0 phone, on duty. AG-0001 for Sana is assigned to Kashif.
+Before: Test server with this change. The shop app from this commit on a test phone, signed in as Ahmed Gas, in the build without the Maps key (SF_NO_MAP=1, like the 1.0.x APKs) and, once a key exists, in the build with it. Kashif's driver app on a second phone, on duty, battery "Unrestricted"; Imran's driver app on an Android 8.0 phone, on duty. AG-0001 for Sana is assigned to Kashif. Kashif's driver app is on screen.
 
 Steps:
 
-1. Look at Home.
-2. Kashif loads AG-0001, taps "Done loading" and drives off. Pull Home down.
-3. Tap the "Your drivers" row.
+1. Look at Home, then tap the "Your drivers" row.
+2. Kashif loads AG-0001 (one scan), then the rest, taps "Done loading" and drives off. Pull "Your drivers" down after each.
+3. Go back to Home and tap the "Your drivers" row again.
 4. (Map build) Drag the map, then tap "Show all". Pinch to zoom in, wait 30 s, then tap "Show all". Tap Kashif's map button.
 5. Tap AG-0001's row, then go back.
 6. Tap Kashif's call button.
-7. Kashif turns his phone's location off for 4 minutes, then on.
-8. AG-0002 is assigned to Imran; he loads it and leaves. His screen goes off on battery for 5 minutes, then on.
+7. Kashif turns their phone's location off for 4 minutes, then on.
+8. AG-0002 is assigned to Imran; they load it and leave. Their screen goes off on battery for 5 minutes, then on.
 9. Kashif delivers AG-0001.
 10. On "Your drivers", turn the shop phone's internet off for 4 minutes, then on.
 
 Expect:
 
-- Step 1: no "Your drivers" row while Kashif is assigned or loading.
-- Step 2: the row "Your drivers" with "Kashif" in bold blue, between the customer problems row and "Receive from driver".
+- Step 1: the row "Your drivers" with "Kashif" in bold blue, between the customer problems row and "Receive from driver", from the assignment. On "Your drivers": "Kashif", "Updated just now" (their app is on screen), "AG-0001 · Sana · Driver assigned", "About … km from Sana".
+- Step 2: "AG-0001 · Sana · Loading" after the first scan, then "AG-0001 · On the way to Sana" after "Done loading".
 - Step 3: the header "Your drivers". Under the map (map build) or alone: "Kashif", "Updated just now", "AG-0001 · On the way to Sana", "About … km from Sana", a call button, and in the map build a map button. In the map build, Kashif's blue pin and the orange "Your store" pin are in view. Without the key: no map and no "No map in this app" card.
 - Step 4: after the drag "Show all" shows and brings both pins back. The map has no zoom buttons; after the pinch it stays where it was, with "Show all", until that is tapped. The map button zooms to Kashif.
 - Step 5: the order opens.
 - Step 6: the dialler opens with Kashif's number.
 - Step 7: within about 3 minutes the pin and the distance go and the row says "No location right now"; they are back within a minute.
-- Step 8: Imran's row says "No location right now" within about 3 minutes (Android 8.0 shares only on screen), and he is back once his screen is on.
+- Step 8: Imran's row says "No location right now" within about 3 minutes (Android 8.0 shares only on screen), and they are back once their screen is on.
 - Step 9: within 20 s Kashif's block goes; Home's row then names only Imran.
 - Step 10: "Saved …" over the list; after 3 minutes offline the pins and distances go and the rows say "No location right now"; everything refreshes once online.
 
 Spec: API_CONTRACT §7.3; UX_MOBILE §7.3 (Home rows, S23)
 
-Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map ("live location where shop's drivers are"). The map parts of steps 3 and 4 need an APK with the Google Maps key; until then mark them N/A. A unit test checks the words, the 3-minute rule between polls, the camera, that no map code runs without the key, and Home's row and its polling (mobile-launch-shop-drivers.spec.ts, "ORD-025 …"). [launch review] The map has no zoom buttons (Google doesn't report their moves as the person's, so the camera would undo them), "Your drivers" asks the server each time it opens, and the camera waits for the map to be ready.
+Note: Launch, 2026-12-11. The owner asked for the shop app to see its drivers on a map ("live location where shop's drivers are"). The map parts of steps 3 and 4 need an APK with the Google Maps key; until then mark them N/A. A unit test checks the words, the 3-minute rule between polls, the camera, that no map code runs without the key, and Home's row and its polling (mobile-launch-shop-drivers.spec.ts, "ORD-025 …"). [launch review] The map has no zoom buttons (Google doesn't report their moves as the person's, so the camera would undo them), "Your drivers" asks the server each time it opens, and the camera waits for the map to be ready. [2026-12-12] A driver shows from the office's assignment (owner); the 1.1.0 APK already reads "Driver assigned" and "Loading". With the driver app off screen before the trip starts, the row reads "No location right now".
 
 ## ASG · Assignment and trips
 
@@ -9556,7 +9726,7 @@ Expect:
 
 - Step 1: standing: a report at least every 75 s; driving: every position, 15 s apart; never two within 10 s; 20 m waits for the minute, 26 m goes at once; an old position never goes; after a failed report the next position goes.
 - Step 2: only on duty AND (a trip in progress, or a refill picked up, at the station or coming back), each run with its own key; a run that started 12 hours ago or more doesn't count (the server's limit is the same); nothing is started or stopped before the answers are known.
-- Step 3: the driver app defines the task when the bundle loads (index.js, before the app) and starts expo-location's foreground service with Balanced accuracy, every 15 s, no distance filter, the notification "Sharing your location" · "Only during a delivery or a refill." and killServiceOnDestroy false; the shop app defines and starts nothing. Each due position is PATCH /drivers/drv-7/location with the session's Bearer token, X-App-Variant driver and X-App-Version 1.0.0.
+- Step 3: the driver app defines the task when the bundle loads (index.js, before the app) and starts expo-location's foreground service with Balanced accuracy, every 15 s, no distance filter, the notification "Sharing your location" · "Only during a delivery or a refill." and killServiceOnDestroy false; the shop app defines and starts nothing. Each due position is PATCH /drivers/drv-7/location with the session's Bearer token, X-App-Variant driver and X-App-Version 1.2.0 (the APK's version).
 - Step 4: no network and 503 keep it running and the next position is sent; 404 stops it; the refused renewal signs out and stops it; sign-out stops it. No share and share true keep it; share false stops it with the app off screen; a position after that is never sent, and coming back on screen doesn't start it again; another run does. A late share false to a report sent before Today asked again doesn't stop it; the next report decides.
 - Step 5: nothing is sent and the updates are stopped; Today then starts them again.
 - Step 6: it waits and starts when the app is back on screen with the permission and location; one refusal is tried again after 3 s; two leave Today's duty row saying "Keep this app open while driving." Meanwhile useLiveLocation's socket sends no position while the service runs, and its watch rests off screen. No screen asks for "Allow all the time".
@@ -16860,7 +17030,7 @@ Note: Launch, 2026-12-11. A unit test checks the copy's word rules (mobile-launc
 
 ## MIG · Migrations and data safety
 
-The migration baseline, the inc1a and inc1b migrations with their pre-checks and backfills, the later migrations (the owner batch's owner_batch_1208 among them), backups, and test/live separation. 25 cases: P1 23 · P2 2 · P3 0.
+The migration baseline, the inc1a and inc1b migrations with their pre-checks and backfills, the later migrations (the owner batch's owner_batch_1208 among them), backups, test/live separation, and [2026-12-12] the deploy day's Caddyfile and company page. 26 cases: P1 24 · P2 2 · P3 0.
 
 ### MIG-001 · A fresh database migrates from empty to the current schema with no drift
 
@@ -17439,6 +17609,32 @@ Expect:
 Spec: ADR-24; ADR-25; owner decision 2026-12-08 (changes 5 and 7); DATA_MODEL §5.8; API_CONTRACT §11.5, §11.7 · Test file: `apps/api/test/migrations/owner-batch-1208.e2e-spec.ts`
 
 Note: Batch 2026-12-08, change 7. Backfill B3 of the one migration.
+
+### MIG-026 · Deploy day: the new Caddyfile goes in by hand, the company page shows the help number, the web check checks it
+
+**P1** · MAN-OPS · Inc 1 · Role: Ops (server)
+
+Before: The commit is deployed to staging and live with deploy.sh. Office phone and Office WhatsApp are set on live (+92 numbers) in the office website. A PC with Docker; a Session Manager root shell on the server.
+
+Steps:
+
+1. On the PC, at the deployed commit: bash infrastructure/aws/check-caddy-site.sh.
+2. On the server: back up /srv/smartfleet/Caddyfile, cp the repo's Caddyfile over it, then caddy validate and caddy reload inside smartfleet-caddy (infrastructure/aws/README.md, "Day to day").
+3. Reinstall the web check and run it once.
+4. From the PC (outside the server), with curl.exe -sI: https://smartfleetpk.com/, https://smartfleetpk.com/nope, https://admin.smartfleetpk.com/assets/nope.js, https://api.smartfleetpk.com/api/v1/health, http://smartfleetpk.com/.
+5. On a phone, open https://smartfleetpk.com/ and tap Call, then WhatsApp.
+
+Expect:
+
+- Step 1: "all checks passed" (67 checks).
+- Step 2: validate says "Valid configuration"; reload prints no error; sf-compose logs caddy shows no new certificate being obtained.
+- Step 3: 11 "ok" lines, among them "smartfleetpk.com/: the company page shows no placeholder and no old email", and WebCheckOK=1.
+- Step 4: /: 200, cache-control: no-cache, no server line; /nope: 404 with strict-transport-security, x-content-type-options, x-frame-options, referrer-policy, permissions-policy and content-security-policy, no server line; the asset: 404, cache-control: no-store; the API: 200 without server, x-powered-by or via; http://: 308 to https://smartfleetpk.com/, no server line.
+- Step 5: the contact line shows the office number in the 0300 1234567 form; Call opens the dialler with it; WhatsApp opens a chat with it.
+
+Spec: DEPLOY_RUNBOOK (Fresh start, step 9; The public site and the APKs); infrastructure/aws/README.md (Day to day; Web check) · Test file: `infrastructure/aws/check-caddy-site.sh`
+
+Note: deploy.sh never copies the Caddyfile or reinstalls the web check: both are by hand, after the deploy. Never delete or recreate the caddy_data volume (Let's Encrypt's limits).
 
 ## RHS · Rehearsal day (dry run)
 
@@ -18047,7 +18243,7 @@ Built from each case's "Spec" line.
 | ADR-06 | One balance, deducted when the order is placed | 31 | FND-012, FND-019, FND-021, SEC-029, WAL-001, WAL-002, WAL-005, WAL-009, WAL-011, WAL-014, WAL-016, WAL-017, WAL-018, WAL-020, PRC-010, FEE-001, FEE-002, FEE-003, FEE-006, FEE-007, FEE-008, FEE-025, ORD-001, ORD-003, CNF-037, UXQ-004, MIG-003, MIG-014, RHS-005, RHS-006, RHS-020 |
 | ADR-07 | Refund only on a cancel before delivery has started | 55 | SEC-013, PRC-005, PRC-013, FEE-007, FEE-009, FEE-010, FEE-011, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-023, FEE-026, FEE-027, FEE-029, FEE-031, ORD-003, ORD-007, ORD-011, ORD-012, ORD-013, DRV-003, DRV-007, DRV-008, DRV-009, DRV-013, DRV-014, DRV-015, DRV-022, DRV-029, DRV-039, DRV-066, DRV-070, STR-008, STR-009, STR-013, CNF-001, CNF-034, CNF-037, CNF-044, CAS-008, REF-022, UXQ-004, MIG-006, MIG-021, RHS-008, RHS-009, RHS-010, RHS-011 |
 | ADR-08 | Delivery price per distributor per zone: one flat cost per order | 33 | FND-012, PRC-001, PRC-002, PRC-003, PRC-004, PRC-005, PRC-006, PRC-007, PRC-008, PRC-009, PRC-010, PRC-011, PRC-012, PRC-013, PRC-014, PRC-015, PRC-016, PRC-017, PRC-020, PRC-021, FEE-001, CUS-001, CUS-004, CUS-005, CUS-006, CUS-007, ORD-001, ORD-003, SET-005, SET-014, MIG-021, RHS-004, RHS-005 |
-| ADR-09 | Manual bank top-ups, approved once against the bank app | 35 | FND-003, FND-004, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-009, TOP-011, TOP-012, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-025, TOP-026, TOP-027, TOP-029, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, SET-005, RHS-002, RHS-003 |
+| ADR-09 | Manual bank top-ups, approved once against the bank app | 39 | FND-003, FND-004, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-009, TOP-011, TOP-012, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-025, TOP-026, TOP-027, TOP-029, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, TOP-040, TOP-041, TOP-042, TOP-043, SET-005, RHS-002, RHS-003 |
 | ADR-10 | Wallet correction for genuine mistakes only | 9 | WAL-005, WAL-007, WAL-010, WAL-011, WAL-012, WAL-014, WAL-015, WAL-017, SET-002 |
 | ADR-11 | Opening balances | 3 | WAL-005, SET-002, MIG-003 |
 | ADR-12 | Manual assignment; one trip carries many orders | 31 | FND-001, SEC-042, FEE-001, FEE-019, FEE-031, ORD-011, ORD-023, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-009, OFF-024, DRV-041, DRV-044, DRV-061, DRV-062, DRV-063, DRV-064, SET-006, RHS-007 |
@@ -18066,7 +18262,7 @@ Built from each case's "Spec" line.
 | ADR-25 | Text replies | 15 | OFF-026, MSG-014, MSG-024, MSG-025, MSG-026, MSG-027, MSG-028, MSG-029, MSG-030, MSG-031, MSG-032, MSG-033, MSG-034, MIG-025, RHS-012 |
 | ADR-26 | Fewer at the door, Undo, "Customer had none" | 26 | OFF-025, DRV-021, DRV-065, DRV-066, DRV-067, DRV-068, DRV-069, DRV-070, DRV-071, DRV-072, DRV-073, DRV-074, HLD-026, HLD-027, HLD-028, HLD-029, STR-015, CNF-059, CAS-010, CAS-012, CAS-014, CAS-015, CAS-016, CAS-020, MIG-023, RHS-011 |
 | ADR-27 | Cylinder identity | 29 | FND-046, HLD-004, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, CYL-020, CYL-021, STR-001, REF-014, DAY-028, SET-012, SET-015, MIG-022 |
-| ADR-28 | Attachments can be added later | 11 | SEC-027, SEC-039, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019 |
+| ADR-28 | Attachments can be added later | 12 | SEC-027, SEC-039, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, TOP-040, EXP-019 |
 | ADR-29 | What a shop sees of the drivers | 3 | SEC-042, ORD-024, REF-035 |
 
 ### API_CONTRACT sections → cases
@@ -18074,7 +18270,7 @@ Built from each case's "Spec" line.
 | Section | Title | Cases | Case IDs |
 |---|---|---:|---|
 | §1.1 | Money, time, numbers | 21 | FND-001, FND-005, FND-024, FND-025, FND-026, FND-027, FND-028, FND-029, FND-046, WAL-001, WAL-012, WAL-019, TOP-003, TOP-028, PRC-004, FEE-024, CUS-001, EXP-006, DRV-032, CYL-006, REF-013 |
-| §1.2 | Headers | 16 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, SEC-040, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
+| §1.2 | Headers | 17 | FND-001, FND-005, FND-010, FND-035, FND-042, FND-045, SEC-006, SEC-018, SEC-040, SEC-044, WAL-013, TOP-007, FEE-005, CUS-003, ORD-004, OFF-020, MSG-008 |
 | §1.3 | Lists | 13 | FND-012, FND-036, FND-038, WAL-008, WAL-019, CUS-001, ORD-009, ORD-010, ORD-016, EXP-011, OFF-010, REF-032, REF-033 |
 | §1.4 | Words the server derives | 19 | FND-030, FND-045, WAL-005, WAL-006, TOP-002, TOP-011, FEE-001, ORD-001, ORD-005, ORD-008, ORD-024, ASG-005, ASG-009, OFF-020, OFF-021, DRV-016, REF-001, DAY-001, MIG-003 |
 | §1.5 | Reason code lists | 13 | WAL-012, TOP-012, TOP-021, TOP-024, FEE-012, FEE-017, FEE-020, FEE-027, ORD-007, ORD-012, DRV-007, DRV-009, DRV-029 |
@@ -18101,10 +18297,10 @@ Built from each case's "Spec" line.
 | §5.4 | WalletService | 23 | FND-014, FND-019, FND-021, WAL-005, WAL-010, WAL-011, WAL-014, WAL-016, WAL-017, WAL-018, WAL-020, TOP-015, FEE-001, FEE-002, FEE-003, FEE-004, FEE-006, FEE-009, FEE-010, FEE-023, REF-001, MIG-003, RHS-020 |
 | §5.5 | OrdersFeePolicy | 25 | FEE-001, FEE-003, FEE-009, FEE-013, FEE-014, FEE-016, FEE-019, FEE-021, FEE-022, FEE-023, FEE-027, FEE-029, FEE-031, ORD-011, DRV-003, DRV-008, DRV-014, DRV-070, STR-009, CNF-037, REF-022, MIG-006, RHS-008, RHS-009, RHS-010 |
 | §5.6 | PricingService and DeliveryFeeStrategy | 11 | PRC-002, PRC-003, PRC-008, PRC-010, PRC-012, PRC-017, PRC-020, CUS-004, CUS-005, SET-003, RHS-005 |
-| §5.7 | PaymentProvider and TopupService | 2 | TOP-001, TOP-025 |
+| §5.7 | PaymentProvider and TopupService | 3 | TOP-001, TOP-025, TOP-041 |
 | §5.8 | FilesService | 6 | FND-015, FND-017, FND-018, TOP-004, TOP-008, EXP-007 |
 | §5.9 | Inc 2 interfaces | 7 | DRV-002, HLD-002, STR-007, CNF-037, CNF-038, MSG-001, REF-014 |
-| §6 | Settings registry | 54 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, SEC-040, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
+| §6 | Settings registry | 55 | FND-001, FND-002, FND-003, FND-004, FND-010, FND-011, FND-029, FND-042, FND-044, FND-045, SEC-004, SEC-005, SEC-008, SEC-020, SEC-040, SEC-045, WAL-004, WAL-022, TOP-001, TOP-003, TOP-005, TOP-006, TOP-011, TOP-018, TOP-023, TOP-027, TOP-028, TOP-034, FEE-022, ORD-002, ORD-016, ASG-001, EXP-018, OFF-008, OFF-009, OFF-023, DRV-033, DRV-034, DRV-039, HLD-017, CYL-015, CNF-001, CNF-002, CNF-021, CNF-030, CNF-045, CAS-002, MSG-003, REF-003, REF-004, DAY-017, DAY-018, UXQ-014, MIG-013, RHS-001 |
 | §7 | Increment 1 endpoints | 1 | ORD-011 |
 | §7.1 | App and auth | 19 | FND-001, FND-031, FND-035, SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-007, SEC-008, SEC-009, SEC-010, SEC-033, SEC-040, OFF-001, SET-001, UXQ-013, UXQ-015 |
 | §7.2 | Safety table for existing routes | 51 | FND-023, FND-035, SEC-001, SEC-003, SEC-010, SEC-011, SEC-012, SEC-016, SEC-017, SEC-020, SEC-023, SEC-024, SEC-025, SEC-026, SEC-027, SEC-028, SEC-029, SEC-033, SEC-034, SEC-039, TOP-025, PRC-017, CUS-004, CUS-005, CUS-011, ASG-001, ASG-003, EXP-018, OFF-006, OFF-007, OFF-015, OFF-016, OFF-017, OFF-020, DRV-040, DRV-048, DRV-078, DRV-079, HLD-002, HLD-015, HLD-016, CYL-016, CAS-009, REF-004, REF-012, REF-031, SET-003, SET-004, SET-006, SET-012, MIG-016 |
@@ -18114,7 +18310,7 @@ Built from each case's "Spec" line.
 | §7.6 | Orders | 103 | FND-002, FND-012, FND-019, FND-020, FND-022, FND-029, FND-035, SEC-011, SEC-012, SEC-013, SEC-017, SEC-031, SEC-042, WAL-017, PRC-003, PRC-005, PRC-010, PRC-011, PRC-013, PRC-014, PRC-015, PRC-020, PRC-021, FEE-001, FEE-002, FEE-004, FEE-005, FEE-007, FEE-008, FEE-009, FEE-010, FEE-011, FEE-012, FEE-013, FEE-014, FEE-015, FEE-016, FEE-017, FEE-018, FEE-019, FEE-020, FEE-021, FEE-022, FEE-026, FEE-029, FEE-031, CUS-010, ORD-001, ORD-002, ORD-005, ORD-006, ORD-007, ORD-008, ORD-009, ORD-010, ORD-011, ORD-012, ORD-013, ORD-014, ORD-015, ORD-016, ORD-019, ORD-020, ORD-024, ASG-001, ASG-002, ASG-003, ASG-004, ASG-005, ASG-006, ASG-007, ASG-010, ASG-011, ASG-012, ASG-013, ASG-014, ASG-015, ASG-016, ASG-017, OFF-016, DRV-005, DRV-007, DRV-008, DRV-013, DRV-014, DRV-015, DRV-041, DRV-070, DRV-076, HLD-004, HLD-005, HLD-006, HLD-020, REF-022, SET-006, SET-012, MIG-006, RHS-005, RHS-006, RHS-007, RHS-008, RHS-010, RHS-014 |
 | §7.7 | Trips and the legacy scan route | 18 | SEC-011, SEC-035, FEE-013, FEE-015, FEE-021, ORD-024, ASG-005, ASG-006, ASG-008, ASG-009, ASG-012, DRV-001, DRV-002, DRV-003, DRV-004, HLD-002, HLD-008, HLD-019 |
 | §7.8 | Wallet | 23 | FND-012, FND-014, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, WAL-004, WAL-005, WAL-006, WAL-007, WAL-008, WAL-009, WAL-010, WAL-011, WAL-012, WAL-013, WAL-017, WAL-019, WAL-022, WAL-023, WAL-024, SET-002 |
-| §7.9 | Top-ups | 44 | FND-003, FND-004, FND-018, FND-020, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-005, TOP-006, TOP-007, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-026, TOP-028, TOP-029, TOP-030, TOP-032, TOP-033, TOP-034, TOP-035, TOP-039, FEE-024, SET-005, RHS-002, RHS-003 |
+| §7.9 | Top-ups | 47 | FND-003, FND-004, FND-018, FND-020, FND-035, SEC-011, SEC-012, SEC-014, WAL-001, TOP-001, TOP-002, TOP-003, TOP-004, TOP-005, TOP-006, TOP-007, TOP-008, TOP-009, TOP-011, TOP-013, TOP-014, TOP-015, TOP-016, TOP-017, TOP-018, TOP-019, TOP-020, TOP-021, TOP-022, TOP-023, TOP-024, TOP-026, TOP-028, TOP-029, TOP-030, TOP-032, TOP-033, TOP-034, TOP-035, TOP-039, TOP-040, TOP-041, TOP-042, FEE-024, SET-005, RHS-002, RHS-003 |
 | §7.10 | Files | 12 | FND-015, FND-016, FND-017, FND-018, FND-035, SEC-039, TOP-008, TOP-009, TOP-033, EXP-005, EXP-007, EXP-019 |
 | §7.11 | Refills | 17 | FND-044, SEC-011, HLD-020, REF-001, REF-002, REF-003, REF-005, REF-006, REF-007, REF-008, REF-009, REF-010, REF-011, REF-012, REF-032, REF-033, RHS-016 |
 | §7.12 | Expenses | 23 | FND-020, SEC-012, WAL-024, EXP-001, EXP-002, EXP-003, EXP-004, EXP-005, EXP-006, EXP-007, EXP-008, EXP-009, EXP-010, EXP-011, EXP-012, EXP-013, EXP-014, EXP-015, EXP-016, EXP-017, EXP-018, EXP-019, MIG-004 |
@@ -18151,8 +18347,8 @@ Built from each case's "Spec" line.
 | §11.6 | Who sends the link | 30 | SEC-012, OFF-026, CNF-001, CNF-006, CNF-022, CNF-028, CNF-037, CNF-040, CNF-042, CNF-044, CNF-045, CNF-063, MSG-004, MSG-009, MSG-010, MSG-011, MSG-017, MSG-021, MSG-035, MSG-036, MSG-037, MSG-038, MSG-039, MSG-040, MSG-042, MSG-043, MIG-024, RHS-001, RHS-012, RHS-014 |
 | §11.7 | Customer contacts and who answered | 33 | SEC-012, SEC-013, CUS-013, CUS-015, CUS-016, CUS-017, CUS-018, CUS-019, OFF-026, OFF-027, CNF-025, CNF-028, CNF-039, CNF-044, CNF-051, CNF-052, CNF-053, CNF-054, CNF-055, CNF-056, CNF-057, CNF-058, CNF-060, CNF-061, CNF-062, CNF-063, CAS-021, MSG-011, MSG-041, MIG-025, RHS-004, RHS-012, RHS-014 |
 | §11.8 | Cylinder identity | 39 | FND-001, FND-046, SEC-012, DRV-032, DRV-034, HLD-004, HLD-007, CYL-001, CYL-002, CYL-003, CYL-004, CYL-005, CYL-006, CYL-007, CYL-008, CYL-009, CYL-010, CYL-011, CYL-012, CYL-013, CYL-014, CYL-015, CYL-016, CYL-017, CYL-018, CYL-019, STR-001, STR-012, REF-014, DAY-001, DAY-007, DAY-019, DAY-020, DAY-028, SET-007, SET-012, SET-015, MIG-022, RHS-001 |
-| §11.9 | Attachments can be added later | 18 | SEC-012, SEC-027, SEC-039, TOP-002, TOP-008, TOP-026, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, EXP-019, OFF-002, RHS-001, RHS-002 |
-| Appendix A | Compatibility for the installed APKs | 29 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, SEC-040, WAL-019, TOP-026, TOP-035, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, DRV-073, REF-002, REF-024 |
+| §11.9 | Attachments can be added later | 19 | SEC-012, SEC-027, SEC-039, TOP-002, TOP-008, TOP-026, TOP-032, TOP-033, TOP-034, TOP-035, TOP-036, TOP-037, TOP-038, TOP-039, TOP-040, EXP-019, OFF-002, RHS-001, RHS-002 |
+| Appendix A | Compatibility for the installed APKs | 30 | FND-008, FND-010, FND-012, FND-044, SEC-001, SEC-002, SEC-004, SEC-006, SEC-008, SEC-015, SEC-020, SEC-025, SEC-031, SEC-035, SEC-040, WAL-019, TOP-026, TOP-035, TOP-041, PRC-014, ORD-009, ORD-014, ORD-016, ASG-008, DRV-023, DRV-024, DRV-049, DRV-073, REF-002, REF-024 |
 | Appendix B | Audit actions | 72 | FND-002, FND-004, FND-014, SEC-003, SEC-005, SEC-010, SEC-022, SEC-023, SEC-026, SEC-027, WAL-004, WAL-010, TOP-002, TOP-015, TOP-021, PRC-002, PRC-005, FEE-001, FEE-009, FEE-011, FEE-022, CUS-013, ORD-001, ORD-012, ORD-013, ORD-015, EXP-002, EXP-003, EXP-005, EXP-008, EXP-009, OFF-006, OFF-008, OFF-011, OFF-014, OFF-015, OFF-016, OFF-017, OFF-027, DRV-007, DRV-032, DRV-039, DRV-040, HLD-004, HLD-016, HLD-027, CYL-002, CYL-007, CNF-021, CNF-022, CNF-039, CNF-056, CNF-060, CAS-002, CAS-005, CAS-007, MSG-010, MSG-011, REF-003, REF-007, REF-020, REF-023, DAY-008, DAY-009, DAY-013, DAY-014, SET-001, SET-005, SET-007, SET-009, MIG-003, MIG-005 |
 
 ## Spec questions and how they were settled
@@ -18186,7 +18382,7 @@ None: every question was settled.
 
 ### Top-ups
 
-- **G02-01.** TOPUP_ACCOUNT_NOT_CONFIGURED is stated only for GET /payments/topup-info (API_CONTRACT §7.9), not for POST /payments/topup-requests or the legacy POST /payments/topup. **Settled:** While topup.account is null, GET /payments/topup-info, POST /payments/topup-requests and the legacy POST /payments/topup all answer 503 TOPUP_ACCOUNT_NOT_CONFIGURED. On the two request routes it is rule 1: the body schema and the Idempotency-Key lookup (§4.2) run first, then the account, then the distributor's status (G01-03), then the amount, cap, pending and file rules; a refused request writes nothing. Approve and reject don't check the account. This edit replaces the whole topup-requests rules list once, for G01-02, G01-03 and this gap together.
+- **G02-01.** TOPUP_ACCOUNT_NOT_CONFIGURED is stated only for GET /payments/topup-info (API_CONTRACT §7.9), not for POST /payments/topup-requests or the legacy POST /payments/topup. **Settled:** While topup.account is null, GET /payments/topup-info, POST /payments/topup-requests and the legacy POST /payments/topup all answer 503 TOPUP_ACCOUNT_NOT_CONFIGURED. On the two request routes it is rule 1: the body schema and the Idempotency-Key lookup (§4.2) run first, then the account, then the distributor's status (G01-03), then the amount, cap, pending and file rules; a refused request writes nothing. Approve and reject don't check the account. This edit replaces the whole topup-requests rules list once, for G01-02, G01-03 and this gap together. **Superseded 2026-12-12 (the owner: no bank details):** top-ups need no company account. topup-info answers account: null, the request routes no longer check it, and TOPUP_ACCOUNT_NOT_CONFIGURED is no longer sent (API_CONTRACT §7.9; TOP-001, TOP-040, TOP-041).
 - **G02-02.** Approve rules (API_CONTRACT §7.9): 'bankTime can't be in the future' has no clock-skew allowance; the 3-40 character reference limit is presumably applied after normalisation; whether the q search matches normalised references is not stated. **Settled:** (1) bankTime is refused with 400 TOPUP_BANK_TIME_IN_FUTURE only when it is more than 5 minutes after the server clock (bankTime > now + 5 min), to absorb clock differences; there is no lower bound (the drawer only warns when it is over 24 hours before the request). (2) As built in shared-validation: the trimmed reference is at most 100 characters and its normalised key (upper-case, A–Z and 0–9 only) must be 3–40 characters, else 400 TOPUP_BANK_REFERENCE_REQUIRED; bank_reference keeps the trimmed text as typed and bank_reference_key the key. (3) q on GET /admin/topups (1–100 characters) matches, case-insensitively, part of the distributor's business name, the payer name or the transaction ID; or the request's short code exactly, in any letter case (AG-T031); or, when q normalises to 3 or more characters, part of bank_reference_key, so 'ft 7781' finds 'FT-7781-4402'.
 - **G02-03.** API_CONTRACT §7.9 does not say what a repeated reject returns; §4.3 (200 with X-Already-Applied) is assumed. **Settled:** POST /payments/:id/reject answers 200 { payment: PaymentDto }. A reject of a request that is already REJECTED answers 200 with X-Already-Applied: true and the stored request unchanged (the first reason and note stay, whatever the repeat sends), writing no new audit row. A reject of an approved (SUCCESS) request answers 409 TOPUP_NOT_PENDING {status, reviewedBy, reviewedAt}, and an approve of a REJECTED request answers the same 409 with status 'REJECTED' (approve rule 1).
 - **G02-04.** Legacy POST /payments/:id/verify {approve:false} rejects with reason OTHER (API_CONTRACT §7.9), but OTHER requires a note (§1.5); the note stored is not specified. **Settled:** The legacy POST /payments/:id/verify {approve: false} rejects a PENDING request with reasonCode OTHER and the fixed note "Call the office for the reason." (what the distributor reads under "The office couldn't approve it."), writes topup.reject with the reason "Rejected through the legacy verify route", and answers like reject (200; a repeat 200 with X-Already-Applied). {approve: true} stays 400 TOPUP_BANK_REFERENCE_REQUIRED. No screen calls this route once Inc 1 ships, because the new website replaces the old one.
@@ -18331,7 +18527,7 @@ None: every question was settled.
 ### Settings, switches and jobs
 
 - **G12-01.** Settings cache: API_CONTRACT §5.2 caches SettingsService.get for 30 s, but UX_ADMIN §2.8 says changes 'apply right away', and the docs don't say whether set() clears the cache. The catalogue is split: WAL-004, ORD-002, ORD-011, DRV-033 and DRV-039 wait 30 s, while FND-002, FEE-022, TOP-003, TOP-005, TOP-006 and TOP-018 assume set() clears it. Decide and state it. **Settled:** SettingsService.get keeps its 30-second in-process cache, and set() — as built — clears that process's cache when its transaction commits. Because the pilot runs one API instance (ADR-23), a change saved over PATCH /settings applies to the very next request; a change made by the settings CLI, which runs as another process, reaches the API within 30 seconds. Phones re-read GET /app/config at most every 5 minutes (UX_MOBILE §3.6), so what a phone shows can lag by up to 5 minutes while the server's own checks don't; tests never wait for the cache after a PATCH /settings.
-- **G12-02.** Training flag: API_CONTRACT §6 doesn't say which APP_ENV values make PublicAppConfig.training and topup-info.training true. FND-001 and TOP-001 expect false on APP_ENV=test, while MIG-013 and RHS-002 expect the shop app's 'TRAINING · test money only' strip on the test server. UX_MOBILE §2.2 drives EnvBanner from appConfig.environment, while S4 ties the banner to training=true. **Settled:** As built, PublicAppConfig.environment is APP_ENV, and training — in GET /app/config and in GET /payments/topup-info — is true only when APP_ENV is training. Neither app's environment strip reads training: the shop and driver EnvBanner follows appConfig.environment, falling back to EXPO_PUBLIC_ENV until the config loads (training → "Training · test money only"; development, test and staging → "Test server · test money only"; production → none), as UX_MOBILE §2.2 already says, and the website's EnvBadge keeps UX_ADMIN §2.10. S4 shows whatever account topup.account holds on each server. (Words updated by the simple-UX pass, 2026-10-23.)
+- **G12-02.** Training flag: API_CONTRACT §6 doesn't say which APP_ENV values make PublicAppConfig.training and topup-info.training true. FND-001 and TOP-001 expect false on APP_ENV=test, while MIG-013 and RHS-002 expect the shop app's 'TRAINING · test money only' strip on the test server. UX_MOBILE §2.2 drives EnvBanner from appConfig.environment, while S4 ties the banner to training=true. **Settled:** As built, PublicAppConfig.environment is APP_ENV, and training — in GET /app/config and in GET /payments/topup-info — is true only when APP_ENV is training. Neither app's environment strip reads training: the shop and driver EnvBanner follows appConfig.environment, falling back to EXPO_PUBLIC_ENV until the config loads (training → "Training · test money only"; development, test and staging → "Test server · test money only"; production → none), as UX_MOBILE §2.2 already says, and the website's EnvBadge keeps UX_ADMIN §2.10. S4 shows whatever account topup.account holds on each server, or, with none (2026-12-12), the line "Pay the office in the usual way." (Words updated by the simple-UX pass, 2026-10-23.)
 - **G12-03.** Business date in SQL: DATA_MODEL §5.4 hard-codes 'Asia/Karachi' and '3 hours', while day.timezone and day.cutoffLocalTime are editable (API_CONTRACT §6; UX_ADMIN §4.4 offers 00:00–06:00). The database and the apps would disagree after a change, and the setting's value is typed only as 'string'. **Settled:** Business-date SQL never writes the zone or the cut-off as literals: a query for one business day filters ts >= start AND ts \< end with the bounds from businessDayRange(date, { timezone, cutoffLocalTime }) (shared-utils, as built; start inclusive, end exclusive), and a query that groups by business date uses ((ts AT TIME ZONE 'UTC') AT TIME ZONE \$tz - \$cutoff::interval)::date, with \$tz = day.timezone and \$cutoff = day.cutoffLocalTime read from SettingsService. The settings are typed as built: day.timezone is an IANA zone name that Intl accepts (at most 64 characters) and day.cutoffLocalTime a local "HH:mm" from 00:00 to 23:59 (the website offers whole hours 00:00–06:00). As ADR-21 says, change them only between business days with no day-end OPEN or SUBMITTED — an ops rule the API doesn't enforce — because stored dates never move while "today" counts and reports regroup at once.
 - **G12-04.** ADR-21 says every cron passes timeZone 'Asia/Karachi'. API_CONTRACT §8.5 gives no schedule for housekeeping, and §9.9 lists confirmation-expiry with no time zone (harmless for \*/15, but unstated). **Settled:** Every @Cron passes { timeZone: 'Asia/Karachi' } literally, including the \*/15 confirmation-expiry, where it changes nothing. The schedules are wallet-nightly-check '30 3 \* \* \*', housekeeping '0 3 \* \* \*' (03:00 Karachi; HOUSEKEEPING_CRON may change the expression, never the zone), day-cutoff-van-check '0 3 \* \* \*' and confirmation-expiry '\*/15 \* \* \* \*' (both Inc 2), plus G09-10's day-close-open (Inc 3). Job times are fixed in code and don't follow day.timezone or day.cutoffLocalTime, as ADR-21 now says.
 - **G12-05.** The nightly wallet check (API_CONTRACT §8.5; ADR-23, no job-run table) leaves no visible record of a clean run, so 'clean' can't be told apart from 'didn't run' without the server log. **Settled:** Every run of wallet-nightly-check, clean or not, writes one audit row wallet.check: actor SYSTEM with label job:wallet-check, resourceType 'job', resourceId null, and diff { checked, mismatches, distributorIds } (the ids of the mismatching wallets), in the same run after any WALLET_CHECK_MISMATCH alerts. It is the visible record that the job ran, shown in Activity as "Nightly wallet check: {{checked}} wallets checked, all match" or "Nightly wallet check: {{mismatches}} of {{checked}} wallets don't match their history". It is an audit row, not the job-run table ADR-23 rules out (ADR-23 and README already say so), and the live integrity check on the wallet page writes nothing.

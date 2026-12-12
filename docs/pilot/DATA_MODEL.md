@@ -45,7 +45,7 @@ Facts the test confirmed, which still apply:
    - deploy.sh applies the schema before it restarts the app, so the previous release briefly runs against the new schema (seconds on AWS; on Railway the previous deployment keeps serving until the new one passes its healthcheck).
    - New columns are therefore nullable or defaulted. `NOT NULL`, renames and drops ship one release later.
    - This keeps the previous release starting and writing, not reading everything the new one writes. From inc1a on, the previous code can't read rows that the migration or the new code write: a NULL `provider_txn_id` or `actor_user_id`, a NULL expense category, or new enum values such as `REJECTED` and `CREDIT_ORDER_REVERSAL`. Its lists answer 500. So rolling back past a migration is a forward fix or a restore of the pre-deploy snapshot (§2.6), never just the previous image.
-7. **Order progress lives in `OrderStatus` plus timestamps:** `assigned_at`, `load_started_at`, `on_the_way_at`, `delivered_at`, `failed_at`, `cancelled_at`. Money lives in `orders.fee_status`. There is no second progress enum. The UI "stage" is derived (API_CONTRACT §1.4).
+7. **Order progress lives in `OrderStatus` plus timestamps:** `assigned_at`, `load_started_at`, `on_the_way_at`, `delivered_at`, `failed_at`, `cancelled_at`. Money lives in `orders.fee_status`. There is no second progress enum. The UI "stage" is derived (API_CONTRACT §1.4). [2026-12-12] `assigned_at` also starts the shop's "Your drivers" window (API_CONTRACT §7.3).
 8. **Names** keep the existing `snake_case` `@map` style. Give constraints explicit names when Prisma's 63-character limit would make two collide.
 
 ---

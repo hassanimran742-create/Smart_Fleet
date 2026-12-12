@@ -326,7 +326,7 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the website spec W01–W49, with the lea
 **Review drawer** (`lg`, 640 px; two columns from about 600 px of drawer width, else one, the left part first)
 - **Header:** "{{distributor}} · {{amount}}" with the chip "To check"; "AG-T031 · sent 4:12 pm · waiting 12 min".
 - **Left, "From Ahmed Gas"** (KeyValueList, stacked): Amount (20 px bold), Paid from, Paid with, Transaction ID (code font, with a copy icon), Screenshot (a thumbnail that opens ProofViewer, or "—").
-- **Right, "In the company bank app":** the line "Never copy from the screenshot or WhatsApp."; the account line "{{accountTitle}} · {{bankName}} · ending {{last4}}" (or "The company account isn't set. Ask the tech team."); then the four fields in the bank app's order:
+- **Right, "In the company bank app":** the line "Never copy from the screenshot or WhatsApp."; the account line "{{accountTitle}} · {{bankName}} · ending {{last4}}", only while a company account is set ([2026-12-12] no account is normal: shops are shown no bank account and pay the office in the usual way, so the drawer then shows no line and no warning; before, "The company account isn't set. Ask the tech team."); then the four fields in the bank app's order:
   - **Bank reference** (code font, required, the first focus): "Each reference can be used once.";
   - **Amount** (MoneyInput, required, **not prefilled**: the office types what the bank shows);
   - **Date**: DateChips Today · Yesterday · Pick date, **no default** (one deliberate tap);
@@ -559,7 +559,7 @@ Rebuilt to UX_PRINCIPLES on 2026-10-23 (the website spec W01–W49, with the lea
 | Support | Office phone (`support.phone`) / Office WhatsApp | PhoneInput (+92 fixed; empty allowed; "Enter a number like 300 1234567.") | "The apps call this for “Call office”. Empty hides it." / "The apps open this in WhatsApp." |
 | | Office hours (`support.hours`) | TextInput, placeholder "For example 9am–9pm" | "Shown next to the office phone." |
 | | Top-up checking hours (`topup.checkingHours`) | From / To time boxes | "Distributors see these hours in the app." |
-| Company account | Account name · Bank · IBAN [Copy IBAN] | read-only | "Only the tech team changes this, on the owner's request." |
+| Company account | Account name · Bank · IBAN [Copy IBAN]; [2026-12-12] while none is set, the plain line "Shops see no bank account. They send a screenshot of their payment." (no warning; the meta line shows when it was last changed) | read-only | "Only the tech team changes this, on the owner's request." |
 | Tech team | [launch] Shop app place search (`places.search.enabled`) | Switch | "Uses OpenStreetMap. Switch off only if they ask us to." Off hides the place search in the shop app at once, without an app update |
 | | Lowest driver app version · Lowest distributor app version | version box, placeholder "For example 1.2.0" | "Older apps must update. Change only when the tech team asks." |
 

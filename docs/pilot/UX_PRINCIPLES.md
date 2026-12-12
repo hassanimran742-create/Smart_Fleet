@@ -280,7 +280,7 @@ Buttons keep their verbs: the driver's "Could not deliver" and the office's "Cou
 | [b1208] a number of a staff login | Staff number | Staff number | Staff number | — |
 | [b1208] an undone delivery | — | Undo | Delivery undone | — |
 | [b1208] a cylinder | its label, "FAS 240225" | its label | its label | (never: no number, label or serial) |
-| [launch] the drivers out with the shop's cylinders | Your drivers (the Home row, S23) | — | — | — |
+| [launch] the drivers with the shop's work (its orders from the assignment, its refills on the road) | Your drivers (the Home row, S23) | — | — | — |
 
 Why "Unload": "Hand over", "Take back" and "Hand back" look alike at a glance. Load and Unload pair at the store, Deliver and Take back at the customer, and the error texts already say "Unload at the store".
 

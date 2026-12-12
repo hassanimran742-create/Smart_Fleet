@@ -317,7 +317,7 @@ Also in `ui/` and `hooks/`: `useNoConnection()` (true while the OfflineBanner sh
   - The English `errors` resource **is** `ERROR_MESSAGE_EN` from shared-types, plus the three `ClientErrorCode` texts.
 - **`errorAction(code)`** picks the extra button:
   - ADD_MONEY for `WALLET_INSUFFICIENT_BALANCE`;
-  - CALL_OFFICE for `*_NO_STORE`, `AUTH_ACCOUNT_NOT_ACTIVE`, `DISTRIBUTOR_NOT_ACTIVE`, `AUTH_ROLE_LOCKED`, `TOPUP_ACCOUNT_NOT_CONFIGURED`, `ORDER_HANDOVER_STARTED`, `SCAN_NOT_ON_YOUR_VAN` and `SCAN_CYLINDER_BLOCKED`;
+  - CALL_OFFICE for `*_NO_STORE`, `AUTH_ACCOUNT_NOT_ACTIVE`, `DISTRIBUTOR_NOT_ACTIVE`, `AUTH_ROLE_LOCKED`, `TOPUP_ACCOUNT_NOT_CONFIGURED`, `ORDER_HANDOVER_STARTED`, `SCAN_NOT_ON_YOUR_VAN` and `SCAN_CYLINDER_BLOCKED`; (`TOPUP_ACCOUNT_NOT_CONFIGURED` is no longer sent since 2026-12-12; the app keeps it for a server from before then)
   - SIGN_IN for `AUTH_*` 401s;
   - UPDATE_APP for `APP_UPDATE_REQUIRED`;
   - RETRY for anything retryable.
@@ -570,17 +570,22 @@ Active orders
   - Footer "Next", always enabled: with nothing chosen it shows "Pick an amount." under the chips; "Other amount" with nothing typed shows the minimum under the field; a chip over the cap shows its error under the chips.
 - **Prefill:** opened from an order short of money, the larger of the minimum and the shortfall rounded up to Rs 100; from "Tell us again" (S6), the request's amount. A prefill equal to a chip selects the chip, otherwise "Other amount" with the field filled.
 - **Errors:** `topup.amount.tooLow` "The minimum is {{min}}"; `topup.amount.tooHigh` "Up to {{max}} per top-up. Send two for more."
-- **States:** a skeleton while the info loads (the chips can come from `config.topup` offline). `TOPUP_ACCOUNT_NOT_CONFIGURED`: an ErrorBanner ("Top-ups aren't open yet. Call the office.") with "Call office", and Next is blocked.
+- **States:** a skeleton while the info loads (the chips can come from `config.topup` offline). [2026-12-12] The server no longer sends `TOPUP_ACCOUNT_NOT_CONFIGURED` (no company account is needed). Only a server from before then sends it: an ErrorBanner ("Top-ups aren't open yet. Call the office.") with "Call office", and Next is blocked.
 
 ### S4 Add money: How to pay (`TopupHowToPayScreen.tsx`)
 - **Layout**
   - StepHeader "Step 2 of 3", titled **"Pay Rs 5,000"**, with a 48 dp copy icon button beside it (screen readers "Copy amount"; toast "Copied").
-  - SegmentedControl "Easypaisa" | "Bank app", prefilled from the last top-up's channel (`qk.topups.mine`), else Easypaisa. It is the channel sent on S5.
-  - Account card, no labels: the account name in bold, then "Check this name before sending." (`warningText`, `warn` icon), the bank, the IBAN in mono grouped by 4, and "Copy IBAN" (toast "Copied").
-  - **One path line** instead of numbered steps, with `chevron` icons that flip right-to-left: Easypaisa "Bank Transfer › {{bank}} › Paste IBAN"; Bank app "Transfer › Paste IBAN".
-  - The caption "We never send account numbers on WhatsApp."
-  - Footer **"I've paid"**, enabled once the account has loaded.
-- **States:** a skeleton card; with nothing saved and no connection, "Nothing saved yet." (the account is never shown from storage); `TOPUP_ACCOUNT_NOT_CONFIGURED` with "Call office". On a test server the account card shows the dummy account under the EnvBanner.
+  - SegmentedControl "Easypaisa" | "Bank app", prefilled from the last top-up's channel (`qk.topups.mine`), else Easypaisa. It is the channel sent on S5, so the office knows where to look. Shown with or without a company account.
+  - **With a company account** (`account` in `GET /payments/topup-info`), as before:
+    - the account card, no labels: the account name in bold, then "Check this name before sending." (`warningText`, `warn` icon), the bank, the IBAN in mono grouped by 4, and "Copy IBAN" (toast "Copied");
+    - **one path line** instead of numbered steps, with `chevron` icons that flip right-to-left: Easypaisa "Bank Transfer › {{bank}} › Paste IBAN"; Bank app "Transfer › Paste IBAN";
+    - the caption "We never send account numbers on WhatsApp." (an anti-fraud line), only here.
+  - **[2026-12-12] Without one** (`account: null`; the owner shows no bank details), in place of the card and the path:
+    - the one line **"Pay the office in the usual way."** (bodyStrong);
+    - while the office has a phone, a secondary **"Call office"** button, not full width, with the `call` icon, which opens the dialler. The phone is `support.phone` from the app config, else the one kept from the last good answer (`useOfficeContact`, as every "Call office");
+    - no WhatsApp caption: without a company account the office may share payment details on WhatsApp (its help number), so "We never send account numbers on WhatsApp." could be untrue (the lead, 2026-12-12).
+  - Footer **"I've paid"**, enabled once `GET /payments/topup-info` has answered, with or without an account.
+- **States:** a skeleton card; with nothing saved and no connection, "Nothing saved yet." (the account is never shown from storage). On a test server S4 shows whatever account the CLI set there (a dummy) under the EnvBanner, or the one line when none is set. A server from before 2026-12-12 that still sends `TOPUP_ACCOUNT_NOT_CONFIGURED` is stopped on S3, so S4 never meets it.
 - **Copy**
 
   | Key | Text |
@@ -590,7 +595,8 @@ Active orders
   | `topup.howToPay.checkName` | Check this name before sending. |
   | `topup.howToPay.copyIban` / `.copyAmount` / `.copied` | Copy IBAN / Copy amount (the icon's label) / Copied |
   | `topup.howToPay.ep.transfer` / `.ep.bank` / `.app.transfer` / `.pasteIban` | Bank Transfer / {{bank}} / Transfer / Paste IBAN |
-  | `topup.howToPay.noWhatsApp` | We never send account numbers on WhatsApp. |
+  | `topup.howToPay.usualWay` | Pay the office in the usual way. (2026-12-12, without a company account; the button after it is `common.actions.callOffice`, "Call office") |
+  | `topup.howToPay.noWhatsApp` | We never send account numbers on WhatsApp. (only with a company account) |
   | `topup.howToPay.paid` | I've paid |
 
 ### S5 Add money: Tell us you paid (`TopupTellUsScreen.tsx`)
@@ -603,7 +609,7 @@ Active orders
   - Footer: the error line, then "Send for checking" ("Sending…"), with the screen's idempotency key. It is enabled whenever no upload is running; an empty name is checked on press and shows "Write the name on the account." on the field.
 - **API:** `POST /payments/topup-requests { amountPaisa, payerName, payerChannel, transactionId?, proofFileId? }`. The key's deps are `[amountPaisa, name, channel]`, so a retry always reuses it.
 - **On success:** `replace('TopupStatus', {id})`, so Back doesn't return to the form, and the toast "Sent for checking".
-- **Errors** (the footer line): no answer "Not sent. Tap again. It won't be sent twice." (`topup.tellUs.notSent`), entries kept; `TOPUP_ACCOUNT_NOT_CONFIGURED` and `DISTRIBUTOR_NOT_ACTIVE` with a ghost "Call office"; `TOPUP_TOO_MANY_PENDING`, `TOPUP_WOULD_EXCEED_CAP`, the amount limits, `FILE_NOT_FOUND`; `VALIDATION_FAILED` at the fields ("Use letters, numbers and dashes only." for the transaction ID).
+- **Errors** (the footer line): no answer "Not sent. Tap again. It won't be sent twice." (`topup.tellUs.notSent`), entries kept; `DISTRIBUTOR_NOT_ACTIVE` (and, from a server before 2026-12-12, `TOPUP_ACCOUNT_NOT_CONFIGURED`) with a ghost "Call office"; `TOPUP_TOO_MANY_PENDING`, `TOPUP_WOULD_EXCEED_CAP`, the amount limits, `FILE_NOT_FOUND`; `VALIDATION_FAILED` at the fields ("Use letters, numbers and dashes only." for the transaction ID).
 
 ### S6 Add money: Status (`TopupStatusScreen.tsx`)
 - **Layout:** header "Top-up AG-T005" (the code shows once). The big amount (`creditedPaisa` once added), the `topup` chip, then by stage:
@@ -744,7 +750,7 @@ The live socket is removed.
   - **Active orders:** the Timeline "Placed · {{fee}} paid" → "Driver assigned" → "Loading" → "On the way" → "Delivered", each with its time.
   - **Finished orders** show one status line instead: Delivered "Today, 11:02 am"; Cancelled "Today, 10:30 am · Customer cancelled"; Not delivered (red) "Today, 11:40 am · Customer not home" (`orders.detail.statusLine` "{{when}} · {{reason}}"). A ghost **"All steps"** opens the Timeline in place; a cancelled order's Timeline ends with the neutral `stopped` marker.
   - **One facts card:** the customer "Sana · 0300 1234567" with a 48 dp call button (screen readers "Call {{name}}") and the address (no zone); while active with a trip, the driver "Kashif · Van LEA-101"; the cylinders "Deliver 2 × 11.8 kg · take back 2"; and the cost: "Delivery cost" with the fee chip (one amount, no parts), or, for a cancelled order whose cost was kept, "No refund. Delivery had started.".
-  - While ON_THE_WAY and a driver position exists: "Where the driver is", a small map (polls `/orders/:id/tracking` every 20 seconds). [launch] The position follows the shop's drivers rule (§7.3 S23; API_CONTRACT §7.6): none from before loading, and none while, or in the 2 minutes after, the driver works for another shop, so the card and "Your drivers" always agree.
+  - While ON_THE_WAY and a driver position exists: "Where the driver is", a small map (polls `/orders/:id/tracking` every 20 seconds). [launch] The position follows the shop's drivers rule (§7.3 S23; API_CONTRACT §7.6): none from before the office's assignment, and none while, or in the 2 minutes after, the driver works for another shop, so the card and "Your drivers" always agree. (From 2026-12-12 the server also answers at DRIVER_ASSIGNED and LOADING; the card itself still shows only while ON_THE_WAY.)
   - **Cancel** (only while `cancel.allowed`): a full-width **`dangerOutline`** button at the end of the content, never in the footer: "Cancel order" while a refund is due, "Cancel · no refund" when `noRefundReason = DELIVERY_STARTED`.
   - **Footer:** "Call driver" while a driver is assigned and the order is active; otherwise no footer (the screen only shows; the header arrow leaves). From Inc 2 a delivered order's footer belongs to the customer-answer card (§7.3).
 - **Cancel sheet** (ConfirmSheet, §2.2 #19), its words from `order.cancel`:
@@ -892,6 +898,7 @@ Designed to the rulebook on 2026-10-23 (the driver spec's R-SP and R2–R10, and
   - optionally `@sentry/react-native`.
   - [launch] Done in the 1.0.0 APKs: the names "Smart Fleet Shop" and "Smart Fleet Driver" replace "LPG Management", with new Android ids `com.smartfleetpk.shop` and `com.smartfleetpk.driver` (app.config.ts).
   - [launch] Both 1.0.0 APKs remove expo-image-picker's crop screen (`com.canhub.cropper.CropImageActivity`, which the cropper library declares exported with no permission, so any app could open it): the apps never crop (they never pass `allowsEditing`), and app.config.ts writes it with `tools:node="remove"` (TEST_CASES SEC-041).
+  - [launch] From 1.2.0, both APKs refuse plain http on every Android they install on: app.config.ts writes `android:usesCleartextTraffic="false"` on `<application>` for production and staging builds (Android 9 and newer refuse plain http anyway; 8.0 and 8.1 only with it). The apps call only https addresses. Development builds keep the template's manifest, so Metro still reaches a debug build over http. The build box fails an APK without the attribute, or with a `networkSecurityConfig`, which Android 7.0 and newer would read instead (TEST_CASES SEC-043).
 - **Rollout:** an install day for every pilot phone. Then the office raises `app.minVersion.*`.
 - **Fallback:** JS detects the sound module and falls back to vibration only.
 - **Until it ships** (the Inc 2/3 screens, 2026-10-25, update over the air onto 0.1.0): vibration only, no push token (registration fails quietly, R8), and the day-end sheet goes through the folder fallback of §8.3. No new native module was added.
@@ -1134,7 +1141,7 @@ interface ScanPanelProps {
   - **Another person nobody saved** (no name; the server credits an answer from a number that is no longer the customer's to such a person, SRV-5): the S14 card reads "Confirmed by other person: 0300 1234567" (`confirm.by.OTHER_UNNAMED`), never an empty name; the S15 row says "Other person" (`stages.byOther`) in place of "Other person: Ali".
   - **S13 Receive** shares the scan panel's fixes (§7.1): the leave question counts the scan being sent, and "Which maker?" no longer asks twice.
 
-**[launch] S23 Your drivers** (`screens/distributor/drivers/DriversScreen.tsx`, route `Drivers`, with the pure `drivers/driversModel.ts` and `hooks/useNow.ts`; `GET /distributor/drivers`, API_CONTRACT §7.3; DECISIONS ADR-29). The owner, 2026-12-11: "The shop app should see the drivers on map like live location where shop's drivers are." Drivers belong to no shop (the office gives each order to any driver), so a shop sees a driver only while he carries its cylinders: its order from "Done loading" until it is delivered, not delivered or cancelled, and its refill from "Leave store" until the store receives a cylinder back (12 hours at most; a refill 2 hours after its last fill). His position shows only when his phone reported it in the last 3 minutes, after this shop's work on his van began, and while he does no other shop's work nor did in the last 2 minutes; otherwise he stays listed with "No location right now". Never another shop's work, never a history.
+**[launch] S23 Your drivers** (`screens/distributor/drivers/DriversScreen.tsx`, route `Drivers`, with the pure `drivers/driversModel.ts` and `hooks/useNow.ts`; `GET /distributor/drivers`, API_CONTRACT §7.3; DECISIONS ADR-29). The owner, 2026-12-11: "The shop app should see the drivers on map like live location where shop's drivers are." Drivers belong to no shop (the office gives each order to any driver), so a shop sees a driver only while they have its work: its order from the office's assignment (the owner, 2026-12-12; before, from "Done loading") until it is delivered, not delivered or cancelled, moved to another driver or sent back to "needs driver", and its refill from "Leave store" until the store receives a cylinder back (12 hours at most: an order from the later of its assignment and leaving the store, a refill from its first pickup; a refill 2 hours after its last fill). Their position shows only when their phone reported it in the last 3 minutes, not from before that work began, and while they do no other shop's work nor did in the last 2 minutes; otherwise they stay listed with "No location right now". Never another shop's work, never a history.
 ```
 [<- Your drivers                                ]
 +-----------------------------------------------+
@@ -1148,15 +1155,17 @@ Updated just now
     About 2 km from Sana
     AG-0143 · On the way to Bilal             >
     About 5 km from Bilal
+    AG-0144 · Usman · Driver assigned         >
+    About 1 km from Usman
 -----------------------------------------------
 Imran                                     (call)
 No location right now
     Refill AG-R007 · At the station           >
 ```
 - **Layout:** `Screen scroll={false}`. In an APK with the Google Maps key, the 240 dp map card is fixed at the top (never inside the list, so its drags never fight scrolling or pull-to-refresh), then the list with its own pull-to-refresh. Without the key (SF_NO_MAP=1, like the 1.0.x APKs) the same list, with no map card and no map button, and no map code runs (`MAPS_ENABLED`, `components/AppMap.tsx`). About two drivers stay in view under the map at 360 × 640 dp.
-- **A driver** (one block; a divider between blocks): his name in bold and, under it in grey, how fresh his location is: "Updated just now" under a minute, then "Updated 2 min ago", or "No location right now". At the end, the 48 dp round buttons "Show Kashif on the map" (`map`; map build only, while his pin shows: the map follows him) and "Call Kashif" (`call`, the dialler). Screen readers hear the header as one element, "Kashif, Updated 1 min ago", and each button apart. The header itself isn't pressable, so no row is a dead tap.
-- **His rows**, indented under him, orders first, then refills, in the server's order: "AG-0142 · On the way to Sana" or "Refill AG-R007 · At the station", with a chevron; under each, while his location shows, "About 2 km from Sana" (to the order's delivery spot) or "About 5 km from your store" (a refill), and "Under 1 km from …" below 1000 m. A tap opens the order (S11) or the refill (S18). The stage words are the chips'; another order stage would read "AG-0142 · Sana · Loading", and a stage this build doesn't know "… · Updating…", so a server that lists more stages one day reads right in this APK.
-- **The map** (Maps-key build only): a blue pin per driver whose location shows (a tap opens a callout with his name and first row, and doesn't move the map) and the orange "Your store" pin (green stays the order card's delivery spot). The camera fits the store and every pin and follows them as they move; once the person drags or zooms, nothing moves by itself until **Show all** (secondary, over the map's bottom-end corner) brings the fit back. A driver's map button zooms on him (the order card's zoom) and follows him until his pin goes. No Google Maps buttons and no "open in Google Maps": the position never goes to another app. [launch review] No zoom buttons either (Google reports their moves as its own, so the camera would undo them, and "Show all" sits in their corner): pinch or double-tap to zoom. The camera moves only once the map is ready (the map drops a move sent before), so a fresher answer that arrives while it loads still moves it. The map is one element for screen readers, "Map of your drivers and your store"; the list carries every fact. It shows whenever someone is listed, even with no pin (then only the store's).
+- **A driver** (one block; a divider between blocks): their name in bold and, under it in grey, how fresh their location is: "Updated just now" under a minute, then "Updated 2 min ago", or "No location right now". At the end, the 48 dp round buttons "Show Kashif on the map" (`map`; map build only, while their pin shows: the map follows them) and "Call Kashif" (`call`, the dialler). Screen readers hear the header as one element, "Kashif, Updated 1 min ago", and each button apart. The header itself isn't pressable, so no row is a dead tap.
+- **Their rows**, indented under them, orders first, then refills, in the server's order: "AG-0142 · On the way to Sana" or "Refill AG-R007 · At the station", with a chevron; under each, while their location shows, "About 2 km from Sana" (to the order's delivery spot) or "About 5 km from your store" (a refill), and "Under 1 km from …" below 1000 m. A tap opens the order (S11) or the refill (S18). The stage words are the chips': an order not yet on the way reads "AG-0142 · Sana · Driver assigned" or "AG-0142 · Sana · Loading" (the server lists an order from the office's assignment since 2026-12-12; the 1.1.0 APK already reads these), and a stage this build doesn't know "… · Updating…". Orders on the way come first.
+- **The map** (Maps-key build only): a blue pin per driver whose location shows (a tap opens a callout with their name and first row, and doesn't move the map) and the orange "Your store" pin (green stays the order card's delivery spot). The camera fits the store and every pin and follows them as they move; once the person drags or zooms, nothing moves by itself until **Show all** (secondary, over the map's bottom-end corner) brings the fit back. A driver's map button zooms on them (the order card's zoom) and follows them until their pin goes. No Google Maps buttons and no "open in Google Maps": the position never goes to another app. [launch review] No zoom buttons either (Google reports their moves as its own, so the camera would undo them, and "Show all" sits in their corner): pinch or double-tap to zoom. The camera moves only once the map is ready (the map drops a move sent before), so a fresher answer that arrives while it loads still moves it. The map is one element for screen readers, "Map of your drivers and your store"; the list carries every fact. It shows whenever someone is listed, even with no pin (then only the store's).
 - **Data:** `GET /distributor/drivers` on every open (even when Home's answer, the same key, is under 30 s old), every 20 s while S23 is focused and the app active (the order card's rate), and on return and pull; one key with Home's row. A clock (`useNow`, every 15 s, only while focused) ages "Updated n min ago" between polls and hides a pin and its distance lines once the age plus the time since the answer reaches 3 minutes, also offline. The answer stays in memory only (cleared at sign-out); [launch review] the server marks it `Cache-Control: no-store`, so the phone's HTTP cache doesn't write it to disk either.
 - **States:** first load: a skeleton of the map's height (map build) and two skeleton rows; nobody listed (`drivers: []`): no map, EmptyState `truck` "No driver has your cylinders now.", no button; saved data whose refresh failed: the one "No connection" banner when offline and "Saved 4:12 pm" over the list; nothing saved: "Nothing saved yet." offline, or the error with Try again; an older server (404): Home hides the row, so S23 can't be reached.
 - **No footer:** the screen only shows (as S15). About 12 fixed words with one driver and one order.
@@ -1167,7 +1176,7 @@ No location right now
   | `home.drivers.title` | Your drivers |
   | `.lineOne` / `.lineTwo` / `.lineMore` (`_plural`) | {{name}} / {{first}} and {{second}} / {{name}} and {{count}} more (Home's line) |
   | `.order` | {{shortCode}} · On the way to {{customer}} |
-  | `.orderStage` | {{shortCode}} · {{customer}} · {{stage}} (any other order stage, with the chip's word) |
+  | `.orderStage` | {{shortCode}} · {{customer}} · {{stage}} (Driver assigned, Loading: any stage but On the way, with the chip's word) |
   | `.refill` | Refill {{shortCode}} · {{stage}} |
   | `.kmFrom` (`_plural`) / `.nearFrom` | About {{count}} km from {{name}} / Under 1 km from {{name}} |
   | `.kmFromStore` (`_plural`) / `.nearStore` | About {{count}} km from your store / Under 1 km from your store |
