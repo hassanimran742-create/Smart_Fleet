@@ -69,8 +69,9 @@ const ACTIVE_ROWS = 3;
  * open S15. The wallet card's row reads "Screenshot needed" while a top-up waits for its screenshot, and
  * opens the oldest one (change 9). A fifth tile, Cylinders (change 8); Refills takes the `fuel` icon.
  *
- * [launch] "Your drivers" sits between the problems and Receive, only while a driver is out with the shop's
- * cylinders (`/distributor/drivers`): it names them in bold brand text ("Kashif and Imran") and opens S23.
+ * [launch] "Your drivers" sits between the problems and Receive, only while a driver has the shop's work (an order
+ * from the office's assignment, a refill on the road; `/distributor/drivers`): it names them in bold brand text
+ * ("Kashif and Imran") and opens S23.
  */
 export function DistributorHomeScreen() {
   const { t } = useTranslation();
@@ -101,9 +102,9 @@ export function DistributorHomeScreen() {
   // [Inc 3] The day that waits for the shop: sent back or reopened, or an earlier day never sent (ux-01).
   const dayEndOn = config.features.dayEnd;
   const dayEnd = useDayEndDue(Date.now());
-  // [launch] The drivers out with the shop's cylinders (S23; one key with S23), asked on every visit and pull. It
-  // polls every 30 s while Home is in front, and only while something is under way: an active order, a van coming
-  // back (a refill on the road has the shop's cylinders on it) or a driver in the last answer.
+  // [launch] The drivers with the shop's work (S23; one key with S23), asked on every visit and pull. It polls every
+  // 30 s while Home is in front, and only while something is under way: an active order (a driver is listed from its
+  // assignment), a van coming back (a refill on the road has the shop's cylinders on it) or a driver in the last answer.
   const vansComing = scanFlowOn ? incoming.data?.vans.length ?? 0 : 0;
   const driversPoll = useFocusedInterval(POLL_MS.ordersList);
   const drivers = useQuery<DistributorDriversDto, ApiError>({

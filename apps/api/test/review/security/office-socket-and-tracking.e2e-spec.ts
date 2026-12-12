@@ -157,7 +157,9 @@ describeDb('review security: live positions after access ended', () => {
     expect({ status: tracked.body.status, driverLocation: tracked.body.driverLocation }).toEqual({ status: 'DELIVERED', driverLocation: null });
   });
 
-  it('REV-SEC-02 placing and at once cancelling an order (full refund) must not buy tracking of that driver', async () => {
+  it('REV-SEC-02 placing and at once cancelling an order (full refund) must not buy tracking of that driver after the cancel', async () => {
+    // [launch] The owner, 2026-12-12, lets a shop see its driver from the assignment (ADR-29), so until the cancel it
+    // may; once cancelled, never again.
     const shopA = authHeader(std.DA.actor);
     const office = authHeader(std.SA1.actor);
     const x2 = await http(app).post('/api/v1/orders').set(shopA).set('Idempotency-Key', KEY(4)).send(x2OrderBody(std)).expect(201);

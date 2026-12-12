@@ -60,8 +60,9 @@ export async function fetchDistributorMe(): Promise<DistributorDto> {
 }
 
 /**
- * [launch] `GET /distributor/drivers`: the shop's store and the drivers out with its cylinders now, each with this
- * shop's orders and refills on his van, and his position only while the server shows it (S23, Home's row).
+ * [launch] `GET /distributor/drivers`: the shop's store and the drivers with its work now (its orders from the
+ * office's assignment, its refills on the road), each with only this shop's orders and refills, and their position
+ * only while the server shows it (S23, Home's row).
  */
 export async function fetchShopDrivers(): Promise<DistributorDriversDto> {
   const { data } = await api.get<DistributorDriversDto>('/distributor/drivers');
@@ -78,7 +79,10 @@ export async function fetchShopDrivers(): Promise<DistributorDriversDto> {
 
 // ---- Wallet and top-ups -----------------------------------------------------------------------
 
-/** `GET /payments/topup-info`: the company account, limits and quick amounts (S3, S4). */
+/**
+ * `GET /payments/topup-info`: the company account, limits and quick amounts (S3, S4). The account may be null
+ * (none set, the live state since 2026-12-12): S4 then shows no bank account.
+ */
 export async function fetchTopupInfo(): Promise<TopupInfoDto> {
   return (await api.get<TopupInfoDto>('/payments/topup-info')).data;
 }

@@ -3,11 +3,13 @@
  * API_CONTRACT §7.3) and the shop's order card (`GET /orders/:id/tracking`, §7.6) follow one rule
  * (apps/api/src/modules/orders/shop-drivers.ts).
  *
- * - SEC-042: a shop sees only the drivers out with its own orders or refills, with only its own rows, and no
- *   position while the driver also works for another shop, however long it lasts, nor one he reported during that
+ * - SEC-042: a shop sees only the drivers with its own orders or refills, with only its own rows, and no
+ *   position while the driver also works for another shop, however long it lasts, nor one they reported during that
  *   work or in the 2 minutes after it ended; the order card agrees; only the shop itself may ask.
- * - ORD-024: an order's driver shows from "Done loading" until the order is delivered, not delivered or cancelled
- *   (12 hours at most), with a position only when it is fresh (3 minutes) and was reported after loading began.
+ * - ORD-024: [owner, 2026-12-12] an order's driver shows from the office's assignment (DRIVER_ASSIGNED, LOADING,
+ *   ON_THE_WAY) until the order is delivered, not delivered or cancelled, moved to another driver or sent back to
+ *   "needs driver" (12 hours at most after the later of the assignment and leaving the store), with a position only
+ *   when it is fresh (3 minutes) and was reported after the assignment. Before, only from "Done loading".
  * - REF-035: a refill's driver shows from "Leave store" until the store receives the first cylinder back, 12 hours
  *   at most and 2 hours after the last fill; another shop's refill on his van hides his position from its first
  *   pickup until 2 minutes after its store's last receive.
@@ -94,6 +96,16 @@ describeDb("launch: the shop's drivers on the road", () => {
     return (await list(shop)).drivers.map((driver) => [driver.id, driver.orders.map((order) => order.id), driver.refills.map((refill) => refill.id)]);
   }
 
+  /** Who the shop lists, each driver with their position and their orders' ids and stages. */
+  async function listedStages(shop: TestDistributor = f.std.DA): Promise<Array<[string, DistributorDriversDto['drivers'][number]['position'], string[][]]>> {
+    return (await list(shop)).drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])]);
+  }
+
+  /** The order's `assigned_at` as stored (UTC), or null. */
+  async function assignedAtOf(orderId: string): Promise<Date | null> {
+    return (await f.order(orderId)).assignedAt;
+  }
+
   async function report(driver: TestDriver, at: Point): Promise<void> {
     await f.as(driver).patch(`/drivers/${driver.id}/location`).send(at).expect(200);
   }
@@ -178,7 +190,7 @@ describeDb("launch: the shop's drivers on the road", () => {
 
   // ---------- SEC-042 ----------
 
-  it('SEC-042 a shop sees only the drivers out with its own orders, with only its own rows, and no position while the driver also works for another shop', async () => {
+  it('SEC-042 a shop sees only the drivers with its own orders, with only its own rows, and no position while the driver also works for another shop', async () => {
     const { std } = f;
     await f.setBalance(std.DB, 100_000n);
     await f.extraCylinders(2, std.sizes.kg11_8, 'BG-X', std.DB);
@@ -186,19 +198,9 @@ describeDb("launch: the shop's drivers on the road", () => {
     // Nothing under way: Ahmed Gas's store and nobody.
     expect(await list()).toEqual({ store: { lat: 31.52, lng: 74.22 }, drivers: [] });
 
-    // X1 (Sana) assigned to DR1, then one load scan (LOADING): not listed. He reports by the store.
+    // [owner, 2026-12-12] X1 (Sana) assigned to DR1: listed at once, at DRIVER_ASSIGNED, with no position (no report yet).
     const x1 = await f.x1();
     const { tripId } = await f.assign(x1.id, std.DR1);
-    await report(std.DR1, BY_AHMED_STORE);
-    expect(await listed()).toEqual([]);
-    await load(std.DR1, tripId, [X1_SETS[0][0]]);
-    expect(((await f.as(std.DA).get(`/orders/${x1.id}`).expect(200)).body as OrderBody).stage).toBe('LOADING');
-    expect(await listed()).toEqual([]);
-    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
-
-    // "Done loading": listed with X1, but his last report is from before loading, so no position yet.
-    await load(std.DR1, tripId, X1_SETS[0].slice(1));
-    await doneLoading(std.DR1, tripId);
     let view = await list();
     expect(view.drivers).toEqual([
       {
@@ -206,23 +208,50 @@ describeDb("launch: the shop's drivers on the road", () => {
         name: 'Kashif',
         phone: STANDARD_PHONES.DR1,
         position: null,
-        orders: [{ id: x1.id, shortCode: x1.shortCode, customerName: 'Sana', stage: 'ON_THE_WAY', distanceM: null }],
+        orders: [{ id: x1.id, shortCode: x1.shortCode, customerName: 'Sana', stage: 'DRIVER_ASSIGNED', distanceM: null }],
         refills: [],
       },
     ]);
     await expectCardsAgree(x1.id, view, std.DR1.id);
 
-    // He reports on the road: the position, its age and the distance to Sana.
-    await report(std.DR1, ON_THE_ROAD);
+    // DR1 reports by the store, after the assignment: the position, its age and the distance to Sana, before any load.
+    await report(std.DR1, BY_AHMED_STORE);
     view = await list();
     expect(Object.keys(view).sort()).toEqual(['drivers', 'store']);
     expect(Object.keys(view.drivers[0]).sort()).toEqual(['id', 'name', 'orders', 'phone', 'position', 'refills']);
     expect(Object.keys(view.drivers[0].position ?? {}).sort()).toEqual(['ageSeconds', 'lat', 'lng']);
     expect(Object.keys(view.drivers[0].orders[0]).sort()).toEqual(['customerName', 'distanceM', 'id', 'shortCode', 'stage']);
     expect(view.drivers[0]).toMatchObject({
-      position: { ...ON_THE_ROAD, ageSeconds: expect.any(Number) },
-      orders: [{ id: x1.id, distanceM: await metresToOrder(std.DR1.id, x1.id) }],
+      position: { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) },
+      orders: [{ id: x1.id, stage: 'DRIVER_ASSIGNED', distanceM: await metresToOrder(std.DR1.id, x1.id) }],
     });
+    expect(view.drivers[0].position!.ageSeconds).toBeLessThanOrEqual(15);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+
+    // One load scan: LOADING, the same entry and position.
+    await load(std.DR1, tripId, [X1_SETS[0][0]]);
+    expect(((await f.as(std.DA).get(`/orders/${x1.id}`).expect(200)).body as OrderBody).stage).toBe('LOADING');
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])])).toEqual([
+      [std.DR1.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[x1.id, 'LOADING']]],
+    ]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+
+    // "Done loading" (ON_THE_WAY), then DR1 reports on the road: the new position and distance.
+    await load(std.DR1, tripId, X1_SETS[0].slice(1));
+    await doneLoading(std.DR1, tripId);
+    await report(std.DR1, ON_THE_ROAD);
+    view = await list();
+    expect(view.drivers).toEqual([
+      {
+        id: std.DR1.id,
+        name: 'Kashif',
+        phone: STANDARD_PHONES.DR1,
+        position: { ...ON_THE_ROAD, ageSeconds: expect.any(Number) },
+        orders: [{ id: x1.id, shortCode: x1.shortCode, customerName: 'Sana', stage: 'ON_THE_WAY', distanceM: await metresToOrder(std.DR1.id, x1.id) }],
+        refills: [],
+      },
+    ]);
     expect(view.drivers[0].position!.ageSeconds).toBeLessThanOrEqual(15);
     await expectCardsAgree(x1.id, view, std.DR1.id);
 
@@ -247,8 +276,8 @@ describeDb("launch: the shop's drivers on the road", () => {
     ]);
     await expectCardsAgree(y1.id, bilal, std.DR2.id, std.DB);
 
-    // Bilal Gas's Y2 goes to DR1 as well (a second trip, from Bilal Gas's store). From its first load scan he is
-    // working for Bilal Gas: Ahmed Gas keeps him with X1 only, and no position; Bilal Gas doesn't list him yet.
+    // Bilal Gas's Y2 goes to DR1 as well (a second trip, from Bilal Gas's store). [owner, 2026-12-12] Bilal Gas lists
+    // DR1 from that assignment, with Y2 only and no position: DR1 is still on the way with Ahmed Gas's X1 (P3).
     const y2 = await placeForHina();
     const y2Trip = await f.assign(y2.id, std.DR1);
     expect(y2Trip.tripId).not.toBe(tripId);
@@ -259,6 +288,15 @@ describeDb("launch: the shop's drivers on the road", () => {
     view = await list();
     expect(view.drivers.map((driver) => [driver.id, driver.position])).toEqual([[std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }]]);
     await expectCardsAgree(x1.id, view, std.DR1.id);
+    const assignedToBoth = await list(std.DB);
+    expect(assignedToBoth.drivers.map((driver) => [driver.name, driver.position, driver.orders.map((order) => [order.shortCode, order.stage, order.distanceM])])).toEqual([
+      ['Imran', { ...BY_HINA, ageSeconds: expect.any(Number) }, [[y1.shortCode, 'ON_THE_WAY', await metresToOrder(std.DR2.id, y1.id)]]],
+      ['Kashif', null, [[y2.shortCode, 'DRIVER_ASSIGNED', null]]],
+    ]);
+    await expectCardsAgree(y2.id, assignedToBoth, std.DR1.id, std.DB);
+
+    // From Y2's first load scan DR1 is working for Bilal Gas: Ahmed Gas keeps them with X1 only, and no position;
+    // Bilal Gas has them with Y2 LOADING, still with no position.
     await load(std.DR1, y2Trip.tripId, ['BG-X-02']);
     await report(std.DR1, AT_BILAL_STORE);
     view = await list();
@@ -273,10 +311,13 @@ describeDb("launch: the shop's drivers on the road", () => {
       },
     ]);
     await expectCardsAgree(x1.id, view, std.DR1.id);
-    expect(await listed(std.DB)).toEqual([[std.DR2.id, [y1.id], []]]);
+    expect(await listedStages(std.DB)).toEqual([
+      [std.DR2.id, { ...BY_HINA, ageSeconds: expect.any(Number) }, [[y1.id, 'ON_THE_WAY']]],
+      [std.DR1.id, null, [[y2.id, 'LOADING']]],
+    ]);
 
-    // Y2's "Done loading": the same for Ahmed Gas; Bilal Gas lists him with Y2, with no position either, since
-    // he still carries Ahmed Gas's X1.
+    // Y2's "Done loading": the same for Ahmed Gas; Bilal Gas has them with Y2 on the way, still with no position,
+    // since they still carry Ahmed Gas's X1.
     await doneLoading(std.DR1, y2Trip.tripId);
     await report(std.DR1, AT_BILAL_STORE);
     view = await list();
@@ -351,11 +392,14 @@ describeDb("launch: the shop's drivers on the road", () => {
     await expectCardsAgree(x1.id, view, std.DR1.id);
     expect(await listed(std.DB)).toEqual([[std.DR2.id, [y1.id], []]]);
 
-    // No answer ever carried the other shop's work, its driver, or a position from the other shop's work.
+    // No answer ever carried the other shop's work, its driver, or a position from the other shop's work (Bilal Gas
+    // listed DR1 from Y2's assignment on, but X1 was open all along, so never with a position).
     const ahmed = seen.get(std.DA.id)!.join('\n');
     for (const leak of ['Hina', 'BG-', 'Imran', std.DR2.id, y1.id, y2.id, '74.2797', '31.5203', '74.2788', '31.5122']) expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
     const bilalText = seen.get(std.DB.id)!.join('\n');
-    for (const leak of ['Sana', 'AG-', x1.id, '74.2251', '31.5251', '74.2277', '31.5277', '74.2797', '31.5203']) expect({ leak, found: bilalText.includes(leak) }).toEqual({ leak, found: false });
+    for (const leak of ['Sana', 'AG-', x1.id, '74.2206', '31.5206', '74.2251', '31.5251', '74.2277', '31.5277', '74.2797', '31.5203']) {
+      expect({ leak, found: bilalText.includes(leak) }).toEqual({ leak, found: false });
+    }
   });
 
   it('SEC-042 only the shop itself may ask: no token 401, the office and a driver 403, a shop token without its id 403', async () => {
@@ -423,22 +467,101 @@ describeDb("launch: the shop's drivers on the road", () => {
     for (const leak of ['Hina', 'BG-', '74.2788', '31.5122']) expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
   });
 
-  it("SEC-042 an order put on the way by the old app's tap with nothing loaded never lists its driver, and its card shows no position", async () => {
+  it("SEC-042 a driver given the shop's order while still on another shop's open order is listed at once, with no position until 2 minutes after that order ends", async () => {
     const { std } = f;
+    await f.setBalance(std.DB, 100_000n);
+    await f.extraCylinders(1, std.sizes.kg11_8, 'BG-X', std.DB);
+    // Bilal Gas's Y (Hina) on the way with DR1, who reports near Hina.
+    const y = await placeForHina();
+    const yTrip = await f.assign(y.id, std.DR1);
+    await load(std.DR1, yTrip.tripId, ['BG-X-01']);
+    await doneLoading(std.DR1, yTrip.tripId);
+    await report(std.DR1, BY_HINA);
+
+    // [owner, 2026-12-12] Ahmed Gas's X1 goes to DR1 (a trip of its own, PLANNED): Ahmed Gas lists DR1 at once, at
+    // DRIVER_ASSIGNED, but with no position, however fresh their report from after the assignment, while Y is open (P3).
+    const x1 = await f.x1();
+    const xTrip = await f.assign(x1.id, std.DR1);
+    expect(xTrip.tripId).not.toBe(yTrip.tripId);
+    await report(std.DR1, BY_HINA);
+    let view = await list();
+    expect(view.drivers).toEqual([
+      {
+        id: std.DR1.id,
+        name: 'Kashif',
+        phone: STANDARD_PHONES.DR1,
+        position: null,
+        orders: [{ id: x1.id, shortCode: x1.shortCode, customerName: 'Sana', stage: 'DRIVER_ASSIGNED', distanceM: null }],
+        refills: [],
+      },
+    ]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+    // Bilal Gas still sees them: Ahmed Gas's trip is only PLANNED (ADR-29: the hiding starts at the driver's first tap
+    // or scan for the other shop).
+    expect(await listedStages(std.DB)).toEqual([[std.DR1.id, { ...BY_HINA, ageSeconds: expect.any(Number) }, [[y.id, 'ON_THE_WAY']]]]);
+
+    // Y delivered with no new report: still hidden from Ahmed Gas (P4), and so is their next report, in the 2 minutes after.
+    await deliver(std.DR1, yTrip.tripId, y.id, ['BG-X-01']);
+    expect(await listedStages()).toEqual([[std.DR1.id, null, [[x1.id, 'DRIVER_ASSIGNED']]]]);
+    await report(std.DR1, BACK_ON_THE_ROAD);
+    expect(await listedStages()).toEqual([[std.DR1.id, null, [[x1.id, 'DRIVER_ASSIGNED']]]]);
+    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
+
+    // That report 130 s after the delivery: shown to Ahmed Gas, still at DRIVER_ASSIGNED, before any load; the card
+    // agrees, and Bilal Gas no longer lists them.
+    await f.db.$executeRaw`
+      UPDATE orders
+      SET delivered_at = (SELECT (current_location_updated_at::timestamptz AT TIME ZONE 'UTC') - interval '130 seconds'
+                          FROM drivers WHERE id = ${std.DR1.id}::uuid)
+      WHERE id = ${y.id}::uuid`;
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage, order.distanceM])])).toEqual([
+      [std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [[x1.id, 'DRIVER_ASSIGNED', await metresToOrder(std.DR1.id, x1.id)]]],
+    ]);
+    await expectCardsAgree(x1.id, view, std.DR1.id);
+    expect(await listed(std.DB)).toEqual([]);
+    const ahmed = seen.get(std.DA.id)!.join('\n');
+    for (const leak of ['Hina', 'BG-', y.id, '74.2788', '31.5122']) expect({ leak, found: ahmed.includes(leak) }).toEqual({ leak, found: false });
+  });
+
+  it("SEC-042 an order put on the way by the old app's tap with nothing loaded keeps its driver listed from the assignment, now ON_THE_WAY, and its card agrees; the tap never starts the 12 hours again", async () => {
+    const { std } = f;
+    // [owner, 2026-12-12] Its store stop never closes, which used to keep the driver off the list until "Done loading";
+    // listed from the assignment, the tap changes only the stage. It writes on_the_way_at, but with the store stop
+    // still open that isn't leaving the store, so it never starts the 12 hours again (the last step).
     const x3 = await f.x1();
     await f.assign(x3.id, std.DR1);
+    await report(std.DR1, BY_AHMED_STORE);
+    expect(await listedStages()).toEqual([[std.DR1.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[x3.id, 'DRIVER_ASSIGNED']]]]);
     await f.as(std.DR1).patch(`/orders/${x3.id}/status`).send({ status: 'IN_TRANSIT' }).expect(200);
     const dto = (await f.as(std.DA).get(`/orders/${x3.id}`).expect(200)).body as OrderBody;
     expect(dto.stage).toBe('ON_THE_WAY');
     await report(std.DR1, ON_THE_ROAD);
-    expect(await list()).toEqual({ store: { lat: 31.52, lng: 74.22 }, drivers: [] });
+    const view = await list();
+    expect(view.drivers).toEqual([
+      {
+        id: std.DR1.id,
+        name: 'Kashif',
+        phone: STANDARD_PHONES.DR1,
+        position: { ...ON_THE_ROAD, ageSeconds: expect.any(Number) },
+        orders: [{ id: x3.id, shortCode: x3.shortCode, customerName: 'Sana', stage: 'ON_THE_WAY', distanceM: await metresToOrder(std.DR1.id, x3.id) }],
+        refills: [],
+      },
+    ]);
+    await expectCardsAgree(x3.id, view, std.DR1.id);
+
+    // X3 assigned 13 hours ago, its tap (on_the_way_at) only seconds old and its store stop still open: DR1 goes and
+    // X3's card hides; the office's card keeps the report.
+    expect((await f.order(x3.id)).onTheWayAt).not.toBeNull();
+    await f.db.$executeRaw`UPDATE orders SET assigned_at = (now() AT TIME ZONE 'UTC') - interval '13 hours' WHERE id = ${x3.id}::uuid`;
+    expect(await listed()).toEqual([]);
     expect((await trackingOf(x3.id)).driverLocation).toBeNull();
     expect((await trackingOf(x3.id, std.SA1)).driverLocation).toEqual(ON_THE_ROAD);
   });
 
   // ---------- ORD-024 ----------
 
-  it('ORD-024 the driver goes when the order ends: delivered, not delivered, cancelled on the way; an order cancelled before loading never lists him', async () => {
+  it('ORD-024 the driver goes when the order ends: delivered, not delivered, cancelled on the way, and cancelled before loading', async () => {
     const { std } = f;
     // Delivered.
     const delivered = await x1OnTheWay(std.DR1, X1_SETS[0]);
@@ -466,69 +589,101 @@ describeDb("launch: the shop's drivers on the road", () => {
     expect(await listed()).toEqual([]);
     expect((await trackingOf(cancelled.order.id)).driverLocation).toBeNull();
 
-    // Cancelled before loading (full refund): never listed.
+    // [owner, 2026-12-12] Cancelled before loading (full refund): listed from the assignment, with their position and
+    // the card's, until the cancel; then gone, and the card shows nobody.
     const early = await f.x1();
     await f.assign(early.id, std.DR1);
     await report(std.DR1, BY_AHMED_STORE);
-    expect(await listed()).toEqual([]);
+    const view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])])).toEqual([
+      [std.DR1.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[early.id, 'DRIVER_ASSIGNED']]],
+    ]);
+    await expectCardsAgree(early.id, view, std.DR1.id);
     expect((await f.cancel(early.id, { reasonCode: 'WRONG_ORDER' }).expect(200)).body.refundedPaisa).toBe('25000');
+    expect(await listed()).toEqual([]);
     await report(std.DR1, ON_THE_ROAD);
     expect(await listed()).toEqual([]);
     expect((await trackingOf(early.id)).driverLocation).toBeNull();
   });
 
-  it('ORD-024 an order sent back or moved before loading lists only the driver who leaves with it', async () => {
+  it('ORD-024 an order sent back to "needs driver" lists nobody; one moved to another driver lists only the new one, from the move; every assignment stamps assigned_at', async () => {
     const { std } = f;
-    // X2 assigned to DR1, then the office aborts the trip: the order needs a driver again.
+    // [owner, 2026-12-12] X2 assigned to DR1 (a new trip, stamped): listed at once, with their report from after it.
     const x2 = await f.x2();
     const first = await f.assign(x2.id, std.DR1);
+    expect(await assignedAtOf(x2.id)).toBeInstanceOf(Date);
     await report(std.DR1, BY_AHMED_STORE);
-    expect(await listed()).toEqual([]);
+    let view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])])).toEqual([
+      [std.DR1.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[x2.id, 'DRIVER_ASSIGNED']]],
+    ]);
+    await expectCardsAgree(x2.id, view, std.DR1.id);
+
+    // The office aborts the trip: X2 needs a driver again (no trip, no assigned_at), and DR1 goes at once.
     await f.as(std.SA1).patch(`/trips/${first.tripId}/status`).send({ status: 'ABORTED', reason: 'Driver is ill today' }).expect(200);
-    expect(await f.order(x2.id)).toMatchObject({ status: 'PENDING', tripId: null });
+    expect(await f.order(x2.id)).toMatchObject({ status: 'PENDING', tripId: null, assignedAt: null });
     expect(await listed()).toEqual([]);
+    expect((await trackingOf(x2.id)).driverLocation).toBeNull();
 
-    // Given to DR2: not listed until his "Done loading", then only DR2.
-    const second = await f.assign(x2.id, std.DR2);
-    await report(std.DR2, BY_AHMED_STORE);
-    expect(await listed()).toEqual([]);
-    await load(std.DR2, second.tripId, X2_SET);
-    expect(await listed()).toEqual([]);
-    await doneLoading(std.DR2, second.tripId);
-    await report(std.DR2, ON_THE_ROAD);
-    expect(await listed()).toEqual([[std.DR2.id, [x2.id], []]]);
-
-    // X1 assigned to DR1 and moved to DR2 before loading: DR1 is never named; DR2 shows with both orders.
+    // X1 assigned to DR1 a minute ago, and DR2 reported 30 s ago. The office moves X1 to DR2: DR1 goes at once, and
+    // DR2 is listed from the move, which stamps assigned_at anew, so DR2's report from before it stays hidden ...
     const x1 = await f.x1();
     await f.assign(x1.id, std.DR1);
+    await f.db.$executeRaw`UPDATE orders SET assigned_at = assigned_at - interval '1 minute' WHERE id = ${x1.id}::uuid`;
+    await report(std.DR2, ON_THE_ROAD);
+    await f.db.$executeRaw`UPDATE drivers SET current_location_updated_at = now() - interval '30 seconds' WHERE id = ${std.DR2.id}::uuid`;
+    expect(await listed()).toEqual([[std.DR1.id, [x1.id], []]]);
+    const beforeMove = (await assignedAtOf(x1.id))!.getTime();
+    const fromMove = seen.get(std.DA.id)!.length;
     const moved = await f.assign(x1.id, std.DR2);
     expect(moved.reassignedFromTripId).toBeTruthy();
-    await report(std.DR1, ON_THE_ROAD);
-    expect(await listed()).toEqual([[std.DR2.id, [x2.id], []]]);
-    await load(std.DR2, moved.tripId, X1_SETS[0]);
-    await doneLoading(std.DR2, moved.tripId);
-    await report(std.DR2, BACK_ON_THE_ROAD);
-    const view = await list();
-    expect(view.drivers.map((driver) => [driver.id, driver.orders.map((order) => order.id), driver.position])).toEqual([
-      [std.DR2.id, [x2.id, x1.id], { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }],
+    expect((await assignedAtOf(x1.id))!.getTime()).toBeGreaterThan(beforeMove + 50_000);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])])).toEqual([
+      [std.DR2.id, null, [[x1.id, 'DRIVER_ASSIGNED']]],
     ]);
-    expect(seen.get(std.DA.id)!.join('\n')).not.toContain(std.DR1.id);
+    await expectCardsAgree(x1.id, view, std.DR2.id);
+    // ... and their next report shows (DR1's never again).
+    await report(std.DR1, BY_AHMED_STORE);
+    await report(std.DR2, BACK_ON_THE_ROAD);
+    view = await list();
+    expect(view.drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage])])).toEqual([
+      [std.DR2.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [[x1.id, 'DRIVER_ASSIGNED']]],
+    ]);
+    await expectCardsAgree(x1.id, view, std.DR2.id);
 
-    // [launch review] The end of the shop's own order never hides him (P4 counts only another shop's work): X2
-    // delivered, DR2 shows at once with X1.
-    await deliver(std.DR2, second.tripId, x2.id, X2_SET);
+    // X2 again, now to DR2: it joins DR2's trip (loading not done), stamped as well; one entry, by number.
+    const joined = await f.assign(x2.id, std.DR2);
+    expect(joined.tripId).toBe(moved.tripId);
+    expect(await assignedAtOf(x2.id)).toBeInstanceOf(Date);
+    expect(await listedStages()).toEqual([
+      [std.DR2.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [[x2.id, 'DRIVER_ASSIGNED'], [x1.id, 'DRIVER_ASSIGNED']]],
+    ]);
+    // DR2 loads both and leaves with them.
+    await load(std.DR2, moved.tripId, [...X2_SET, ...X1_SETS[0]]);
+    await doneLoading(std.DR2, moved.tripId);
     await report(std.DR2, ON_THE_ROAD);
+    expect(await listedStages()).toEqual([
+      [std.DR2.id, { ...ON_THE_ROAD, ageSeconds: expect.any(Number) }, [[x2.id, 'ON_THE_WAY'], [x1.id, 'ON_THE_WAY']]],
+    ]);
+    expect(seen.get(std.DA.id)!.slice(fromMove).join('\n')).not.toContain(std.DR1.id);
+
+    // [launch review] The end of the shop's own order never hides them (P4 counts only another shop's work): X2
+    // delivered, DR2 shows at once with X1.
+    await deliver(std.DR2, moved.tripId, x2.id, X2_SET);
+    await report(std.DR2, BACK_ON_THE_ROAD);
     expect((await list()).drivers.map((driver) => [driver.id, driver.orders.map((order) => order.id), driver.position])).toEqual([
-      [std.DR2.id, [x1.id], { ...ON_THE_ROAD, ageSeconds: expect.any(Number) }],
+      [std.DR2.id, [x1.id], { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }],
     ]);
   });
 
   it('ORD-024 the position: 4 decimals, shown for 3 minutes after the report, hidden without a report time; the office keeps the last one', async () => {
     const { std } = f;
     const { order: x1 } = await x1OnTheWay(std.DR1, X1_SETS[0]);
-    // X1 loaded and left 10 minutes ago, so every report below is from after loading.
+    // X1 assigned, loaded and left 10 minutes ago, so every report below is from after its assignment.
     await f.db.$executeRaw`
-      UPDATE orders SET load_started_at = load_started_at - interval '10 minutes', on_the_way_at = on_the_way_at - interval '10 minutes'
+      UPDATE orders SET assigned_at = assigned_at - interval '10 minutes', load_started_at = load_started_at - interval '10 minutes',
+                        on_the_way_at = on_the_way_at - interval '10 minutes'
       WHERE id = ${x1.id}::uuid`;
     const exact = { lat: 31.52345678, lng: 74.22345678 };
     const rounded = { lat: 31.5235, lng: 74.2235 };
@@ -588,33 +743,60 @@ describeDb("launch: the shop's drivers on the road", () => {
     }
   });
 
-  it('ORD-024 a position reported before loading began is never shown, however fresh', async () => {
+  it('ORD-024 a position reported before the assignment is never shown, however fresh, at any stage; one from after it shows before any load', async () => {
     const { std } = f;
-    const { order: x1 } = await x1OnTheWay(std.DR1, X1_SETS[0]);
-    // A report 30 s before X1's first load scan: under 3 minutes old, but from before Ahmed Gas's work began.
-    await f.db.$executeRaw`
-      UPDATE drivers SET current_location = ST_SetSRID(ST_MakePoint(${ON_THE_ROAD.lng}, ${ON_THE_ROAD.lat}), 4326),
-                         current_location_updated_at = (SELECT load_started_at - interval '30 seconds' FROM orders WHERE id = ${x1.id}::uuid)
-      WHERE id = ${std.DR1.id}::uuid`;
-    const [{ fresh }] = await f.db.$queryRaw<Array<{ fresh: boolean }>>`
-      SELECT current_location_updated_at > now() - interval '3 minutes' AS fresh FROM drivers WHERE id = ${std.DR1.id}::uuid`;
-    expect(fresh).toBe(true);
-    expect((await list()).drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.distanceM])])).toEqual([
-      [std.DR1.id, null, [[x1.id, null]]],
+    const x1 = await f.x1();
+    const { tripId } = await f.assign(x1.id, std.DR1);
+    /** DR1's report on the road 30 s before X1's assignment: under 3 minutes old, but from before Ahmed Gas's order was theirs. */
+    const reportBeforeAssignment = async (): Promise<void> => {
+      await f.db.$executeRaw`
+        UPDATE drivers SET current_location = ST_SetSRID(ST_MakePoint(${ON_THE_ROAD.lng}, ${ON_THE_ROAD.lat}), 4326),
+                           current_location_updated_at = (SELECT assigned_at - interval '30 seconds' FROM orders WHERE id = ${x1.id}::uuid)
+        WHERE id = ${std.DR1.id}::uuid`;
+      const [{ fresh }] = await f.db.$queryRaw<Array<{ fresh: boolean }>>`
+        SELECT current_location_updated_at > now() - interval '3 minutes' AS fresh FROM drivers WHERE id = ${std.DR1.id}::uuid`;
+      expect(fresh).toBe(true);
+    };
+    const shown = async () =>
+      (await list()).drivers.map((driver) => [driver.id, driver.position, driver.orders.map((order) => [order.id, order.stage, order.distanceM])]);
+
+    // Assigned: listed with no position and no distance; the card agrees; the office's card has the report.
+    await reportBeforeAssignment();
+    expect(await shown()).toEqual([[std.DR1.id, null, [[x1.id, 'DRIVER_ASSIGNED', null]]]]);
+    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
+    expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual(ON_THE_ROAD);
+
+    // Their next report, after the assignment, shows before any load ...
+    await report(std.DR1, BY_AHMED_STORE);
+    expect(await shown()).toEqual([
+      [std.DR1.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[x1.id, 'DRIVER_ASSIGNED', await metresToOrder(std.DR1.id, x1.id)]]],
     ]);
+    expect((await trackingOf(x1.id)).driverLocation).toEqual(BY_AHMED_STORE);
+
+    // ... while one from before the assignment never does, loading or on the way.
+    await load(std.DR1, tripId, X1_SETS[0]);
+    await reportBeforeAssignment();
+    expect(await shown()).toEqual([[std.DR1.id, null, [[x1.id, 'LOADING', null]]]]);
+    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
+    await doneLoading(std.DR1, tripId);
+    expect(await shown()).toEqual([[std.DR1.id, null, [[x1.id, 'ON_THE_WAY', null]]]]);
     expect((await trackingOf(x1.id)).driverLocation).toBeNull();
     expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual(ON_THE_ROAD);
   });
 
-  it('ORD-024 two orders on one van are one entry, each with its distance; an order that left on cylinders loaded before it joined is listed; an open trip, 12 hours at most', async () => {
+  it('ORD-024 two orders on one van are one entry, each with its stage and distance; an order that left on cylinders loaded before it joined is listed; an open trip, 12 hours at most after the later of the assignment and leaving the store', async () => {
     const { std } = f;
-    // X1 assigned and loading has begun; X2 joins the trip, then both are loaded and leave.
+    // X1 assigned and loading has begun (LOADING); X2 joins the trip, and is DRIVER_ASSIGNED until the next load scan
+    // stamps it; then both are loaded and leave.
     const x1 = await f.x1();
     const { tripId } = await f.assign(x1.id, std.DR1);
     await load(std.DR1, tripId, [X1_SETS[0][0]]);
     const x2 = await f.x2();
     expect((await f.assign(x2.id, std.DR1)).tripId).toBe(tripId);
-    await load(std.DR1, tripId, [...X1_SETS[0].slice(1), ...X2_SET]);
+    expect(await listedStages()).toEqual([[std.DR1.id, null, [[x1.id, 'LOADING'], [x2.id, 'DRIVER_ASSIGNED']]]]);
+    await load(std.DR1, tripId, [X1_SETS[0][1]]);
+    expect(await listedStages()).toEqual([[std.DR1.id, null, [[x1.id, 'LOADING'], [x2.id, 'LOADING']]]]);
+    await load(std.DR1, tripId, [X1_SETS[0][2], ...X2_SET]);
     await doneLoading(std.DR1, tripId);
     await report(std.DR1, ON_THE_ROAD);
     const view = await list();
@@ -645,14 +827,37 @@ describeDb("launch: the shop's drivers on the road", () => {
     await f.db.$executeRaw`UPDATE trips SET status = 'IN_PROGRESS' WHERE id = ${tripId}::uuid`;
     expect(await listed()).toEqual([[std.DR1.id, [x1.id, x2.id], []]]);
 
-    // On the way for 13 hours (a trip nobody finished): no longer listed, and the card hides.
-    await f.db.$executeRaw`
-      UPDATE orders SET on_the_way_at = on_the_way_at - interval '13 hours', load_started_at = load_started_at - interval '13 hours'
-      WHERE trip_id = ${tripId}::uuid`;
+    // [owner, 2026-12-12] 12 hours at most after the later of the assignment and leaving the store (a trip nobody
+    // finished must not let a shop watch a driver overnight), so an order assigned the evening before and sent out in
+    // the morning is listed again once it leaves. Assigned 13 h ago but left minutes ago: still listed, with the
+    // position (reported after the assignment). Assigned 12 h 30 min ago and left 11 h 59 min ago: still listed. Left
+    // 12 h 1 min ago: no longer, and the card hides. The office's card keeps the last report.
+    const assignedAndLeftAgo = (assigned: string, left: string) =>
+      f.db.$executeRaw`
+        UPDATE orders SET assigned_at = (now() AT TIME ZONE 'UTC') - ${assigned}::interval,
+                          on_the_way_at = (now() AT TIME ZONE 'UTC') - ${left}::interval
+        WHERE trip_id = ${tripId}::uuid`;
+    expect(await assignedAndLeftAgo('13 hours', '5 minutes')).toBe(2);
     await report(std.DR1, BACK_ON_THE_ROAD);
+    const bothOnTheWay = [[std.DR1.id, { ...BACK_ON_THE_ROAD, ageSeconds: expect.any(Number) }, [[x1.id, 'ON_THE_WAY'], [x2.id, 'ON_THE_WAY']]]];
+    expect(await listedStages()).toEqual(bothOnTheWay);
+    expect((await trackingOf(x1.id)).driverLocation).toEqual(BACK_ON_THE_ROAD);
+    expect(await assignedAndLeftAgo('12 hours 30 minutes', '11 hours 59 minutes')).toBe(2);
+    expect(await listedStages()).toEqual(bothOnTheWay);
+    expect(await assignedAndLeftAgo('12 hours 30 minutes', '12 hours 1 minute')).toBe(2);
     expect(await listed()).toEqual([]);
     expect((await trackingOf(x1.id)).driverLocation).toBeNull();
     expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual(BACK_ON_THE_ROAD);
+
+    // An order still waiting at the store (it never left, so the assignment counts alone): assigned 12 h 1 min ago and
+    // never loaded, its driver goes and its card hides.
+    const waiting = await f.x1();
+    await f.assign(waiting.id, std.DR2);
+    await report(std.DR2, BY_AHMED_STORE);
+    expect(await listedStages()).toEqual([[std.DR2.id, { ...BY_AHMED_STORE, ageSeconds: expect.any(Number) }, [[waiting.id, 'DRIVER_ASSIGNED']]]]);
+    await f.db.$executeRaw`UPDATE orders SET assigned_at = (now() AT TIME ZONE 'UTC') - interval '12 hours 1 minute' WHERE id = ${waiting.id}::uuid`;
+    expect(await listed()).toEqual([]);
+    expect((await trackingOf(waiting.id)).driverLocation).toBeNull();
   });
 
   // ---------- REF-035 ----------

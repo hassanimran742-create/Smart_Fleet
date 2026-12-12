@@ -3,7 +3,8 @@
  * statement's rows become the DTO (apps/api/src/modules/orders/shop-drivers.ts `toDistributorDrivers`), and the order
  * card takes its position from that view (`shopPositionForOrder`). Which rows the statement returns, and when a
  * position is selected at all, is pinned by the DB cases in test/orders/shop-drivers.e2e-spec.ts (SEC-042, ORD-024,
- * REF-035); here only a static check that a hidden position is never selected.
+ * REF-035); here only static checks that a hidden position is never selected and that an order's window starts at
+ * its assignment (owner, 2026-12-12), its 12 hours from the later of the assignment and leaving the store.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -11,6 +12,7 @@ import { AppError } from '../../src/common/errors/app-error';
 import { DRIVING_REFILL, RUN_SHARING_MAX_HOURS } from '../../src/modules/drivers/on-the-road';
 import {
   AFTER_OTHER_SHOP_MINUTES,
+  LISTED_ORDER_STAGES,
   SHOP_POSITION_MAX_AGE_MINUTES,
   SHOP_REFILL_AFTER_FILL_MAX_HOURS,
   shopPositionForOrder,
@@ -26,6 +28,7 @@ const X1 = '0b6f3f0e-0001-4e7a-8f00-000000000142';
 const X2 = '0b6f3f0e-0002-4e7a-8f00-000000000143';
 const R7 = '5c0a9d21-0007-4b2e-9c00-000000000007';
 const SHOWN = { lat: 31.5235, lng: 74.2235, age_seconds: 29 };
+const LOADED_AT = new Date('2026-12-11T09:50:00.000Z');
 const ON_THE_WAY_AT = new Date('2026-12-11T10:00:00.000Z');
 
 /** The `me` part of every row: Ahmed Gas (AG) and its store. */
@@ -46,13 +49,26 @@ function row(over: Partial<ShopDriverRow> = {}): ShopDriverRow {
     no: null,
     customer_name: null,
     status: null,
+    loaded_at: null,
     on_road_at: null,
     ...over,
   };
 }
 
 function orderRow(id: string, no: number, over: Partial<ShopDriverRow> = {}): ShopDriverRow {
-  return row({ ...KASHIF, ...SHOWN, kind: 'ORDER', job_id: id, no, customer_name: 'Sana', status: 'IN_TRANSIT', on_road_at: ON_THE_WAY_AT, distance_m: 1000, ...over });
+  return row({
+    ...KASHIF,
+    ...SHOWN,
+    kind: 'ORDER',
+    job_id: id,
+    no,
+    customer_name: 'Sana',
+    status: 'IN_TRANSIT',
+    loaded_at: LOADED_AT,
+    on_road_at: ON_THE_WAY_AT,
+    distance_m: 1000,
+    ...over,
+  });
 }
 
 function refillRow(id: string, no: number, status: string, over: Partial<ShopDriverRow> = {}): ShopDriverRow {
@@ -139,15 +155,50 @@ describe('launch "Your drivers": the rows become the DTO', () => {
     expect(toDistributorDrivers([refillRow(R7, 7, 'AT_STATION', { no: null })]).drivers).toEqual([]);
   });
 
-  it('ORD-024 an order that does not derive ON_THE_WAY is dropped, and a driver left with nothing is dropped', () => {
+  it('ORD-024 an order is kept from its assignment, at DRIVER_ASSIGNED, LOADING or ON_THE_WAY with that stage; any other stage is dropped, and so is a driver left with nothing', () => {
+    const stages = (over: Partial<ShopDriverRow>) =>
+      toDistributorDrivers([orderRow(X1, 142, over)]).drivers.flatMap((driver) => driver.orders.map((order) => order.stage));
+    // [owner, 2026-12-12] Assigned; loading from the first load scan; on the way from "Done loading" (or the 0.1.0 tap).
+    expect(stages({ status: 'ASSIGNED', loaded_at: null, on_road_at: null })).toEqual(['DRIVER_ASSIGNED']);
+    expect(stages({ status: 'ASSIGNED', on_road_at: null })).toEqual(['LOADING']);
+    expect(stages({ status: 'IN_TRANSIT' })).toEqual(['ON_THE_WAY']);
+    expect(stages({ status: 'IN_TRANSIT', loaded_at: null })).toEqual(['ON_THE_WAY']);
+    // ASSIGNED with on_the_way_at is on the way too (deriveOrderStage).
+    expect(stages({ status: 'ASSIGNED' })).toEqual(['ON_THE_WAY']);
+    // Waiting for a driver (never loaded nor sent off), or finished: dropped.
+    for (const status of ['PENDING', 'CONFIRMED']) {
+      expect({ status, stages: stages({ status, loaded_at: null, on_road_at: null }) }).toEqual({ status, stages: [] });
+    }
+    for (const status of ['DELIVERED', 'CANCELLED', 'FAILED']) expect({ status, stages: stages({ status }) }).toEqual({ status, stages: [] });
+    expect([...LISTED_ORDER_STAGES].sort()).toEqual(['DRIVER_ASSIGNED', 'LOADING', 'ON_THE_WAY']);
+
     const view = toDistributorDrivers([
-      orderRow(X1, 142, { status: 'ASSIGNED', on_road_at: null }),
-      orderRow(X2, 143, { status: 'DELIVERED' }),
+      orderRow(X1, 142, { status: 'DELIVERED' }),
+      orderRow(X2, 143, { status: 'CANCELLED' }),
       refillRow(R7, 7, 'EMPTIES_PICKED', { ...IMRAN }),
     ]);
     expect(view.drivers.map((driver) => driver.name)).toEqual(['Imran']);
-    // ASSIGNED with on_the_way_at (the store stop departed) is on the way.
-    expect(toDistributorDrivers([orderRow(X1, 142, { status: 'ASSIGNED' })]).drivers[0].orders[0].stage).toBe('ON_THE_WAY');
+  });
+
+  it('ORD-024 an order not yet on the way reads like one on the way: its stage, its distance while the position shows, and the order card finds its driver', () => {
+    const view = toDistributorDrivers([
+      orderRow(X1, 142, { status: 'IN_TRANSIT' }),
+      orderRow(X2, 143, { status: 'ASSIGNED', customer_name: 'Usman', loaded_at: null, on_road_at: null, distance_m: 5000 }),
+    ]);
+    expect(view.drivers).toEqual([
+      {
+        id: KASHIF.driver_id,
+        name: 'Kashif',
+        phone: '+923451000001',
+        position: { lat: 31.5235, lng: 74.2235, ageSeconds: 29 },
+        orders: [
+          { id: X1, shortCode: 'AG-0142', customerName: 'Sana', stage: 'ON_THE_WAY', distanceM: 1000 },
+          { id: X2, shortCode: 'AG-0143', customerName: 'Usman', stage: 'DRIVER_ASSIGNED', distanceM: 5000 },
+        ],
+        refills: [],
+      },
+    ]);
+    expect(shopPositionForOrder(view, X2)).toEqual({ lat: 31.5235, lng: 74.2235 });
   });
 
   it('SEC-042 every object carries exactly its keys: nothing else about the driver, no time of day', () => {
@@ -168,7 +219,7 @@ describe('launch the order card takes its position from the same view', () => {
     orderRow(X1, 142),
   ]);
 
-  it('SEC-042 the position of the driver carrying that order; null for an order not listed or a driver without a position', () => {
+  it('SEC-042 the position of the listed driver the order is with; null for an order not listed or a driver without a position', () => {
     expect(shopPositionForOrder(view, X1)).toEqual({ lat: 31.5235, lng: 74.2235 });
     expect(shopPositionForOrder(view, X2)).toBeNull();
     const hidden = toDistributorDrivers([orderRow(X1, 142, { lat: null, lng: null, age_seconds: null, distance_m: null })]);
@@ -190,7 +241,7 @@ describe('launch the statement never selects a hidden position', () => {
     expect(sql.match(/d\.current_location\b(?!_)/g)?.length).toBe(2);
   });
 
-  it('SEC-042 the limits: 3 minutes fresh, 12 hours on the road (the background sharing\'s), 2 hours after a refill\'s last fill, 2 minutes after another shop\'s work', () => {
+  it('SEC-042 the limits: 3 minutes fresh, 12 hours listed (the background sharing\'s limit), 2 hours after a refill\'s last fill, 2 minutes after another shop\'s work', () => {
     expect({ SHOP_POSITION_MAX_AGE_MINUTES, RUN_SHARING_MAX_HOURS, SHOP_REFILL_AFTER_FILL_MAX_HOURS, AFTER_OTHER_SHOP_MINUTES }).toEqual({
       SHOP_POSITION_MAX_AGE_MINUTES: 3,
       RUN_SHARING_MAX_HOURS: 12,
@@ -206,10 +257,36 @@ describe('launch the statement never selects a hidden position', () => {
     expect(SOURCE).toContain("const P4_SINCE_SQL = Prisma.sql`((now() AT TIME ZONE 'UTC') - make_interval(mins => ${SHOP_POSITION_MAX_AGE_MINUTES + AFTER_OTHER_SHOP_MINUTES}::int))`;");
     expect(sql.match(/\$\{P4_SINCE_SQL\}/g)?.length).toBe(4);
     expect(sql).toContain('ended AS MATERIALIZED (');
-    // [launch review] The 12 hours bound only the shop's own listing (an order on the way, a refill picked up), never
-    // the hiding: another shop's work hides his position however long it has been going on (P3 fails closed).
+    // [launch review] The 12 hours bound only the shop's own listing (an order from the later of its assignment and
+    // leaving the store, a refill from its first pickup), never the hiding: another shop's work hides the position
+    // however long it has been going on (P3 fails closed).
     expect(sql.match(/make_interval\(hours => \$\{RUN_SHARING_MAX_HOURS\}::int\)/g)?.length).toBe(2);
     const who = sql.slice(sql.indexOf('\n    who AS ('), sql.lastIndexOf('\n    SELECT '));
     expect(who).not.toMatch(/RUN_SHARING_MAX_HOURS|started_at|picked_up_at >/);
+  });
+});
+
+describe("launch an order's window in the statement starts at its assignment", () => {
+  const sql = /\$queryRaw<ShopDriverRow\[\]>`([\s\S]*?)`;/.exec(SOURCE)?.[1] ?? '';
+  const orders = sql.slice(sql.indexOf('\n    jobs AS ('), sql.indexOf('\n      UNION ALL'));
+
+  it('ORD-024 the shop\'s orders on a driver\'s open trip, ASSIGNED or IN_TRANSIT, 12 hours after the later of assigned_at and leaving the store (on_the_way_at with the store stop DONE) at most; assigned_at also starts P2; the list doesn\'t wait for "Done loading"', () => {
+    // [owner, 2026-12-12] Before, only from "Done loading" (the store stop DONE) and 12 hours after on_the_way_at.
+    // Now from the assignment, and the 12 hours run from the later of the assignment and leaving the store (GREATEST
+    // skips a NULL), so an order assigned the evening before is listed again once it leaves. on_the_way_at counts only
+    // with the store stop DONE: the 0.1.0 app's IN_TRANSIT tap writes it with the stop still open, so the tap never
+    // starts the 12 hours again (SEC-042).
+    expect(orders).toContain("JOIN trips t   ON t.id = o.trip_id AND t.status IN ('PLANNED', 'IN_PROGRESS')");
+    expect(orders).toContain("AND o.status IN ('ASSIGNED', 'IN_TRANSIT')");
+    expect(orders.replace(/\s+/g, ' ')).toContain(
+      "AND GREATEST(o.assigned_at, CASE WHEN EXISTS (SELECT 1 FROM trip_stops sp WHERE sp.trip_id = t.id AND sp.stop_type = 'STORE_PICKUP' AND sp.status = 'DONE') THEN o.on_the_way_at END) > (now() AT TIME ZONE 'UTC') - make_interval(hours => ${RUN_SHARING_MAX_HOURS}::int)",
+    );
+    expect(orders).toContain('o.assigned_at AS began, o.load_started_at AS loaded_at');
+    // Neither time alone bounds the list, and the store stop is read only inside GREATEST, for on_the_way_at: the list
+    // itself never waits for it (no "AND EXISTS" on trip_stops, as before 2026-12-12).
+    expect(orders.match(/STORE_PICKUP/g)?.length).toBe(1);
+    expect(orders).not.toMatch(/AND (NOT )?EXISTS \(SELECT 1 FROM trip_stops|AND o\.(assigned_at|on_the_way_at) >/);
+    // P2 reads the earliest start of the shop's listed work on the driver.
+    expect(sql).toContain('>= (SELECT min(j.began) FROM jobs j WHERE j.driver_id = d.id)');
   });
 });

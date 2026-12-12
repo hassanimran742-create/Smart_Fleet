@@ -54,12 +54,13 @@ const CAMERA_MS = 500;
 
 /**
  * [launch] S23 Your drivers (UX_MOBILE §7.3; API_CONTRACT §7.3 `GET /distributor/drivers`), opened from Home's row:
- * the drivers out with the shop's cylinders now. Drivers belong to no shop, so the server lists a driver only while
- * he carries this shop's orders (from "Done loading" until delivered, not delivered or cancelled) or refills (from
- * "Leave store" until the store receives one back), with only this shop's rows, and sends his position only while
- * it is fresh and he does no other shop's work (nor did in the last 2 minutes). One current point per driver, never
- * a history; the answer stays in memory only (the server sends it `no-store`, so the phone's HTTP cache doesn't
- * write it to disk), and nothing hands it to another app.
+ * the drivers with the shop's work now. Drivers belong to no shop, so the server lists a driver only while they have
+ * this shop's orders (from the office's assignment until delivered, not delivered or cancelled; since 2026-12-12,
+ * before only from "Done loading") or refills (from "Leave store" until the store receives one back), with only this
+ * shop's rows, and sends their position only while it is fresh, not from before that work began, and while they do
+ * no other shop's work (nor did in the last 2 minutes). One current point per driver, never a history; the answer
+ * stays in memory only (the server sends it `no-store`, so the phone's HTTP cache doesn't write it to disk), and
+ * nothing hands it to another app.
  *
  * With the Maps key a 240 dp map sits fixed above the list (never inside it, so its drags never fight scrolling or
  * pull-to-refresh): a blue pin per driver whose location shows and the orange store pin, fitted to them until the
@@ -155,9 +156,10 @@ export function DriversScreen() {
 }
 
 /**
- * One driver: a header with his name and how fresh his location is (one element for screen readers: "Kashif,
- * Updated 1 min ago"), his map button (map build, while his dot shows) and call button; then a row per order or
- * refill of this shop on his van, each opening it. The header itself isn't pressable, so no row is a dead tap.
+ * One driver: a header with their name and how fresh their location is (one element for screen readers: "Kashif,
+ * Updated 1 min ago"), their map button (map build, while their dot shows) and call button; then a row per order of
+ * this shop they have (from the assignment) or refill on their van, each opening it. The header itself isn't
+ * pressable, so no row is a dead tap.
  */
 function DriverBlock({
   driver,

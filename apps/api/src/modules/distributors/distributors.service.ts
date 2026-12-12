@@ -147,9 +147,10 @@ export class DistributorsService {
   }
 
   /**
-   * [launch] `GET /distributor/drivers` (DISTRIBUTOR exact): the drivers out with this shop's cylinders now, each
-   * with only this shop's orders and refills, and a position only when the shop may see it (orders/shop-drivers.ts,
-   * the rule the shop's order card follows too). Reads only; nothing is written or audited.
+   * [launch] `GET /distributor/drivers` (DISTRIBUTOR exact): the drivers with this shop's work now (its orders from the
+   * office's assignment, its refills on the road), each with only this shop's orders and refills, and a position only
+   * when the shop may see it (orders/shop-drivers.ts, the rule the shop's order card follows too). Reads only; nothing
+   * is written or audited.
    */
   drivers(distributorId: string): Promise<DistributorDriversDto> {
     return shopDrivers(this.prisma, distributorId);

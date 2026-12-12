@@ -124,7 +124,8 @@ export class DistributorHomeController {
   }
 
   /**
-   * [launch] The drivers out with this shop's cylinders now (API_CONTRACT §7.3; UX_MOBILE S23). No office bypass:
+   * [launch] The drivers with this shop's work now: its orders from the office's assignment, its refills on the road
+   * (API_CONTRACT §7.3; UX_MOBILE S23; orders/shop-drivers.ts). No office bypass:
    * the office has its own live map of every driver. [launch review] `no-store`: names, phones and positions never go
    * to the phone's HTTP cache on disk (React Native's OkHttp keeps a 10 MB cache of every GET it may store).
    */

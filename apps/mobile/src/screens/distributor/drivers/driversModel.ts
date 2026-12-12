@@ -84,9 +84,10 @@ export function rowLabel(t: TFunction, driver: Driver, fetchedAt: number, now: n
 }
 
 /**
- * One of the shop's orders on his van: "AG-0142 · On the way to Sana". The server lists only orders on the way
- * today; any other stage reads "AG-0142 · Sana · Loading" with the chip's word, and a stage this build doesn't
- * know "… · Updating…", so a server that lists more stages one day still reads right in this APK.
+ * One of the shop's orders the driver has: "AG-0142 · On the way to Sana". Any other stage reads with the chip's
+ * word: since 2026-12-12 the server lists an order from the office's assignment, so "AG-0142 · Sana · Driver
+ * assigned" and "AG-0142 · Sana · Loading" (the 1.1.0 APK already reads them so). A stage this build doesn't know
+ * reads "… · Updating…", so a server that lists more stages one day still reads right in this APK.
  */
 export function orderLine(t: TFunction, order: ShopOrder): string {
   if (order.stage === 'ON_THE_WAY') return t('home.drivers.order', { shortCode: order.shortCode, customer: order.customerName });
@@ -111,7 +112,7 @@ export function distanceText(t: TFunction, distanceM: number | null, to: { custo
   return to === 'store' ? t('home.drivers.kmFromStore', { count: km }) : t('home.drivers.kmFrom', { count: km, name: to.customer });
 }
 
-/** A row under a driver: one of the shop's orders or refills on his van. */
+/** A row under a driver: one of the shop's orders they have (from the assignment) or refills on their van. */
 export interface JobRow {
   /** `order` opens Order detail, `refill` the refill. */
   kind: 'order' | 'refill';

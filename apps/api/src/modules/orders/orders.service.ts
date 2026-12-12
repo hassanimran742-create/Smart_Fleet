@@ -48,7 +48,7 @@ import { boardTabAscending, boardTabWhere, CANCELLED_FAILED_DAYS_BEFORE, listTab
 import { lockOrder, markOrderDeliveredManually, recordVisitShortfalls } from './order-writes';
 import { loadOrdersForPolicy, OrdersFeePolicy, isDeliveryStarted } from './orders-fee.policy';
 import { ORDER_VIEW_INCLUDE, orderShortCode, toOrderDtos, type OrderViewRow } from './orders.mapper';
-import { shopDrivers, shopPositionForOrder } from './shop-drivers';
+import { LISTED_ORDER_STAGES, shopDrivers, shopPositionForOrder } from './shop-drivers';
 import { currentBusinessDays } from './support/business-day';
 import { LOCKING_TX, type Db, type Tx } from './support/tx';
 
@@ -243,15 +243,18 @@ export class OrdersService {
 
   /**
    * `GET /orders/:id/tracking`: the owning distributor or the office; the shape is unchanged. The
-   * distributor gets the driver's position only while the order is on the way on an open trip (the TRACK
-   * rule, §1.6): once it is delivered, cancelled or failed, or before it leaves, `driverLocation` is null,
-   * so a finished order never shows where its driver is now (he may be at another distributor's
-   * customer). The office sees every driver anyway (`GET /drivers`), so it gets the last known position.
+   * distributor gets the driver's position only while the order is with its driver on an open trip (stage
+   * DRIVER_ASSIGNED, LOADING or ON_THE_WAY, `LISTED_ORDER_STAGES`; [launch] owner, 2026-12-12: from the
+   * assignment, no longer only on the way, so wider than the TRACK button, §1.6): once it is delivered,
+   * cancelled or failed, or before a driver has it, `driverLocation` is null, so a finished order never shows
+   * where its driver is now (they may be at another distributor's customer). The office sees every driver
+   * anyway (`GET /drivers`), so it gets the last known position.
    * [launch] The distributor's position follows its "Your drivers" rule (`GET /distributor/drivers`,
-   * shop-drivers.ts), so the card and that screen never disagree: this order listed there (from "Done
-   * loading", 12 hours at most), and its driver's position shown there (reported in the last 3 minutes,
-   * `SHOP_POSITION_MAX_AGE_MINUTES`, after the shop's work on his van began, and while he does no other
-   * distributor's work), rounded to 4 decimals; otherwise null.
+   * shop-drivers.ts), so the card and that screen never disagree: this order listed there (from the office's
+   * assignment, for 12 hours at most after the later of the assignment and leaving the store), and its
+   * driver's position shown there (reported in the last 3 minutes, `SHOP_POSITION_MAX_AGE_MINUTES`, not
+   * before the shop's listed work for them began, and while they do no other distributor's work, nor did in
+   * the last 2 minutes), rounded to 4 decimals; otherwise null.
    */
   async tracking(caller: PolicyCaller, id: string): Promise<OrderTracking> {
     const order = await this.prisma.order.findUnique({
@@ -278,8 +281,9 @@ export class OrdersService {
     const office = caller.role === UserRole.SUPER_ADMIN;
     const owner = caller.role === UserRole.DISTRIBUTOR && !!caller.distributorId && caller.distributorId === order?.distributorId;
     if (!order || !(office || owner)) throw new AppError('NOT_FOUND');
-    const onTheWay =
-      deriveOrderStage({ status: order.status, loadStartedAt: order.loadStartedAt, onTheWayAt: order.onTheWayAt }) === 'ON_THE_WAY' &&
+    // The shop's list can hold this order only at these stages on an open trip; otherwise its statement isn't run.
+    const withDriver =
+      LISTED_ORDER_STAGES.has(deriveOrderStage({ status: order.status, loadStartedAt: order.loadStartedAt, onTheWayAt: order.onTheWayAt })) &&
       !!order.trip &&
       OPEN_TRIP.includes(order.trip.status);
     let driverLocation: { lat: number; lng: number } | null = null;
@@ -288,7 +292,7 @@ export class OrdersService {
         SELECT ST_Y(current_location) AS lat, ST_X(current_location) AS lng
         FROM drivers WHERE id = ${order.trip.driverId}::uuid AND current_location IS NOT NULL`;
       if (rows[0]) driverLocation = { lat: rows[0].lat, lng: rows[0].lng };
-    } else if (!office && onTheWay) {
+    } else if (!office && withDriver) {
       driverLocation = shopPositionForOrder(await shopDrivers(this.prisma, order.distributorId), order.id);
     }
     const destination = await this.pinOf(this.prisma, id);

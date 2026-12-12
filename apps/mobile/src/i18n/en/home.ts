@@ -78,10 +78,11 @@ export const home = {
   },
 
   /**
-   * [launch] "Your drivers" (UX_MOBILE §7.3 S23; API_CONTRACT §7.3): the drivers out with the shop's cylinders.
-   * Home's row names them in bold brand text, only while there is one; S23 lists each one with the shop's
-   * orders and refills on his van and, in an APK with the Maps key, a map above the list. The stage words are
-   * the chips' (`stages.order`, `stages.refill`); a stage this build doesn't know reads `stages.unknown`.
+   * [launch] "Your drivers" (UX_MOBILE §7.3 S23; API_CONTRACT §7.3): the drivers with the shop's work, its orders
+   * from the office's assignment (since 2026-12-12; before, from "Done loading") and its refills on the road. Home's
+   * row names them in bold brand text, only while there is one; S23 lists each one with the shop's orders and
+   * refills they have and, in an APK with the Maps key, a map above the list. The stage words are the chips'
+   * (`stages.order`, `stages.refill`); a stage this build doesn't know reads `stages.unknown`.
    */
   drivers: {
     title: 'Your drivers',
@@ -90,7 +91,10 @@ export const home = {
     lineTwo: '{{first}} and {{second}}',
     lineMore: '{{name}} and {{count}} more',
     lineMore_plural: '{{name}} and {{count}} more',
-    /** One of the shop's orders on his van. Any stage but "On the way" uses `orderStage` with the chip's word. */
+    /**
+     * One of the shop's orders the driver has. Only "On the way" reads `order`; any other stage (from the assignment:
+     * "Driver assigned", "Loading") reads `orderStage` with the chip's word.
+     */
     order: '{{shortCode}} · On the way to {{customer}}',
     orderStage: '{{shortCode}} · {{customer}} · {{stage}}',
     /** One of the shop's refills on his van, with the chip's word ("At the station"). */

@@ -104,7 +104,10 @@ export type DistributorStackParams = {
   AddCylinders: undefined;
   /** b1208 S22b: scanning the batch's cylinders, each with its tare. */
   AddCylindersScan: { makerId: string; cylinderTypeId: string; testDate: string; state: 'FULL' | 'EMPTY' };
-  /** [launch] S23 Your drivers: the drivers out with the shop's cylinders, from Home's row (a map with the Maps key). */
+  /**
+   * [launch] S23 Your drivers: the drivers with the shop's work (its orders from the office's assignment, its refills
+   * on the road), from Home's row (a map with the Maps key).
+   */
   Drivers: undefined;
 };
 

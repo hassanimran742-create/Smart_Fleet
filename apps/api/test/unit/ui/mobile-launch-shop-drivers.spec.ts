@@ -3,10 +3,11 @@
  * `GET /distributor/drivers`). The owner, 2026-12-11: "The shop app should see the drivers on map like live location
  * where shop's drivers are."
  *
- * - ORD-025: Home's row names the drivers out with the shop's cylinders and opens S23. S23 lists each one with the
- *   shop's orders and refills on his van, how fresh his location is and how far he is; with the Maps key a map sits
- *   above the list (a pin per driver whose location shows, the store's pin), without it the list alone and no map
- *   code runs. The phone keeps the server's 3 minutes between polls, and the position never leaves the app.
+ * - ORD-025: Home's row names the drivers with the shop's work (its orders from the office's assignment, since
+ *   2026-12-12; its refills on the road) and opens S23. S23 lists each one with the shop's orders and refills they
+ *   have, how fresh their location is and how far they are; with the Maps key a map sits above the list (a pin per
+ *   driver whose location shows, the store's pin), without it the list alone and no map code runs. The phone keeps
+ *   the server's 3 minutes between polls, and the position never leaves the app.
  * - UXQ-038: the copy passes the Definition of simple's word rules.
  *
  * The phone has no UI test runner: the pure model (drivers/driversModel.ts) runs here with the English copy of
@@ -178,7 +179,7 @@ const DOT_AGE_LEFT = 175;
 
 // ===================================================================================================
 
-describe('ORD-025 Home\'s "Your drivers" row names the drivers out with the shop\'s cylinders', () => {
+describe('ORD-025 Home\'s "Your drivers" row names the drivers with the shop\'s work', () => {
   it('ORD-025 the Home line: nobody hides the row, then "Kashif", "Kashif and Imran", "Kashif and 2 more"', () => {
     expect(model.homeDriversLine(t, [])).toBeNull();
     expect(model.homeDriversLine(t, [KASHIF])).toBe('Kashif');
@@ -187,13 +188,26 @@ describe('ORD-025 Home\'s "Your drivers" row names the drivers out with the shop
   });
 });
 
-describe('ORD-025 S23 rows: what each driver carries for the shop, how far he is and how fresh his location is', () => {
+describe('ORD-025 S23 rows: the shop\'s work each driver has, how far they are and how fresh their location is', () => {
   const order = KASHIF.orders[0];
 
-  it('ORD-025 an order on the way, any other stage with its chip word, and a stage this build doesn\'t know', () => {
+  it('ORD-025 an order on the way, the stages from the assignment with their chip words, and a stage this build doesn\'t know', () => {
     expect(model.orderLine(t, order)).toBe('AG-0142 · On the way to Sana');
+    // [owner, 2026-12-12] The server lists an order from the office's assignment: the 1.1.0 words already read it.
+    expect(model.orderLine(t, { ...order, stage: 'DRIVER_ASSIGNED' })).toBe('AG-0142 · Sana · Driver assigned');
     expect(model.orderLine(t, { ...order, stage: 'LOADING' })).toBe('AG-0142 · Sana · Loading');
     expect(model.orderLine(t, { ...order, stage: 'PARKED' as never })).toBe('AG-0142 · Sana · Updating…');
+  });
+
+  it('ORD-025 a driver given the order but not yet loaded: the stage line, the distance while the dot shows, and the pin\'s callout', () => {
+    const assigned = driver({ orders: [{ ...order, stage: 'DRIVER_ASSIGNED' }] });
+    expect(model.jobRows(t, assigned, FETCHED, FETCHED)).toEqual([
+      { kind: 'order', id: 'order-142', title: 'AG-0142 · Sana · Driver assigned', subtitle: 'About 2 km from Sana' },
+    ]);
+    expect(model.mapPins(t, view(assigned), FETCHED, FETCHED)).toEqual([
+      { id: 'driver-kashif', name: 'Kashif', lat: 31.5235, lng: 74.2235, line: 'AG-0142 · Sana · Driver assigned' },
+    ]);
+    expect(model.homeDriversLine(t, [assigned])).toBe('Kashif');
   });
 
   it('ORD-025 the three refill lines on the road, with the chip words, and a stage this build doesn\'t know', () => {
@@ -575,6 +589,16 @@ describe('UXQ-038 "Your drivers" passes the Definition of simple: plain words wi
       expect([key, /[()[\];]/.test(text)]).toEqual([key, false]);
       expect([key, /\b[A-Z]+_[A-Z_]+\b/.test(text)]).toEqual([key, false]);
     }
+  });
+
+  it('UXQ-038 [owner, 2026-12-12] a driver is listed from the assignment: only the on-the-way line says "on the way", and no line says they carry or left with anything', () => {
+    for (const [key, text] of COPY) {
+      expect([key, /on the way/i.test(text)]).toEqual([key, key === 'home.drivers.order']);
+      expect([key, /\b(carr\w*|left|loaded|leav\w*)\b/i.test(text)]).toEqual([key, false]);
+    }
+    // The on-the-way line is read only at ON_THE_WAY; every other stage takes the stage line.
+    const order = KASHIF.orders[0];
+    for (const stage of ['DRIVER_ASSIGNED', 'LOADING'] as const) expect(model.orderLine(t, { ...order, stage })).not.toMatch(/on the way/i);
   });
 
   it('UXQ-038 the title and "Show all" at most 3 words, the empty line at most 8, every line\'s fixed words at most 8', () => {

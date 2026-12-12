@@ -5,9 +5,10 @@
  * - money-data-01: a driver change after the driver reached the customer keeps the order started.
  * - money-data-04: the price lookup's one statement returns the price exactly as stored.
  * - money-data-06: load scans queued on the store's inventory lot each take one off it.
- * - security-01: GET /orders/:id/tracking gives the shop the driver's position only while on the way.
+ * - security-01: GET /orders/:id/tracking gives the shop the driver's position only while its order is with them
+ *   ([launch] owner, 2026-12-12: from the office's assignment; before, only on the way), never once it ends.
  * - launch C-S3: ... and only when it was reported in the last 3 minutes (the office sees the last one).
- *   [launch] Like the shop's "Your drivers" (shop-drivers.e2e-spec.ts, SEC-042), only a report from after loading began.
+ *   [launch] Like the shop's "Your drivers" (shop-drivers.e2e-spec.ts, SEC-042), only a report from after the assignment.
  * - security-03: a DISTRIBUTOR or DRIVER caller without its profile id is refused (403) at every
  *   scoped site, before anything is read, instead of reading every tenant through an `undefined` filter.
  * - robustness-ops-08: POST /orders answers although the auto-dispatch enqueue never settles.
@@ -153,33 +154,35 @@ describeDb('orders: review fixes', () => {
     for (const code of codes) await f.loadScan(driver, tripId, code).expect(201);
   }
 
-  it('REV security-01 the shop sees the driver only while its order is on the way; the shape stays the same', async () => {
+  it('REV security-01 the shop sees the driver only while its order is with them, from the assignment; the shape stays the same', async () => {
     const { std } = f;
     const x1 = await f.x1();
     const { tripId } = await f.assign(x1.id, std.DR1);
     await reportPosition(std.DR1, { lat: 31.521, lng: 74.221 });
 
-    // Assigned, not yet on the way: no position for the shop (no TRACK button), the office still sees it.
+    // [launch] Assigned, not yet on the way (no TRACK button yet): the owner, 2026-12-12, lets the shop see its driver
+    // from the assignment, so the position they report after it shows (the shop's drivers rule, SEC-042); the office's too.
+    const assigned = (await f.as(std.DA).get(`/orders/${x1.id}`).expect(200)).body as OrderBody;
+    expect({ stage: assigned.stage, track: assigned.allowedActions.includes('TRACK') }).toEqual({ stage: 'DRIVER_ASSIGNED', track: false });
     const waiting = await trackingOf(x1.id);
     expect(Object.keys(waiting).sort()).toEqual(['deliveryFeePaisa', 'destination', 'driver', 'driverLocation', 'orderId', 'paymentStatus', 'status', 'tripId']);
     expect({ status: waiting.status, driverLocation: waiting.driverLocation, driver: waiting.driver?.id, tripId: waiting.tripId }).toEqual({
       status: 'ASSIGNED',
-      driverLocation: null,
+      driverLocation: { lat: 31.521, lng: 74.221 },
       driver: std.DR1.id,
       tripId,
     });
     expect((await trackingOf(x1.id, std.SA1)).driverLocation).toEqual({ lat: 31.521, lng: 74.221 });
 
-    // The store stop departs: ON_THE_WAY, TRACK is offered, and the shop sees the driver. [launch] Only a position
-    // he reports after loading began (the shop's drivers rule, SEC-042): the one from the assignment stays hidden.
+    // The store stop departs: ON_THE_WAY, TRACK is offered, and the shop still sees the driver, then their next report.
     await loadX1(std.DR1, tripId, ['AG-C0001', 'AG-C0002', 'AG-C0031']);
     const store = (await f.stops(tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
     await f.as(std.DR1).patch(`/trips/stops/${store.id}/depart`).expect(200);
     const dto = (await f.as(std.DA).get(`/orders/${x1.id}`).expect(200)).body as OrderBody;
     expect({ stage: dto.stage, track: dto.allowedActions.includes('TRACK') }).toEqual({ stage: 'ON_THE_WAY', track: true });
-    expect((await trackingOf(x1.id)).driverLocation).toBeNull();
-    await reportPosition(std.DR1, { lat: 31.521, lng: 74.221 });
     expect((await trackingOf(x1.id)).driverLocation).toEqual({ lat: 31.521, lng: 74.221 });
+    await reportPosition(std.DR1, { lat: 31.522, lng: 74.222 });
+    expect((await trackingOf(x1.id)).driverLocation).toEqual({ lat: 31.522, lng: 74.222 });
 
     // Delivered: the driver's position is never shown again, wherever he goes next. From Inc 2 the tap
     // needs every cylinder handed over first (§9.10).
@@ -197,7 +200,7 @@ describeDb('orders: review fixes', () => {
     });
   });
 
-  it('REV security-01 a cancelled, a failed and a reassigned order never show a driver who is not on the way with it', async () => {
+  it('REV security-01 a cancelled, a failed and a reassigned order never show a driver the order is no longer with', async () => {
     const { std } = f;
     await reportPosition(std.DR1, { lat: 31.531, lng: 74.231 });
     await reportPosition(std.DR2, { lat: 31.541, lng: 74.241 });
@@ -217,18 +220,21 @@ describeDb('orders: review fixes', () => {
     await f.fail(failed.id, { reasonCode: 'CUSTOMER_NOT_HOME' }, std.DR1).expect(200);
     expect(await trackingOf(failed.id)).toMatchObject({ status: 'FAILED', driverLocation: null });
 
-    // Reassigned from DR1 to DR2 before loading: DR1 is never shown, nor DR2 until he is on the way.
+    // Reassigned from DR1 to DR2 before loading: DR1 is never shown again. [launch] DR2 shows from the move (owner,
+    // 2026-12-12), but not the position they reported before it (SEC-042); their next one shows, before any load, and
+    // stays once they are on the way.
     const moved = await f.x1();
     await f.assign(moved.id, std.DR1);
     const second = await f.assign(moved.id, std.DR2);
     expect(await trackingOf(moved.id)).toMatchObject({ status: 'ASSIGNED', driverLocation: null, driver: { id: std.DR2.id } });
-    await loadX1(std.DR2, second.tripId, ['AG-C0003', 'AG-C0004', 'AG-C0032']);
-    const secondStore = (await f.stops(second.tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
-    await f.as(std.DR2).patch(`/trips/stops/${secondStore.id}/depart`).expect(200);
-    // [launch] His position from before loading stays hidden; the next one shows (SEC-042).
+    await reportPosition(std.DR1, { lat: 31.532, lng: 74.232 });
     expect((await trackingOf(moved.id)).driverLocation).toBeNull();
     await reportPosition(std.DR2, { lat: 31.541, lng: 74.241 });
     expect((await trackingOf(moved.id)).driverLocation).toEqual({ lat: 31.541, lng: 74.241 });
+    await loadX1(std.DR2, second.tripId, ['AG-C0003', 'AG-C0004', 'AG-C0032']);
+    const secondStore = (await f.stops(second.tripId)).find((stop) => stop.stopType === 'STORE_PICKUP')!;
+    await f.as(std.DR2).patch(`/trips/stops/${secondStore.id}/depart`).expect(200);
+    expect(await trackingOf(moved.id)).toMatchObject({ status: 'IN_TRANSIT', driverLocation: { lat: 31.541, lng: 74.241 } });
   });
 
   it('launch C-S3 the shop sees only a position reported in the last 3 minutes; the office still sees the last one', async () => {
@@ -244,12 +250,13 @@ describeDb('orders: review fixes', () => {
     const reportedAgo = (seconds: number) =>
       f.db.$executeRaw`UPDATE drivers SET current_location_updated_at = now() - make_interval(secs => ${seconds}::int) WHERE id = ${std.DR1.id}::uuid`;
 
-    // On the way and fresh: both see the driver ([launch] the shop: a report from after loading, SEC-042).
+    // On the way and fresh: both see the driver ([launch] the shop: a report from after the assignment, SEC-042).
     await reportPosition(std.DR1, here);
     expect((await trackingOf(x1.id)).driverLocation).toEqual(here);
-    // [launch] X1 loaded and left 10 minutes ago, so a report 2 min 50 s old is still from after loading.
+    // [launch] X1 assigned, loaded and left 10 minutes ago, so a report 2 min 50 s old is still from after its assignment.
     await f.db.$executeRaw`
-      UPDATE orders SET load_started_at = load_started_at - interval '10 minutes', on_the_way_at = on_the_way_at - interval '10 minutes'
+      UPDATE orders SET assigned_at = assigned_at - interval '10 minutes', load_started_at = load_started_at - interval '10 minutes',
+                        on_the_way_at = on_the_way_at - interval '10 minutes'
       WHERE id = ${x1.id}::uuid`;
     // 2 min 50 s old: still shown to the shop.
     await reportedAgo(170);
